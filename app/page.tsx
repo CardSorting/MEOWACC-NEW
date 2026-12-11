@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
@@ -5,10 +6,54 @@ import { Icon } from '@/components/Icon';
 import { CATALOG } from '@/releases/catalog';
 import './home.css';
 
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    siteName: 'MEOW/ACC',
+    url: '/',
+    title: 'MEOW/ACC — the publishing studio of HEAV3NS',
+    description:
+      'MEOW/ACC publishes what the HEAV3NS lab builds. Release 001: HEAV3NS-CODE, a native macOS workspace for LUMI.',
+    images: [
+      {
+        url: '/og/home.png',
+        width: 1200,
+        height: 630,
+        alt: 'MEOW/ACC — MA-001 HEAV3NS-CODE preview',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'MEOW/ACC — the publishing studio of HEAV3NS',
+    description:
+      'MEOW/ACC publishes what the HEAV3NS lab builds. Release 001: HEAV3NS-CODE, a native macOS workspace for LUMI.',
+    images: ['/og/home.png'],
+  },
+};
+
+const orgJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: 'MEOW/ACC',
+  url: 'https://meowacc.com',
+  description: 'The publishing studio of HEAV3NS, an experimental media lab.',
+  parentOrganization: {
+    '@type': 'Organization',
+    name: 'HEAV3NS',
+    url: 'https://heav3ns.com',
+  },
+};
+
 export default function StudioHome() {
   const release = CATALOG[0];
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+      />
       <StudioHeader tone="blush" current="releases" />
       <main id="main">
         <section className="home-hero" aria-labelledby="home-title">
