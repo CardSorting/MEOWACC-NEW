@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T02:22:00Z",
+  "title": "Design System: MEOW/ACC",
+  "extensions": {
+    "colorMeta": {
+      "studio-pink": {
+        "role": "primary",
+        "displayName": "Studio Pink",
+        "canonical": "#ff2d8d",
+        "tonalRamp": ["#3b031d", "#6a0634", "#9c084d", "#cc0a50", "#ff2d8d", "#ff6eb0", "#ffc7e6", "#fff0f7"]
+      },
+      "studio-pink-deep": {
+        "role": "primary",
+        "displayName": "Studio Pink Deep",
+        "canonical": "#ef156c",
+        "tonalRamp": ["#350217", "#61052b", "#900840", "#c20c56", "#ef156c", "#f65b97", "#fbadcb", "#ffe9f2"]
+      },
+      "studio-pink-ink": {
+        "role": "primary",
+        "displayName": "Studio Pink Ink",
+        "canonical": "#cc0a50",
+        "tonalRamp": ["#2d0111", "#540320", "#820632", "#aa0842", "#cc0a50", "#e94b83", "#f89fc0", "#ffe5ef"]
+      },
+      "studio-blush": {
+        "role": "neutral",
+        "displayName": "Studio Blush",
+        "canonical": "#fff0f7",
+        "tonalRamp": ["#33091f", "#6e2449", "#9e4973", "#c97ca3", "#e8b3cf", "#ffc7e6", "#ffe3f2", "#fff0f7"]
+      },
+      "studio-plum": {
+        "role": "neutral",
+        "displayName": "Studio Plum",
+        "canonical": "#33091f",
+        "tonalRamp": ["#1a030f", "#33091f", "#4f1533", "#6e2449", "#94476e", "#ba7a9a", "#deb7ca", "#f8e8f0"]
+      },
+      "release-ultra": {
+        "role": "secondary",
+        "displayName": "Release Ultramarine",
+        "canonical": "#2849bc",
+        "tonalRamp": ["#0a1336", "#132461", "#1d368f", "#2849bc", "#3a5ee0", "#6885ec", "#a9b9ff", "#e8eeff"]
+      },
+      "release-ultra-bright": {
+        "role": "secondary",
+        "displayName": "Release Ultramarine Bright",
+        "canonical": "#3a5ee0",
+        "tonalRamp": ["#0d1842", "#182c75", "#2442ab", "#3a5ee0", "#5979ea", "#89a0f3", "#bccafc", "#eef2ff"]
+      },
+      "release-peri": {
+        "role": "secondary",
+        "displayName": "Release Periwinkle",
+        "canonical": "#a9b9ff",
+        "tonalRamp": ["#141b3d", "#24316b", "#3a4da1", "#596ed4", "#8194f7", "#a9b9ff", "#d1daff", "#f2f5ff"]
+      },
+      "release-ink": {
+        "role": "neutral",
+        "displayName": "Release Ink",
+        "canonical": "#05060a",
+        "tonalRamp": ["#05060a", "#0c0e16", "#15161c", "#232634", "#40455c", "#747b96", "#aab3c8", "#f7faff"]
+      },
+      "release-ivory": {
+        "role": "neutral",
+        "displayName": "Release Ivory",
+        "canonical": "#f7faff",
+        "tonalRamp": ["#141926", "#283147", "#434f6e", "#6a7799", "#9aa5bf", "#c4cbdb", "#e2e7f2", "#f7faff"]
+      },
+      "signal-green": {
+        "role": "tertiary",
+        "displayName": "Signal Green",
+        "canonical": "#30d158",
+        "tonalRamp": ["#072910", "#0e4d1e", "#177830", "#22a644", "#30d158", "#65df83", "#a8f5c0", "#e6fceb"]
+      },
+      "signal-amber": {
+        "role": "tertiary",
+        "displayName": "Signal Amber",
+        "canonical": "#ffb340",
+        "tonalRamp": ["#332004", "#5c3b08", "#8f5c0d", "#c78214", "#ffb340", "#ffc873", "#ffe0ad", "#fff4e0"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Release Kinetic Display", "purpose": "Archivo 800 tight-tracked display headlines for MA-001 HEAV3NS-CODE." },
+      "studio-display": { "displayName": "Studio Hero Display", "purpose": "Fredoka 700 rounded display headlines on the MEOW/ACC studio wall." },
+      "headline": { "displayName": "Studio Section Headline", "purpose": "Fredoka 700 section headers across the studio index." },
+      "title": { "displayName": "Release Title", "purpose": "Archivo 800 headings for install, film, and release poster titles." },
+      "body": { "displayName": "Studio & Release Body", "purpose": "Nunito body copy across both studio and release layers." },
+      "label": { "displayName": "Technical Mono", "purpose": "Red Hat Mono reserved for catalog IDs, CLI commands, diffs, and SHA-256 checksums." }
+    },
+    "shadows": [
+      { "name": "poster-wall-lift", "value": "0 2px 0 rgba(255, 255, 255, 0.12) inset, 0 40px 80px -30px rgba(40, 73, 188, 0.75), 0 18px 30px -18px rgba(51, 9, 31, 0.35)", "purpose": "Anchors the tilted ultramarine release poster onto the blush studio wall." },
+      { "name": "window-screen-glow", "value": "0 0 0 1px rgba(255, 255, 255, 0.1), 0 60px 140px -40px rgba(0, 0, 0, 0.9), 0 0 120px -30px rgba(40, 73, 188, 0.6)", "purpose": "Separates macOS window screenshots from the #05060a ground with an ultramarine halo." },
+      { "name": "sticker-pop", "value": "0 0 0 5px #fff, 0 16px 30px -10px rgba(204, 10, 80, 0.55)", "purpose": "Die-cut white ring and shadow for the kawaii cat-ear release sticker." },
+      { "name": "pink-cta-glow", "value": "0 10px 24px -10px rgba(255, 45, 141, 0.7)", "purpose": "Ambient pink lift beneath primary studio CTA buttons." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Exponential ease-out for type blur-in reveals, theater transitions, and card rises." },
+      { "name": "ease-cut", "value": "cubic-bezier(0.7, 0, 0.2, 1)", "purpose": "Fast, decisive easing for rhythmic cuts and section state transitions." }
+    ],
+    "breakpoints": [
+      { "name": "sm-hero", "value": "600px" },
+      { "name": "sm-pods", "value": "640px" },
+      { "name": "sm-nav", "value": "720px" },
+      { "name": "md-catalog", "value": "760px" },
+      { "name": "md-stepper", "value": "900px" },
+      { "name": "lg-home", "value": "960px" },
+      { "name": "lg-inspect", "value": "980px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Studio Button",
+      "kind": "button",
+      "refersTo": "button-pink",
+      "description": "Primary studio action trigger in hot pink with pill-rounded corners.",
+      "html": "<button class=\"ds-btn ds-btn-pink\">See the release <svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 14px; font-family: var(--font-body, 'Nunito', sans-serif); font-weight: 800; font-size: 16px; border: 0; cursor: pointer; transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s, box-shadow 0.2s; } .ds-btn-pink { background: var(--pink-500, #ff2d8d); color: #fff; box-shadow: 0 10px 24px -10px rgba(255, 45, 141, 0.7); } .ds-btn-pink:hover { background: var(--pink-600, #ef156c); transform: translateY(-1px); } .ds-btn-pink:active { transform: scale(0.98); } .ds-btn-pink:focus-visible { outline: 3px solid var(--pink-500, #ff2d8d); outline-offset: 3px; }"
+    },
+    {
+      "name": "Primary Release Button",
+      "kind": "button",
+      "refersTo": "button-ultra",
+      "description": "Primary release-world CTA in bright ultramarine for downloads and actions.",
+      "html": "<button class=\"ds-btn-ultra\">Download DMG · 42 MB</button>",
+      "css": ".ds-btn-ultra { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 26px; border-radius: 16px; border: 0; cursor: pointer; font-family: var(--font-release, 'Archivo', sans-serif); font-weight: 700; font-size: 17px; background: var(--ultra-bright, #3a5ee0); color: #fff; box-shadow: 0 14px 34px -14px rgba(58, 94, 224, 0.9); transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s; } .ds-btn-ultra:hover { background: #4b6cf0; transform: translateY(-1px); } .ds-btn-ultra:active { transform: scale(0.98); } .ds-btn-ultra:focus-visible { outline: 3px solid var(--peri, #a9b9ff); outline-offset: 3px; }"
+    },
+    {
+      "name": "Studio Navigation Header (Pink Tone)",
+      "kind": "nav",
+      "refersTo": "studio-header-pink",
+      "description": "Sticky studio frame header used on release pages with inverted MeowMark and white pill CTA.",
+      "html": "<header class=\"ds-header-pink\"><a class=\"ds-brand\" href=\"#\"><svg width=\"34\" height=\"34\" viewBox=\"0 0 40 40\" aria-hidden=\"true\"><path d=\"M7 15.5 8.6 4.8c.2-1.3 1.8-1.8 2.7-.8l6.1 6.6Z\" fill=\"#ffd1e6\"/><path d=\"M33 15.5 31.4 4.8c-.2-1.3-1.8-1.8-2.7-.8l-6.1 6.6Z\" fill=\"#ffd1e6\"/><rect x=\"4\" y=\"9\" width=\"32\" height=\"28\" rx=\"11\" fill=\"#ffffff\"/><path d=\"M22.6 15.5 17.4 30.5\" stroke=\"#ff2d8d\" stroke-width=\"3.4\" stroke-linecap=\"round\"/><circle cx=\"12.5\" cy=\"25\" r=\"2.1\" fill=\"#ff2d8d\"/><circle cx=\"27.5\" cy=\"25\" r=\"2.1\" fill=\"#ff2d8d\"/></svg><span>MEOW<span class=\"ds-slash\">/</span>ACC</span></a><nav class=\"ds-nav\"><a href=\"#\">Releases</a><a href=\"#\">Studio</a><a class=\"ds-nav-cta\" href=\"#\">Get HEAV3NS-CODE</a></nav></header>",
+      "css": ".ds-header-pink { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 24px; background: rgba(255, 45, 141, 0.94); border-bottom: 1px solid rgba(255, 255, 255, 0.18); color: #fff; backdrop-filter: saturate(1.4) blur(14px); } .ds-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #fff; font-family: var(--font-studio, 'Fredoka', sans-serif); font-weight: 700; font-size: 22px; } .ds-slash { color: var(--plum-900, #33091f); } .ds-nav { display: flex; align-items: center; gap: 20px; font-family: var(--font-body, 'Nunito', sans-serif); font-weight: 700; font-size: 15px; } .ds-nav a { color: inherit; text-decoration: none; } .ds-nav a:hover { color: var(--plum-900, #33091f); } .ds-nav-cta { background: #fff; color: var(--pink-700, #cc0a50) !important; padding: 9px 16px; border-radius: 999px; box-shadow: 0 6px 18px -8px rgba(51, 9, 31, 0.5); } .ds-header-pink a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 8px; }"
+    },
+    {
+      "name": "Catalog Release Row",
+      "kind": "card",
+      "refersTo": "catalog-row",
+      "description": "Floating blush-and-pink catalog entry with Red Hat Mono catalog ID and mint status pill.",
+      "html": "<a class=\"ds-catalog-row\" href=\"#\"><span class=\"ds-cat-num\">MA-001</span><span class=\"ds-cat-name\">HEAV3NS-CODE<small>Tell LUMI what you want, watch every step, approve before anything ships.</small></span><span class=\"ds-cat-status\">Out now</span></a>",
+      "css": ".ds-catalog-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 20px 26px; border-radius: 24px; text-decoration: none; background: var(--blush-50, #fff0f7); border: 2px solid var(--pink-200, #ffc7e6); color: var(--plum-900, #33091f); transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s, box-shadow 0.25s; } .ds-catalog-row:hover { transform: translateY(-2px); border-color: var(--pink-500, #ff2d8d); box-shadow: 0 18px 36px -22px rgba(204, 10, 80, 0.5); } .ds-cat-num { font-family: var(--font-mono, 'Red Hat Mono', monospace); font-weight: 500; font-size: 15px; color: var(--pink-700, #cc0a50); } .ds-cat-name { font-family: var(--font-studio, 'Fredoka', sans-serif); font-weight: 600; font-size: 24px; line-height: 1.1; } .ds-cat-name small { display: block; font-family: var(--font-body, 'Nunito', sans-serif); font-weight: 600; font-size: 15px; color: var(--plum-700, #6e2449); margin-top: 6px; } .ds-cat-status { font-family: var(--font-body, 'Nunito', sans-serif); font-weight: 800; font-size: 13px; color: #0b6b3a; background: var(--mint-200, #c9f5e4); padding: 6px 12px; border-radius: 999px; }"
+    },
+    {
+      "name": "Segmented Install Control",
+      "kind": "chip",
+      "refersTo": "install-card",
+      "description": "Dark-mode segmented radio/tab bar switching architecture and install method.",
+      "html": "<div class=\"ds-seg\" role=\"tablist\"><button class=\"ds-seg-btn ds-is-on\" type=\"button\">Download</button><button class=\"ds-seg-btn\" type=\"button\">Terminal</button><button class=\"ds-seg-btn\" type=\"button\">Verify</button></div>",
+      "css": ".ds-seg { display: inline-flex; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); } .ds-seg-btn { padding: 9px 16px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; font-family: var(--font-release, 'Archivo', sans-serif); font-weight: 600; font-size: 15px; color: var(--mist, #aab3c8); transition: background-color 0.2s, color 0.2s; } .ds-seg-btn:hover { color: var(--ivory, #f7faff); } .ds-seg-btn.ds-is-on { background: var(--ivory, #f7faff); color: var(--ink, #05060a); box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.6); } .ds-seg-btn:focus-visible { outline: 2px solid var(--peri, #a9b9ff); outline-offset: 2px; }"
+    },
+    {
+      "name": "Monospace Copy Line",
+      "kind": "input",
+      "refersTo": "install-card",
+      "description": "Deep ink command well paired with a tactile copy trigger.",
+      "html": "<div class=\"ds-copyline\"><code class=\"ds-copy-code\">curl -fsSL https://heav3ns.com/install | sh</code><button class=\"ds-copy-btn\" type=\"button\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"/><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"/></svg> Copy</button></div>",
+      "css": ".ds-copyline { display: flex; align-items: stretch; gap: 8px; } .ds-copy-code { flex: 1; padding: 14px 16px; border-radius: 12px; background: #07080d; border: 1px solid rgba(255, 255, 255, 0.08); font-family: var(--font-mono, 'Red Hat Mono', monospace); font-size: 13.5px; line-height: 1.6; color: #e3e7f2; } .ds-copy-btn { display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border-radius: 12px; border: 0; cursor: pointer; background: rgba(255, 255, 255, 0.08); color: #f7faff; font-family: var(--font-release, 'Archivo', sans-serif); font-weight: 600; font-size: 14px; transition: background-color 0.2s; } .ds-copy-btn:hover { background: rgba(255, 255, 255, 0.14); } .ds-copy-btn:focus-visible { outline: 2px solid var(--peri, #a9b9ff); outline-offset: 2px; }"
+    },
+    {
+      "name": "Pod Status Card",
+      "kind": "custom",
+      "refersTo": "install-card",
+      "description": "Project cockpit card showing run state pill, monospace activity, and inline approval actions.",
+      "html": "<div class=\"ds-pod\"><div class=\"ds-pod-top\"><strong>aurora-web</strong><span class=\"ds-pod-pill\"><span class=\"ds-pod-dot\"></span>Paused for review</span></div><p class=\"ds-pod-k\">Instruction</p><p class=\"ds-pod-task\">Migrate auth to passkeys</p><p class=\"ds-pod-act\">Wants to run: npm run db:migrate</p></div>",
+      "css": ".ds-pod { --c: #ff9f0a; padding: 24px 26px; border-radius: 16px; background: #15161c; border: 1px solid rgba(255, 255, 255, 0.07); color: #f7faff; font-family: var(--font-release, 'Archivo', sans-serif); } .ds-pod-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .ds-pod-top strong { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; } .ds-pod-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--c); background: rgba(255, 159, 10, 0.15); } .ds-pod-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); } .ds-pod-k { margin: 16px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: #7d7d88; } .ds-pod-task { margin: 5px 0 0; font-size: 16px; color: #e2e2e7; } .ds-pod-act { margin: 8px 0 0; font-family: var(--font-mono, 'Red Hat Mono', monospace); font-size: 13.5px; color: #b8b8c2; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Studio Wall and the Screening Room",
+    "overview": "MEOW/ACC operates as a deliberate two-layer visual system. The outer studio frame inherits its playful warmth from the studio's Nekomimi poster-editor roots: a dotted blush wall (#fff0f7), hot pink accents (#ff2d8d), deep plum ink (#33091f), rounded Fredoka display lettering, 24px floating panels, and a cat-ear mark. It feels tactile, approachable, and unmistakably studio-made—like a physical release wall where artifacts are pinned with catalog numbers (MA-001).\n\nInside that frame, every published release owns its own presentation world. On the studio index (/), a release arrives as a tilted colour-field poster wearing cat ears and a round sticker. On its dedicated release page (/code for MA-001 · HEAV3NS-CODE), the pink studio frame steps back to a sticky hot-pink header, a bottom credit band, and a blush footer, handing the entire middle canvas over to an ink-black (#05060a) screening room lit by ultramarine (#2849bc), periwinkle (#a9b9ff), and crisp ivory (#f7faff), driven by kinetic Archivo 800 typography, real macOS screenshots, and an exponential ease-out motion grammar with blur-in reveals.",
+    "keyCharacteristics": [
+      "Two-Layer Sovereignty: The playful blush-and-pink studio frame wraps every route, while each release owns its internal palette, typography, and motion language.",
+      "Evidence-First Presentation: Real macOS window screenshots, verifiable SHA-256 checksums, and copyable terminal commands replace decorative mockups or marketing fluff.",
+      "Kinetic & Tactile Rhythm: Studio surfaces use buoyant rounded geometry and dashed rails; the HEAV3NS-CODE release world uses pinned scroll theater, colour-field cuts, and tight-tracked kinetic display type.",
+      "Accessible Motion Hygiene: Every animated reveal, cold open, and scroll-driven layer honors prefers-reduced-motion: reduce by resolving immediately to its final legible state."
+    ],
+    "rules": [
+      {
+        "name": "The Two-World Boundary Rule",
+        "body": "Studio pink (#ff2d8d) and blush (#fff0f7) belong strictly to the studio frame (header, index, catalog, credit band, footer) and the release stamp pill; never bleed pink UI chrome into the release's internal product sections.",
+        "section": "colors"
+      },
+      {
+        "name": "The Field Ownership Rule",
+        "body": "Each release owns a --field custom property (ultramarine #2849bc for MA-001) that drives its index poster, cat ears, and full-bleed release cuts.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Truth Rule",
+        "body": "Red Hat Mono is used exclusively for catalog IDs (MA-###), CLI commands, file diffs, timestamps, and SHA-256 checksums—never for marketing prose or decorative labels.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tight-Tracking Kinetic Rule",
+        "body": "Release display headlines set Archivo at weight 800 with negative letter-spacing (-0.035em to -0.04em) and tight line-height (0.92–0.95) so multi-line statements read as a single graphic block.",
+        "section": "typography"
+      },
+      {
+        "name": "The Light-Behind-Chrome Rule",
+        "body": "Real macOS application windows sit over radial ultramarine light (rgba(40, 73, 188, 0.62)) and carry a 1px translucent white inner ring so dark window edges never vanish into the #05060a ground.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Exponential Cut Rule",
+        "body": "Motion uses --ease-out (cubic-bezier(0.16, 1, 0.3, 1)) paired with blur(8px–12px) resolve-ins and --ease-cut (cubic-bezier(0.7, 0, 0.2, 1)) for hard rhythmic transitions—no bouncy spring overshoot on release chrome.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the studio frame (StudioHeader, release-code__credit, StudioFooter) in the blush/pink Nekomimi voice on every route, even when the release body switches to its own visual world.",
+      "Do use Red Hat Mono strictly for catalog numbers (MA-###), commands, file paths, diffs, and SHA-256 checksums.",
+      "Do frame real macOS screenshots with 1px translucent white rings and soft ultramarine radial glow on #05060a ink surfaces.",
+      "Do wrap all scroll-triggered reveals, cold-open sequences, and CSS animations in @media (prefers-reduced-motion: reduce) fallbacks that show final states immediately."
+    ],
+    "donts": [
+      "Don't mix Fredoka display type into the HEAV3NS-CODE release sections, or Archivo 800 kinetic display into the studio index sections.",
+      "Don't fabricate metrics, user counts, testimonials, or pricing tables; let real builds, checksums, and screenshots carry the proof.",
+      "Don't replace real 1586 × 992 application screenshots with abstract wireframe illustrations or generic card grids.",
+      "Don't bleed hot pink (#ff2d8d) into internal release-world controls (buttons, segmented tabs, or Pod cards) inside .release-code."
+    ]
+  }
+}

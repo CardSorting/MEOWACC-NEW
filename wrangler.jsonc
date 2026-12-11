@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "meowacc-studio",
+  "compatibility_date": "2026-10-04",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "meowacc.com",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.meowacc.com",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  // Static assets only, served via Workers Assets on meowacc.com.
+  "assets": {
+    "directory": "./out",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}
