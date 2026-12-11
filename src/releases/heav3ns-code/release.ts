@@ -1,6 +1,6 @@
 /**
  * HEAV3NS-CODE release facts.
- * Fallback values mirror HEAV3NS/src/components/code/useLatestRelease.ts (v16.4.4, build 1644).
+ * Fallback values mirror https://releases.heav3ns.com/latest.json (v16.4.9, build 1649).
  * Download policy mirrors HEAV3NS/docs/heav3ns-code-distribution-strategy.md.
  */
 
@@ -28,7 +28,9 @@ export interface ReleaseInfo {
 }
 
 const RELEASES_REPO = 'https://github.com/CardSorting/HEAV3NS-CODE-Releases';
-export const LIVE_MANIFEST_URL = 'https://releases.heav3ns.com/latest.json';
+const RELEASES_CDN = 'https://releases.heav3ns.com';
+export const LIVE_MANIFEST_URL = '/api/releases/heav3ns-code/latest.json';
+export const UPSTREAM_MANIFEST_URL = `${RELEASES_CDN}/latest.json`;
 export const GATEKEEPER_COMMAND = 'spctl --assess --type execute --verbose=2 /Applications/HEAV3NS-CODE.app';
 
 export const ARCH_LABEL: Record<Arch, string> = {
@@ -36,7 +38,8 @@ export const ARCH_LABEL: Record<Arch, string> = {
   x86_64: 'Intel',
 };
 
-const assetUrl = (tag: string, filename: string) => `${RELEASES_REPO}/releases/download/${tag}/${filename}`;
+const cdnUrl = (filename: string) => `${RELEASES_CDN}/${filename}`;
+const githubAssetUrl = (tag: string, filename: string) => `${RELEASES_REPO}/releases/download/${tag}/${filename}`;
 
 export const releasePageUrl = (tag: string) => `${RELEASES_REPO}/releases/tag/${tag}`;
 
@@ -44,18 +47,18 @@ const verifyFor = (sha: string, filename: string) =>
   `printf '%s  %s\\n' '${sha}' "$HOME/Downloads/${filename}" | shasum -a 256 --check`;
 
 const installFor = (tag: string) =>
-  `curl --proto '=https' --proto-redir '=https' -fsSL ${assetUrl(tag, 'install.sh')} | bash -s -- ${tag}`;
+  `curl --proto '=https' --proto-redir '=https' -fsSL https://heav3ns.com/install.sh | bash -s -- ${tag}`;
 
-/** Verified fallback: Apple Silicon assets of v16.4.4. */
+/** Verified fallback: Apple Silicon assets of v16.4.9. */
 const FALLBACK = {
-  version: '16.4.4',
-  tag: 'v16.4.4',
-  build: 1644,
-  releasedAt: '2026-12-06T02:30:00Z',
+  version: '16.4.9',
+  tag: 'v16.4.9',
+  build: 1649,
+  releasedAt: '2026-12-11T18:17:26Z',
   minSystemVersion: '14.0',
   arm64: {
-    dmg: { filename: 'HEAV3NS-CODE-macOS-arm64.dmg', sha256: '966fece417830a77fdaaa097d9da5f5b0ef69f784ca3131d75801e7242f64f91', size: '75 MB' },
-    zip: { filename: 'HEAV3NS-CODE-macOS-arm64.zip', sha256: 'fa22d4a463b77b005cc0099a60d605697cf0a33d4d2106ca41cbaaf9fa24b953', size: '58 MB' },
+    dmg: { filename: 'HEAV3NS-CODE-v16.4.9-macOS-arm64.dmg', sha256: '725d8629d01bc3f51b66148996e26a95244aa5133342e2f25afef33d271a2c18', size: '74 MB' },
+    zip: { filename: 'HEAV3NS-CODE-v16.4.9-macOS-arm64.zip', sha256: '7afc21fa86f49678791f7859333d77418db0ac03cdafb3cd97b71e75ac07cc2b', size: '59 MB' },
   },
 } as const;
 
@@ -71,8 +74,8 @@ export function fallbackRelease(arch: Arch): ReleaseInfo {
     return {
       version: FALLBACK.version, tag, build: FALLBACK.build, releasedAt: FALLBACK.releasedAt,
       minSystemVersion: FALLBACK.minSystemVersion, arch,
-      dmg: { ...a.dmg, url: assetUrl(tag, a.dmg.filename) },
-      zip: { ...a.zip, url: assetUrl(tag, a.zip.filename) },
+      dmg: { ...a.dmg, url: cdnUrl(a.dmg.filename) },
+      zip: { ...a.zip, url: cdnUrl(a.zip.filename) },
       installCommand: installFor(tag),
       verifyCommand: verifyFor(a.dmg.sha256, a.dmg.filename),
       isLive: false,
@@ -91,6 +94,7 @@ export function fallbackRelease(arch: Arch): ReleaseInfo {
 
 const SHA = /^[a-f0-9]{64}$/;
 const TAG = /^v\d+\.\d+\.\d+$/;
+const TRUSTED_ASSET_PREFIXES = [`${RELEASES_CDN}/`, `${RELEASES_REPO}/releases/download/`];
 
 function readAsset(raw: unknown, tag: string): ReleaseAsset | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -98,11 +102,11 @@ function readAsset(raw: unknown, tag: string): ReleaseAsset | null {
   const filename = typeof r.filename === 'string' ? r.filename : null;
   const sha256 = typeof r.sha256 === 'string' && SHA.test(r.sha256) ? r.sha256 : null;
   if (!filename || !sha256) return null;
-  // Only accept immutable GitHub release URLs for this exact tag.
-  const url = assetUrl(tag, filename);
-  if (typeof r.url === 'string' && r.url !== url) return null;
+  const candidateUrl = typeof r.url === 'string' ? r.url : githubAssetUrl(tag, filename);
+  const trusted = TRUSTED_ASSET_PREFIXES.some((prefix) => candidateUrl.startsWith(prefix)) && candidateUrl.endsWith(`/${filename}`);
+  if (!trusted) return null;
   const size = typeof r.sizeFormatted === 'string' ? `${r.sizeFormatted.replace(/B$/, '')}B` : null;
-  return { filename, url, sha256, size };
+  return { filename, url: candidateUrl, sha256, size };
 }
 
 /** Parse the public live manifest; returns null unless it validates. */
@@ -113,16 +117,36 @@ export function parseLiveManifest(data: unknown, arch: Arch): ReleaseInfo | null
   if (!tag) return null;
   const archs = (d.architectures ?? {}) as Record<string, Record<string, unknown> | undefined>;
   const source = archs[arch] ?? (arch === 'arm64' ? { dmg: d.dmg, zip: d.zip } : undefined);
-  if (!source) return null;
+  const build = typeof d.buildNumber === 'number' ? d.buildNumber : FALLBACK.build;
+  const releasedAt = typeof d.releasedAt === 'string' ? d.releasedAt : FALLBACK.releasedAt;
+  const minSystemVersion = typeof d.minSystemVersion === 'string' ? d.minSystemVersion : FALLBACK.minSystemVersion;
+
+  if (!source) {
+    if (arch !== 'x86_64') return null;
+    return {
+      version: tag.slice(1),
+      tag,
+      build,
+      releasedAt,
+      minSystemVersion,
+      arch,
+      dmg: { filename: 'HEAV3NS-CODE-macOS-x86_64.dmg', url: 'https://heav3ns.com/download/dmg?arch=x86_64', sha256: null, size: null },
+      zip: { filename: 'HEAV3NS-CODE-macOS-x86_64.zip', url: 'https://heav3ns.com/download/zip?arch=x86_64', sha256: null, size: null },
+      installCommand: installFor(tag),
+      verifyCommand: null,
+      isLive: true,
+    };
+  }
+
   const dmg = readAsset(source.dmg, tag);
   const zip = readAsset(source.zip, tag);
   if (!dmg || !zip) return null;
   return {
     version: tag.slice(1),
     tag,
-    build: typeof d.buildNumber === 'number' ? d.buildNumber : FALLBACK.build,
-    releasedAt: typeof d.releasedAt === 'string' ? d.releasedAt : FALLBACK.releasedAt,
-    minSystemVersion: typeof d.minSystemVersion === 'string' ? d.minSystemVersion : FALLBACK.minSystemVersion,
+    build,
+    releasedAt,
+    minSystemVersion,
     arch,
     dmg,
     zip,
