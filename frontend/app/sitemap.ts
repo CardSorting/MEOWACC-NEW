@@ -1,6 +1,7 @@
 // [LAYER: UI]
 import type { MetadataRoute } from 'next';
 import { rankingProviderFactory } from '@/rankings/factory';
+import { rankingHarnessFactory } from '@/rankings/harnesses';
 import { listCanonicalCatalogModels } from '@/rankings/marketCatalog';
 
 export const dynamic = 'force-static';
@@ -46,7 +47,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     freq: 'weekly' as const,
   }));
 
-  return [...baseRoutes, ...providerRoutes, ...modelRoutes].map((r) => ({
+  const harnessRoutes = rankingHarnessFactory.catalogGuides().map((h) => ({
+    path: `/harnesses/${h.id}`,
+    priority: 0.82,
+    freq: 'weekly' as const,
+  }));
+
+  return [...baseRoutes, ...providerRoutes, ...harnessRoutes, ...modelRoutes].map((r) => ({
     url: `https://meowacc.com${r.path}`,
     lastModified: new Date('2026-12-12'),
     changeFrequency: r.freq,

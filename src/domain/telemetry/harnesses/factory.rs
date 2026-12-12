@@ -1,19 +1,15 @@
 // [LAYER: DOMAIN]
 //! Canonical `RankingHarnessFactory`: registers and resolves all 23 built-in AI coding
-//! harness adapters across 6 families (`NativeRuntime`, `CliAgent`, `AiIde`,
-//! `IdeExtension`, `CloudAgent`, `CustomMcp`), normalizes aliases, blocks placeholder
-//! fixtures, and preserves valid custom team harness slugs.
+//! harness adapters across 5 modular family packages (`native/`, `cli_agents/`, `ai_ides/`,
+//! `ide_extensions/`, `cloud_custom/`), normalizes aliases, infers upstream provider from
+//! `(harness, model)` when omitted by external MCP agents, and blocks placeholder fixtures.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::domain::telemetry::harnesses::ai_ides::AiIdeHarnessAdapter;
-use crate::domain::telemetry::harnesses::cli_agents::CliAgentHarnessAdapter;
-use crate::domain::telemetry::harnesses::cloud_custom::CloudAndCustomHarnessAdapter;
-use crate::domain::telemetry::harnesses::ide_extensions::IdeExtensionHarnessAdapter;
-use crate::domain::telemetry::harnesses::native::NativeHarnessAdapter;
 use crate::domain::telemetry::harnesses::{
-    IRankingHarnessAdapter, RankingHarnessDescriptor, ResolvedHarness,
+    ai_ides, cli_agents, cloud_custom, ide_extensions, native, IRankingHarnessAdapter,
+    RankingHarnessDescriptor, ResolvedHarness,
 };
 
 const FORBIDDEN_PLACEHOLDER_HARNESSES: &[&str] = &[
@@ -100,20 +96,14 @@ impl RankingHarnessFactory {
             aliases: HashMap::new(),
             order: Vec::new(),
         };
-        for h in NativeHarnessAdapter::all() {
-            factory.register(Arc::new(*h));
-        }
-        for h in CliAgentHarnessAdapter::all() {
-            factory.register(Arc::new(*h));
-        }
-        for h in AiIdeHarnessAdapter::all() {
-            factory.register(Arc::new(*h));
-        }
-        for h in IdeExtensionHarnessAdapter::all() {
-            factory.register(Arc::new(*h));
-        }
-        for h in CloudAndCustomHarnessAdapter::all() {
-            factory.register(Arc::new(*h));
+        for adapter in native::adapters()
+            .into_iter()
+            .chain(cli_agents::adapters())
+            .chain(ai_ides::adapters())
+            .chain(ide_extensions::adapters())
+            .chain(cloud_custom::adapters())
+        {
+            factory.register(adapter);
         }
         factory
     }
@@ -124,9 +114,11 @@ impl RankingHarnessFactory {
             self.order.push(id);
         }
         self.aliases.insert(id.to_ascii_lowercase(), id);
+        self.aliases.insert(normalize_plain_slug(id), id);
         self.aliases.insert(normalize_slug_key(id), id);
         for alias in adapter.aliases() {
             self.aliases.insert(alias.to_ascii_lowercase(), id);
+            self.aliases.insert(normalize_plain_slug(alias), id);
             self.aliases.insert(normalize_slug_key(alias), id);
         }
         self.adapters.insert(id, adapter);
@@ -168,7 +160,98 @@ impl RankingHarnessFactory {
             .clone()
     }
 
-    /// Resolves complete display & category metadata for any built-in or custom MCP harness.
+    /// Infers the most accurate upstream inference provider slug when an external MCP
+    /// harness omits `provider` or supplies a generic placeholder like `"auto"`/`"default"`.
+    pub fn infer_provider_for_harness_and_model(
+        &self,
+        raw_harness: &str,
+        raw_provider: Option<&str>,
+        raw_model: &str,
+    ) -> String {
+        let explicit = raw_provider.map(str::trim).filter(|s| {
+            !s.is_empty()
+                && !matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "auto" | "default" | "unknown" | "none"
+                )
+        });
+        if let Some(p) = explicit {
+            return p.to_string();
+        }
+
+        let harness_id = self.normalize_harness_id(raw_harness);
+        let model_lower = raw_model.trim().to_ascii_lowercase();
+
+        // 1. Vendor-prefixed OpenRouter / router model slugs (e.g. `anthropic/claude-sonnet-4`)
+        if let Some((vendor, _)) = model_lower.split_once('/') {
+            match vendor {
+                "anthropic" | "openai" | "google" | "deepseek" | "xai" | "x-ai" | "mistralai"
+                | "mistral" | "qwen" | "meta-llama" | "cohere" => {
+                    return match vendor {
+                        "x-ai" => "xai".to_string(),
+                        "mistralai" => "mistral".to_string(),
+                        "meta-llama" => "openrouter".to_string(),
+                        other => other.to_string(),
+                    };
+                }
+                _ => {}
+            }
+        }
+
+        // 2. Canonical model family inference
+        if model_lower.contains("claude") {
+            return "anthropic".to_string();
+        }
+        if model_lower.contains("codex")
+            || (harness_id == "codex-cli" && model_lower.contains("gpt"))
+        {
+            return "openai-codex".to_string();
+        }
+        if model_lower.contains("gpt")
+            || (model_lower.starts_with('o')
+                && model_lower
+                    .chars()
+                    .nth(1)
+                    .is_some_and(|c| c.is_ascii_digit()))
+        {
+            return "openai".to_string();
+        }
+        if model_lower.contains("gemini") {
+            return "google".to_string();
+        }
+        if model_lower.contains("deepseek") {
+            return "deepseek".to_string();
+        }
+        if model_lower.contains("grok") {
+            return "xai".to_string();
+        }
+        if model_lower.contains("mistral")
+            || model_lower.contains("codestral")
+            || model_lower.contains("devstral")
+        {
+            return "mistral".to_string();
+        }
+        if model_lower.contains("qwen") {
+            return "qwen".to_string();
+        }
+        if model_lower.contains("kimi") {
+            return "moonshot".to_string();
+        }
+        if model_lower.contains("glm") {
+            return "zhipu".to_string();
+        }
+        if model_lower.contains("llama") || model_lower.contains(":latest") {
+            return "ollama".to_string();
+        }
+
+        // 3. Fall back to the harness's registered native default provider
+        self.create(&harness_id)
+            .default_provider()
+            .unwrap_or("openrouter")
+            .to_string()
+    }
+
+    /// Resolves complete display & provider-strategy metadata for any built-in or custom harness.
     pub fn resolve(&self, raw: &str) -> ResolvedHarness {
         let normalized = self.normalize_harness_id(raw);
         if let Some(adapter) = self.adapters.get(normalized.as_str()) {
@@ -181,6 +264,11 @@ impl RankingHarnessFactory {
                 category: desc.category,
                 category_slug: desc.category_slug,
                 sync_transport: desc.sync_transport,
+                provider_strategy: desc.provider_strategy,
+                provider_strategy_label: desc.provider_strategy_label,
+                native_providers: desc.native_providers,
+                supports_byok: desc.supports_byok,
+                supports_local_models: desc.supports_local_models,
                 config_path: desc.config_path,
                 summary: desc.summary,
                 is_registered: normalized != "custom-mcp",
@@ -228,6 +316,15 @@ impl RankingHarnessFactory {
             category: "Custom MCP".to_string(),
             category_slug: "custom_mcp".to_string(),
             sync_transport: "MCP Streamable HTTP".to_string(),
+            provider_strategy: "multi_provider_router".to_string(),
+            provider_strategy_label: "Multi-Provider Router".to_string(),
+            native_providers: vec![
+                "openrouter".to_string(),
+                "openai".to_string(),
+                "anthropic".to_string(),
+            ],
+            supports_byok: true,
+            supports_local_models: true,
             config_path: "https://meowacc.com/mcp".to_string(),
             summary: "Community coding harness synced via MEOW/ACC Streamable HTTP MCP."
                 .to_string(),
@@ -282,6 +379,32 @@ mod tests {
         assert_eq!(
             factory.normalize_harness_id("my_team_agent"),
             "my-team-agent"
+        );
+
+        // Harness + Model provider inference
+        assert_eq!(
+            factory.infer_provider_for_harness_and_model("claude-code", None, "claude-sonnet-4.5"),
+            "anthropic"
+        );
+        assert_eq!(
+            factory.infer_provider_for_harness_and_model(
+                "codex-cli",
+                Some("auto"),
+                "gpt-5.6-terra"
+            ),
+            "openai-codex"
+        );
+        assert_eq!(
+            factory.infer_provider_for_harness_and_model("cursor", None, "gemini-2.5-pro"),
+            "google"
+        );
+        assert_eq!(
+            factory.infer_provider_for_harness_and_model(
+                "cursor",
+                Some("openrouter"),
+                "claude-sonnet-4.5"
+            ),
+            "openrouter"
         );
 
         let custom = factory.resolve("my_team_agent");

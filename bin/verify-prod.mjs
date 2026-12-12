@@ -32,6 +32,8 @@ async function main() {
     '/',
     '/providers',
     '/harnesses',
+    '/harnesses/heav3ns-code',
+    '/harnesses/claude-code',
     '/providers/openai',
     '/providers/ollama',
     '/categories',
@@ -60,7 +62,7 @@ async function main() {
       throw new Error(`${p}: expected text/html, got ${ct}`);
     }
   }
-  console.log('✓ All 23 public CMC, harnesses & studio routes return 200 HTML');
+  console.log('✓ All 25 public CMC, harnesses & studio routes return 200 HTML');
 
   // 3. GLXB v2 static shards
   for (const shard of ['/rankings/shards/manifest.jsonb', '/rankings/shards/shard_0007_market.jsonb']) {
@@ -197,17 +199,37 @@ async function main() {
     throw new Error(`POST /mcp initialize failed: ${JSON.stringify(mcpInitJson)}`);
   }
 
+  const harnessDetailResp = await assertOk('/api/market/v1/harnesses/heav3ns-code');
+  const harnessDetailJson = await harnessDetailResp.json();
+  if (
+    harnessDetailJson.harness?.id !== 'heav3ns-code' ||
+    !Array.isArray(harnessDetailJson.harness?.provider_breakdown) ||
+    harnessDetailJson.harness.provider_breakdown.length === 0 ||
+    !Array.isArray(harnessDetailJson.harness?.provider_model_matrix) ||
+    harnessDetailJson.harness.provider_model_matrix.length === 0
+  ) {
+    throw new Error(
+      `/api/market/v1/harnesses/heav3ns-code missing provider_breakdown or provider_model_matrix`,
+    );
+  }
+
+  const harnessBadgeResp = await assertOk('/api/market/v1/badge/harness/heav3ns-code.svg');
+  const harnessBadgeSvg = await harnessBadgeResp.text();
+  if (!harnessBadgeSvg.includes('<svg') || !harnessBadgeSvg.includes('HEAV3NS-CODE')) {
+    throw new Error(`/api/market/v1/badge/harness/heav3ns-code.svg invalid SVG: ${harnessBadgeSvg.slice(0, 140)}`);
+  }
+
   const mcpToolsResp = await assertOk('/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
   });
   const mcpToolsJson = await mcpToolsResp.json();
-  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 5) {
-    throw new Error(`POST /mcp tools/list expected >=5 tools: ${JSON.stringify(mcpToolsJson)}`);
+  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 6) {
+    throw new Error(`POST /mcp tools/list expected >=6 tools: ${JSON.stringify(mcpToolsJson)}`);
   }
   console.log(
-    `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory) & Streamable HTTP MCP (/mcp, ${mcpToolsJson.result.tools.length} tools) OK`,
+    `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory, ${harnessDetailJson.harness.provider_breakdown.length} providers / ${harnessDetailJson.harness.provider_model_matrix.length} provider×model pairs) & Streamable HTTP MCP (/mcp, ${mcpToolsJson.result.tools.length} tools) OK`,
   );
 
   // 5. Auth session endpoint strictly no-store & unauthenticated by default

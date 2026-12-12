@@ -1,0 +1,25 @@
+// [LAYER: DOMAIN]
+//! Google DeepMind Antigravity IDE & CLI harness adapter.
+
+use crate::domain::telemetry::harnesses::{
+    HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
+    StaticHarnessAdapter,
+};
+
+pub const fn adapter() -> StaticHarnessAdapter {
+    StaticHarnessAdapter::new(HarnessStaticSpec {
+        id: "antigravity",
+        display_name: "Antigravity",
+        monogram: "AG",
+        color_hex: "#8b5cf6",
+        category: HarnessCategory::AiIde,
+        sync_transport: HarnessSyncTransport::McpStreamableHttp,
+        provider_strategy: HarnessProviderStrategy::LabFirstByok,
+        native_providers: &["google", "anthropic", "openai"],
+        supports_byok: true,
+        supports_local_models: false,
+        config_path: "~/.gemini/antigravity/mcp_config.json",
+        summary: "Google DeepMind agentic IDE & CLI synced natively via MCP Streamable HTTP across Gemini and frontier partner models.",
+        aliases: &["antigravity-ide", "agy", "agy-cli", "google-antigravity"],
+    })
+}

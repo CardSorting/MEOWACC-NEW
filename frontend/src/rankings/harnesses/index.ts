@@ -81,6 +81,62 @@ export class RankingHarnessFactory {
       bearerToken: opts.bearerToken,
     });
   }
+
+  /**
+   * 1:1 mirror of Rust `RankingHarnessFactory::infer_provider_for_harness_and_model`:
+   * predicts the exact canonical upstream provider exchange from `(harness, rawProvider, model)`.
+   */
+  inferProviderForHarnessAndModel(
+    rawHarness: string,
+    rawProvider: string | undefined,
+    rawModel: string,
+  ): string {
+    const explicit = (rawProvider ?? '').trim();
+    const explicitLower = explicit.toLowerCase();
+    if (
+      explicit &&
+      explicitLower !== 'auto' &&
+      explicitLower !== 'default' &&
+      explicitLower !== 'unknown' &&
+      explicitLower !== 'none'
+    ) {
+      return explicitLower;
+    }
+
+    const harnessId = this.normalizeId(rawHarness);
+    const m = rawModel.trim().toLowerCase();
+    if (m.includes('/')) {
+      const vendor = m.split('/')[0];
+      if (vendor === 'x-ai') return 'xai';
+      if (vendor === 'mistralai') return 'mistral';
+      if (vendor === 'meta-llama') return 'openrouter';
+      if (
+        ['anthropic', 'openai', 'google', 'deepseek', 'xai', 'mistral', 'qwen', 'cohere'].includes(
+          vendor,
+        )
+      ) {
+        return vendor;
+      }
+    }
+    if (m.includes('claude')) return 'anthropic';
+    if (m.includes('codex') || (harnessId === 'codex-cli' && m.includes('gpt'))) {
+      return 'openai-codex';
+    }
+    if (m.includes('gpt') || /^o[0-9]/.test(m)) return 'openai';
+    if (m.includes('gemini')) return 'google';
+    if (m.includes('deepseek')) return 'deepseek';
+    if (m.includes('grok')) return 'xai';
+    if (m.includes('mistral') || m.includes('codestral') || m.includes('devstral')) {
+      return 'mistral';
+    }
+    if (m.includes('qwen')) return 'qwen';
+    if (m.includes('kimi')) return 'moonshot';
+    if (m.includes('glm')) return 'zhipu';
+    if (m.includes('llama') || m.includes(':latest')) return 'ollama';
+
+    const guide = this.getGuide(harnessId);
+    return guide.nativeProviders[0] ?? 'openrouter';
+  }
 }
 
 export const rankingHarnessFactory = new RankingHarnessFactory([

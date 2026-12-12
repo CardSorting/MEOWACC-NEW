@@ -55,7 +55,7 @@ fn attach_mcp_cors(mut resp: Response) -> Response {
     hdrs.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static(
-            "Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, X-MEOWACC-Harness, X-MEOWACC-Desk-Key",
+            "Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, X-MEOWACC-Harness, X-MEOWACC-Provider, X-MEOWACC-Model, X-MEOWACC-Desk-Key",
         ),
     );
     hdrs.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -80,6 +80,7 @@ async fn mcp_discovery_handler() -> Response {
         "tools": [
             "report_turn_telemetry",
             "get_harness_rankings",
+            "get_harness_detail",
             "get_model_rankings",
             "get_model_tokenomics",
             "get_ecosystem_pulse"
@@ -162,9 +163,9 @@ fn extract_bearer_or_desk_key(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn extract_header_harness(headers: &HeaderMap) -> Option<String> {
+fn extract_header_token(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
-        .get("x-meowacc-harness")
+        .get(name)
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -326,8 +327,8 @@ fn mcp_tools_schema() -> Value {
                         "description": "Harness identifier (e.g. 'claude-code', 'cursor', 'codex-cli', 'windsurf', 'antigravity', 'cline', 'roo-code', 'opencode', 'aider', 'zed-ai', 'continue', or your custom slug). Optional if X-MEOWACC-Harness header is configured."
                     },
                     "harness_version": { "type": "string", "description": "Optional harness version string (e.g. '1.0.24')." },
-                    "provider": { "type": "string", "description": "Inference provider slug (e.g. 'anthropic', 'openai', 'openrouter', 'google', 'deepseek', 'ollama')." },
-                    "model": { "type": "string", "description": "Model identifier (e.g. 'claude-sonnet-4', 'gpt-5', 'gemini-2.5-pro', 'deepseek-r1')." },
+                    "provider": { "type": "string", "description": "Optional inference provider slug (e.g. 'anthropic', 'openai', 'openrouter', 'google', 'deepseek', 'ollama'). Automatically inferred from model + harness if omitted or 'auto'." },
+                    "model": { "type": "string", "description": "Model identifier (e.g. 'claude-sonnet-4.5', 'gpt-5.6-terra', 'gemini-2.5-pro', 'deepseek-r1'). Optional if X-MEOWACC-Model header is set." },
                     "outcome": {
                         "type": "string",
                         "enum": ["completed", "failed", "cancelled", "deferred", "rolled_back"],
@@ -362,18 +363,30 @@ fn mcp_tools_schema() -> Value {
                     "turn_id": { "type": "string", "description": "Optional idempotent turn identifier." },
                     "timestamp_ms": { "type": "integer", "description": "Optional Unix epoch milliseconds; defaults to server UTC now." }
                 },
-                "required": ["provider", "model"]
+                "required": ["model"]
             }
         },
         {
             "name": "get_harness_rankings",
-            "description": "Retrieve live ecosystem rankings showing which AI coding harnesses are processing the most tokens, Verified Token Cap (vTOK), ship rates, KV-cache hit rates, and top models.",
+            "description": "Retrieve live ecosystem rankings showing which AI coding harnesses are processing the most tokens, which providers & models each harness is routing to, Verified Token Cap (vTOK), ship rates, and KV-cache hit rates.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
                     "include_unobserved": { "type": "boolean", "default": false }
                 }
+            }
+        },
+        {
+            "name": "get_harness_detail",
+            "description": "Inspect a single AI coding harness (e.g. 'heav3ns-code', 'claude-code', 'cursor', 'codex-cli') to see its exact provider routing breakdown, (Provider, Model) token matrix, ship rates, latency, and BYOK/local capabilities.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "harness": { "type": "string", "description": "Harness identifier or alias (e.g. 'heav3ns-code', 'claude-code', 'cursor', 'codex-cli')." },
+                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
+                },
+                "required": ["harness"]
             }
         },
         {
@@ -470,6 +483,35 @@ fn handle_tool_call(
                 false,
             )
         }
+        "get_harness_detail" => {
+            let raw_harness = args
+                .get("harness")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if raw_harness.is_empty() {
+                return tool_text_result(
+                    id,
+                    json!({ "error": "missing_harness", "message": "Provide a harness slug such as 'heav3ns-code', 'claude-code', or 'cursor'." }),
+                    true,
+                );
+            }
+            let win = parse_window_arg(&args);
+            let needle = global_ranking_harness_factory().normalize_harness_id(raw_harness);
+            let resp = service.telemetry().market_harnesses(win);
+            match resp.harnesses.into_iter().find(|h| h.id == needle) {
+                Some(harness) => tool_text_result(
+                    id,
+                    json!({ "window": resp.window, "harness": harness }),
+                    false,
+                ),
+                None => tool_text_result(
+                    id,
+                    json!({ "error": "harness_not_found", "harness": needle }),
+                    true,
+                ),
+            }
+        }
         "get_model_rankings" => {
             let win = parse_window_arg(&args);
             let limit = args
@@ -561,29 +603,44 @@ fn handle_report_turn_tool(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
-        .or_else(|| extract_header_harness(headers))
+        .or_else(|| extract_header_token(headers, "x-meowacc-harness"))
         .unwrap_or_else(|| "custom-mcp".to_string());
 
-    let raw_provider = args
-        .get("provider")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
     let raw_model = args
         .get("model")
         .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    if raw_provider.is_empty() || raw_model.is_empty() {
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| extract_header_token(headers, "x-meowacc-model"))
+        .unwrap_or_default();
+    if raw_model.is_empty() {
         return tool_text_result(
             id,
             json!({
                 "error": "missing_required_fields",
-                "message": "`provider` and `model` are required fields for report_turn_telemetry."
+                "message": "`model` is required for report_turn_telemetry (or set X-MEOWACC-Model header)."
             }),
             true,
         );
     }
+
+    let raw_provider_opt = args
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| extract_header_token(headers, "x-meowacc-provider"));
+
+    let harness_factory = global_ranking_harness_factory();
+    let inferred_provider = harness_factory.infer_provider_for_harness_and_model(
+        &raw_harness,
+        raw_provider_opt.as_deref(),
+        &raw_model,
+    );
+    let raw_provider = inferred_provider.as_str();
+    let raw_model = raw_model.as_str();
 
     let now_ms = Utc::now().timestamp_millis().max(1) as u64;
     let timestamp_ms = args
@@ -661,7 +718,6 @@ fn handle_report_turn_tool(
         None
     };
 
-    let harness_factory = global_ranking_harness_factory();
     let provider_factory = global_ranking_provider_factory();
     let canonical_harness = harness_factory.normalize_harness_id(&raw_harness);
     let canonical_provider = provider_factory.normalize_provider_id(raw_provider);
@@ -854,7 +910,9 @@ fn handle_report_turn_tool(
                 "verified_token_cap": h.verified_token_cap,
                 "raw_token_share_pct": h.raw_token_share_pct,
                 "turns": h.turns,
-                "verified_ship_rate": h.verified_ship_rate
+                "verified_ship_rate": h.verified_ship_rate,
+                "provider_breakdown": h.provider_breakdown,
+                "provider_model_matrix": h.provider_model_matrix
             }))
         }),
         !mutated && report.deduplicated == 0,

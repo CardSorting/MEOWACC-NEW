@@ -15,13 +15,14 @@ use crate::domain::{
     canonical_model_display_name, canonical_model_slug, derive_model_ticker,
     global_ranking_harness_factory, global_ranking_provider_factory, normalize_canonical_model_key,
     CanonicalModelAsset, CategoryTopAsset, ConfidenceTier, DataTier, EfficiencyQuadrant,
-    HarnessTopModel, MarketCategorySummary, MarketChartPoint, MarketDominanceSlice,
-    MarketGlobalPulse, MarketHarnessSummary, MarketHarnessesResponse, MarketMoversSummary,
-    MarketProtocolSummary, MarketSignalEntry, MarketSnapshotResponse, MeowBenchmarkIndex,
-    MeowIndexConstituent, ModelRankingEntry, ModelRunEconomics, ModelTrendSummary,
-    ModelVenueMarket, ProviderExchangeEntry, RankingProviderTier, RankingWindow, RankingsQuery,
-    ScoreBreakdown, SeasonIndex, TelemetryEvent, TurnOutcome, VelocitySentimentIndex,
-    VenueArbitrageSummary, WorkdayProjection, MARKET_SNAPSHOT_SCHEMA_V1,
+    HarnessProviderModelPair, HarnessProviderShare, HarnessTopModel, MarketCategorySummary,
+    MarketChartPoint, MarketDominanceSlice, MarketGlobalPulse, MarketHarnessSummary,
+    MarketHarnessesResponse, MarketMoversSummary, MarketProtocolSummary, MarketSignalEntry,
+    MarketSnapshotResponse, MeowBenchmarkIndex, MeowIndexConstituent, ModelRankingEntry,
+    ModelRunEconomics, ModelTrendSummary, ModelVenueMarket, ProviderExchangeEntry,
+    RankingProviderTier, RankingWindow, RankingsQuery, ScoreBreakdown, SeasonIndex, TelemetryEvent,
+    TurnOutcome, VelocitySentimentIndex, VenueArbitrageSummary, WorkdayProjection,
+    MARKET_SNAPSHOT_SCHEMA_V1,
 };
 
 #[derive(Default)]
@@ -2097,6 +2098,39 @@ fn build_market_categories(
 }
 
 #[derive(Default)]
+struct HarnessProviderAccum {
+    display_name: String,
+    monogram: String,
+    color_hex: String,
+    wire_protocol: String,
+    turns: u64,
+    completed_turns: u64,
+    prompt_tokens: u64,
+    cached_tokens: u64,
+    completion_tokens: u64,
+    durations_ms: Vec<u64>,
+    model_slugs: BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct HarnessPairAccum {
+    provider: String,
+    provider_display_name: String,
+    provider_monogram: String,
+    provider_color: String,
+    model_slug: String,
+    model_display_name: String,
+    model_ticker: String,
+    turns: u64,
+    completed_turns: u64,
+    prompt_tokens: u64,
+    cached_tokens: u64,
+    completion_tokens: u64,
+    verified_lines_changed: u64,
+    durations_ms: Vec<u64>,
+}
+
+#[derive(Default)]
 struct HarnessAccum {
     turns: u64,
     completed_turns: u64,
@@ -2108,8 +2142,8 @@ struct HarnessAccum {
     verified_lines_changed: u64,
     metered_usd_total: f64,
     durations_ms: Vec<u64>,
-    providers: HashMap<String, u64>,
-    models: HashMap<String, (String, String, u64, u64)>, // slug -> (display_name, ticker, raw_tokens, turns)
+    providers: HashMap<String, HarnessProviderAccum>,
+    pairs: HashMap<(String, String), HarnessPairAccum>,
     day_buckets: BTreeMap<u64, BucketAccum>,
     hour_buckets: BTreeMap<u64, BucketAccum>,
     fine_buckets: BTreeMap<u64, BucketAccum>,
@@ -2140,21 +2174,20 @@ fn build_market_harnesses(
         let shipped = ev.execution.outcome == TurnOutcome::Completed
             && !ev.safety.cas_undo_invoked
             && (!ev.safety.ci_gate_ran || ev.safety.ci_gate_passed);
+        let ev_lines = if shipped {
+            (ev.safety.lines_added + ev.safety.lines_removed) as u64
+        } else {
+            0
+        };
         if shipped {
             acc.completed_turns += 1;
-            acc.verified_lines_changed = acc
-                .verified_lines_changed
-                .saturating_add((ev.safety.lines_added + ev.safety.lines_removed) as u64);
+            acc.verified_lines_changed = acc.verified_lines_changed.saturating_add(ev_lines);
         } else {
             acc.failed_or_undone += 1;
         }
 
         let cached = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
         let fresh = ev.tokens.prompt_tokens.saturating_sub(cached);
-        let raw_ev_tokens = ev
-            .tokens
-            .prompt_tokens
-            .saturating_add(ev.tokens.completion_tokens);
 
         acc.fresh_prompt_tokens = acc.fresh_prompt_tokens.saturating_add(fresh);
         acc.cached_prompt_tokens = acc.cached_prompt_tokens.saturating_add(cached);
@@ -2179,14 +2212,61 @@ fn build_market_harnesses(
         let display_name = canonical_model_display_name(&resolved_m.model_display_name);
         let ticker = derive_model_ticker(&norm_p, &resolved_m.model_id);
 
-        *acc.providers.entry(norm_p).or_insert(0) += raw_ev_tokens.max(1);
-        acc.models
-            .entry(slug)
-            .and_modify(|entry| {
-                entry.2 = entry.2.saturating_add(raw_ev_tokens);
-                entry.3 = entry.3.saturating_add(1);
-            })
-            .or_insert((display_name, ticker, raw_ev_tokens, 1));
+        let prov_acc =
+            acc.providers
+                .entry(norm_p.clone())
+                .or_insert_with(|| HarnessProviderAccum {
+                    display_name: resolved_m.provider_display_name.clone(),
+                    monogram: resolved_m.provider_monogram.clone(),
+                    color_hex: resolved_m.provider_color.clone(),
+                    wire_protocol: resolved_m.wire_protocol.as_str().to_string(),
+                    ..Default::default()
+                });
+        prov_acc.turns += 1;
+        if shipped {
+            prov_acc.completed_turns += 1;
+        }
+        prov_acc.prompt_tokens = prov_acc
+            .prompt_tokens
+            .saturating_add(ev.tokens.prompt_tokens);
+        prov_acc.cached_tokens = prov_acc.cached_tokens.saturating_add(cached);
+        prov_acc.completion_tokens = prov_acc
+            .completion_tokens
+            .saturating_add(ev.tokens.completion_tokens);
+        if ev.execution.duration_ms > 0 {
+            prov_acc.durations_ms.push(ev.execution.duration_ms);
+        }
+        prov_acc.model_slugs.insert(slug.clone());
+
+        let pair_acc = acc
+            .pairs
+            .entry((norm_p.clone(), slug.clone()))
+            .or_insert_with(|| HarnessPairAccum {
+                provider: norm_p.clone(),
+                provider_display_name: resolved_m.provider_display_name.clone(),
+                provider_monogram: resolved_m.provider_monogram.clone(),
+                provider_color: resolved_m.provider_color.clone(),
+                model_slug: slug.clone(),
+                model_display_name: display_name.clone(),
+                model_ticker: ticker.clone(),
+                ..Default::default()
+            });
+        pair_acc.turns += 1;
+        if shipped {
+            pair_acc.completed_turns += 1;
+            pair_acc.verified_lines_changed =
+                pair_acc.verified_lines_changed.saturating_add(ev_lines);
+        }
+        pair_acc.prompt_tokens = pair_acc
+            .prompt_tokens
+            .saturating_add(ev.tokens.prompt_tokens);
+        pair_acc.cached_tokens = pair_acc.cached_tokens.saturating_add(cached);
+        pair_acc.completion_tokens = pair_acc
+            .completion_tokens
+            .saturating_add(ev.tokens.completion_tokens);
+        if ev.execution.duration_ms > 0 {
+            pair_acc.durations_ms.push(ev.execution.duration_ms);
+        }
 
         let day_bucket = (ev.timestamp_ms / (24 * 3_600_000)) * (24 * 3_600_000);
         let hour_bucket = (ev.timestamp_ms / 3_600_000) * 3_600_000;
@@ -2210,7 +2290,6 @@ fn build_market_harnesses(
     let mut raw_entries: Vec<MarketHarnessSummary> = Vec::new();
     let mut seen_ids: BTreeSet<String> = BTreeSet::new();
 
-    // 1. All registered catalog harnesses (in canonical order)
     for desc in harness_factory.catalog() {
         seen_ids.insert(desc.id.clone());
         let entry = materialize_harness_summary(
@@ -2221,6 +2300,11 @@ fn build_market_harnesses(
             desc.category,
             desc.category_slug,
             desc.sync_transport,
+            desc.provider_strategy,
+            desc.provider_strategy_label,
+            desc.native_providers,
+            desc.supports_byok,
+            desc.supports_local_models,
             desc.config_path,
             desc.summary,
             grouped.remove(&desc.id),
@@ -2230,7 +2314,6 @@ fn build_market_harnesses(
         raw_entries.push(entry);
     }
 
-    // 2. Any real community/custom MCP harnesses observed live outside the static catalog
     for (custom_id, acc) in grouped {
         if seen_ids.contains(&custom_id) {
             continue;
@@ -2244,6 +2327,11 @@ fn build_market_harnesses(
             meta.category,
             meta.category_slug,
             meta.sync_transport,
+            meta.provider_strategy,
+            meta.provider_strategy_label,
+            meta.native_providers,
+            meta.supports_byok,
+            meta.supports_local_models,
             meta.config_path,
             meta.summary,
             Some(acc),
@@ -2253,7 +2341,6 @@ fn build_market_harnesses(
         raw_entries.push(entry);
     }
 
-    // Compute exact ecosystem shares
     for entry in &mut raw_entries {
         entry.raw_token_share_pct = if total_raw_all > 0 {
             ((entry.raw_token_volume as f64 / total_raw_all as f64) * 1000.0).round() / 10.0
@@ -2267,7 +2354,6 @@ fn build_market_harnesses(
         };
     }
 
-    // Rank live harnesses by raw token volume processed (descending), then verified cap, then turns.
     raw_entries.sort_by(|a, b| {
         b.observed_live
             .cmp(&a.observed_live)
@@ -2299,6 +2385,11 @@ fn materialize_harness_summary(
     category: String,
     category_slug: String,
     sync_transport: String,
+    provider_strategy: String,
+    provider_strategy_label: String,
+    native_providers: Vec<String>,
+    supports_byok: bool,
+    supports_local_models: bool,
     config_path: String,
     summary: String,
     acc_opt: Option<HarnessAccum>,
@@ -2312,6 +2403,11 @@ fn materialize_harness_summary(
             category,
             category_slug,
             sync_transport,
+            provider_strategy,
+            provider_strategy_label,
+            native_providers,
+            supports_byok,
+            supports_local_models,
             config_path,
             summary,
             observed_live: false,
@@ -2339,6 +2435,8 @@ fn materialize_harness_summary(
             unique_providers_count: 0,
             top_models: Vec::new(),
             top_providers: Vec::new(),
+            provider_breakdown: Vec::new(),
+            provider_model_matrix: Vec::new(),
             chart_series: Vec::new(),
             first_seen_at_ms: None,
             last_seen_at_ms: None,
@@ -2376,7 +2474,6 @@ fn materialize_harness_summary(
         None
     };
 
-    // Velocity composite aligned with BucketAccum: ship (55%) + cache (25%) + speed (20%)
     let speed_factor = if median_p50_ms == 0 {
         0.5
     } else {
@@ -2395,31 +2492,140 @@ fn materialize_harness_summary(
     let verified_token_cap =
         ((raw_token_volume as f64) * verified_ship_rate * vel_mult).round() as u64;
 
-    let mut top_models: Vec<HarnessTopModel> = acc
-        .models
+    let mut provider_breakdown: Vec<HarnessProviderShare> = acc
+        .providers
         .into_iter()
-        .map(
-            |(slug, (m_name, ticker, raw_tok, m_turns))| HarnessTopModel {
-                slug,
-                display_name: m_name,
-                ticker,
-                raw_token_volume: raw_tok,
-                turns: m_turns,
-            },
-        )
+        .map(|(prov_id, mut p)| {
+            let p_raw = p.prompt_tokens.saturating_add(p.completion_tokens);
+            let p_ship = if p.turns > 0 {
+                p.completed_turns as f64 / p.turns as f64
+            } else {
+                0.0
+            };
+            let p_cache = if p.prompt_tokens > 0 {
+                p.cached_tokens as f64 / p.prompt_tokens as f64
+            } else {
+                0.0
+            };
+            p.durations_ms.sort_unstable();
+            let p_p50 = percentile_u64(&p.durations_ms, 0.50);
+            let p_speed = if p_p50 == 0 {
+                0.5
+            } else {
+                (1.0 - ((p_p50 as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
+            };
+            let p_vel = (p_ship * 55.0 + p_cache * 25.0 + p_speed * 20.0).clamp(0.0, 100.0);
+            let p_cap = ((p_raw as f64) * p_ship * (0.5 + 0.5 * (p_vel / 100.0))).round() as u64;
+            let p_share = if raw_token_volume > 0 {
+                ((p_raw as f64 / raw_token_volume as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            HarnessProviderShare {
+                provider: prov_id,
+                provider_display_name: p.display_name,
+                provider_monogram: p.monogram,
+                provider_color: p.color_hex,
+                wire_protocol: p.wire_protocol,
+                turns: p.turns,
+                completed_turns: p.completed_turns,
+                verified_ship_rate: p_ship,
+                raw_token_volume: p_raw,
+                raw_token_share_pct: p_share,
+                verified_token_cap: p_cap,
+                avg_kv_cache_hit_rate: p_cache,
+                median_p50_ms: p_p50,
+                unique_models_count: p.model_slugs.len(),
+            }
+        })
         .collect();
-    let unique_models_count = top_models.len();
-    top_models.sort_by(|a, b| {
+    provider_breakdown.sort_by(|a, b| {
         b.raw_token_volume
             .cmp(&a.raw_token_volume)
             .then(b.turns.cmp(&a.turns))
+            .then(a.provider.cmp(&b.provider))
     });
-    top_models.truncate(3);
+    let unique_providers_count = provider_breakdown.len();
+    let top_providers: Vec<String> = provider_breakdown
+        .iter()
+        .take(3)
+        .map(|p| p.provider.clone())
+        .collect();
 
-    let mut prov_list: Vec<(String, u64)> = acc.providers.into_iter().collect();
-    let unique_providers_count = prov_list.len();
-    prov_list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let top_providers: Vec<String> = prov_list.into_iter().take(3).map(|(p, _)| p).collect();
+    let mut distinct_models = BTreeSet::new();
+    let mut provider_model_matrix: Vec<HarnessProviderModelPair> = acc
+        .pairs
+        .into_values()
+        .map(|mut pair| {
+            distinct_models.insert(pair.model_slug.clone());
+            let m_raw = pair.prompt_tokens.saturating_add(pair.completion_tokens);
+            let m_ship = if pair.turns > 0 {
+                pair.completed_turns as f64 / pair.turns as f64
+            } else {
+                0.0
+            };
+            let m_cache = if pair.prompt_tokens > 0 {
+                pair.cached_tokens as f64 / pair.prompt_tokens as f64
+            } else {
+                0.0
+            };
+            pair.durations_ms.sort_unstable();
+            let m_p50 = percentile_u64(&pair.durations_ms, 0.50);
+            let m_speed = if m_p50 == 0 {
+                0.5
+            } else {
+                (1.0 - ((m_p50 as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
+            };
+            let m_vel = (m_ship * 55.0 + m_cache * 25.0 + m_speed * 20.0).clamp(0.0, 100.0);
+            let m_cap = ((m_raw as f64) * m_ship * (0.5 + 0.5 * (m_vel / 100.0))).round() as u64;
+            let m_share = if raw_token_volume > 0 {
+                ((m_raw as f64 / raw_token_volume as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            HarnessProviderModelPair {
+                key: format!("{}:{}", pair.provider, pair.model_slug),
+                provider: pair.provider,
+                provider_display_name: pair.provider_display_name,
+                provider_monogram: pair.provider_monogram,
+                provider_color: pair.provider_color,
+                model_slug: pair.model_slug,
+                model_display_name: pair.model_display_name,
+                model_ticker: pair.model_ticker,
+                turns: pair.turns,
+                completed_turns: pair.completed_turns,
+                verified_ship_rate: m_ship,
+                raw_token_volume: m_raw,
+                raw_token_share_pct: m_share,
+                verified_token_cap: m_cap,
+                avg_kv_cache_hit_rate: m_cache,
+                median_p50_ms: m_p50,
+                verified_lines_changed: pair.verified_lines_changed,
+            }
+        })
+        .collect();
+    provider_model_matrix.sort_by(|a, b| {
+        b.raw_token_volume
+            .cmp(&a.raw_token_volume)
+            .then(b.turns.cmp(&a.turns))
+            .then(a.key.cmp(&b.key))
+    });
+    let unique_models_count = distinct_models.len();
+
+    let top_models: Vec<HarnessTopModel> = provider_model_matrix
+        .iter()
+        .take(4)
+        .map(|pm| HarnessTopModel {
+            slug: pm.model_slug.clone(),
+            display_name: pm.model_display_name.clone(),
+            ticker: pm.model_ticker.clone(),
+            provider: pm.provider.clone(),
+            provider_display_name: pm.provider_display_name.clone(),
+            raw_token_volume: pm.raw_token_volume,
+            raw_token_share_pct: pm.raw_token_share_pct,
+            turns: pm.turns,
+        })
+        .collect();
 
     let chart_series = select_adaptive_chart_series(
         Some(&acc.day_buckets),
@@ -2435,6 +2641,11 @@ fn materialize_harness_summary(
         category,
         category_slug,
         sync_transport,
+        provider_strategy,
+        provider_strategy_label,
+        native_providers,
+        supports_byok,
+        supports_local_models,
         config_path,
         summary,
         observed_live,
@@ -2462,6 +2673,8 @@ fn materialize_harness_summary(
         unique_providers_count,
         top_models,
         top_providers,
+        provider_breakdown,
+        provider_model_matrix,
         chart_series,
         first_seen_at_ms: acc.first_seen_at_ms,
         last_seen_at_ms: acc.last_seen_at_ms,

@@ -437,7 +437,7 @@ export default {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, OPTIONS",
           "access-control-allow-headers":
-            "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, x-meowacc-harness, x-meowacc-desk-key",
+            "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, x-meowacc-harness, x-meowacc-provider, x-meowacc-model, x-meowacc-desk-key",
           "access-control-max-age": "86400",
           "x-request-id": reqId,
         },

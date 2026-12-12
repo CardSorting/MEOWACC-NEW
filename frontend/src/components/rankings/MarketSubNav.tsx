@@ -110,7 +110,6 @@ export function MarketSubNav({
             <Link
               key={item.id}
               href={item.href}
-              prefetch
               className={`cmc-subnav__link ${active === item.id ? 'is-active' : ''}`}
               aria-current={active === item.id ? 'page' : undefined}
               onMouseEnter={() => prefetchMarketRoute(item.href)}
@@ -142,7 +141,6 @@ export function MarketSubNav({
                 <Link
                   key={tool.id}
                   href={tool.href}
-                  prefetch
                   role="menuitem"
                   className={`cmc-subnav__popover-item ${active === tool.id ? 'is-active' : ''}`}
                   onMouseEnter={() => prefetchMarketRoute(tool.href)}

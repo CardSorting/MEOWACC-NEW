@@ -23,8 +23,9 @@ pub use self::entitlement::{
     PublicTelemetryTrendsResponse,
 };
 pub use self::harnesses::{
-    global_ranking_harness_factory, is_placeholder_harness, HarnessCategory, HarnessSyncTransport,
-    IRankingHarnessAdapter, RankingHarnessDescriptor, RankingHarnessFactory, ResolvedHarness,
+    global_ranking_harness_factory, is_placeholder_harness, HarnessCategory,
+    HarnessProviderStrategy, HarnessSyncTransport, IRankingHarnessAdapter,
+    RankingHarnessDescriptor, RankingHarnessFactory, ResolvedHarness,
 };
 pub use self::market::*;
 pub use self::privacy::{is_placeholder_provider_or_model, validate_zero_pii_event};

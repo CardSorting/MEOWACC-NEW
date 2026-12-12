@@ -60,6 +60,10 @@ pub fn market_router() -> Router<StudioService> {
         )
         .route("/api/market/v1/categories", get(market_categories_handler))
         .route("/api/market/v1/harnesses", get(market_harnesses_handler))
+        .route(
+            "/api/market/v1/harnesses/:id",
+            get(market_harness_detail_handler),
+        )
         .route("/api/market/v1/movers", get(market_movers_handler))
         .route("/api/market/v1/signals", get(market_signals_handler))
         .route("/api/market/v1/protocols", get(market_protocols_handler))
@@ -308,6 +312,43 @@ async fn market_harnesses_handler(
         .market_harnesses(parse_window(q.window.as_deref()));
     let seed = schedule_etag_seed("harnesses", &payload.window, &payload.schedule);
     cached_json_response(&headers, &payload, &seed)
+}
+
+async fn market_harness_detail_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let win = parse_window(q.window.as_deref());
+    let payload = service.telemetry().market_harnesses(win);
+    let needle = crate::domain::global_ranking_harness_factory().normalize_harness_id(&id);
+    let seed = schedule_etag_seed(
+        &format!("harness:{needle}"),
+        &payload.window,
+        &payload.schedule,
+    );
+    match payload.harnesses.into_iter().find(|h| h.id == needle) {
+        Some(harness) => cached_json_response(
+            &headers,
+            &json!({
+                "schema": payload.schema,
+                "window": payload.window,
+                "schedule": payload.schedule,
+                "harness": harness,
+            }),
+            &seed,
+        ),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "harness_not_found",
+                "id": id,
+                "message": "No registered or observed harness matches this identifier."
+            })),
+        )
+            .into_response(),
+    }
 }
 
 async fn market_categories_handler(
@@ -617,6 +658,51 @@ async fn market_badge_svg_handler(
             ),
             accent,
         )
+    } else if provider.eq_ignore_ascii_case("harness") {
+        let h_factory = crate::domain::global_ranking_harness_factory();
+        let needle = h_factory.normalize_harness_id(clean_model);
+        let harnesses_resp = service.telemetry().market_harnesses(RankingWindow::All);
+        if let Some(h) = harnesses_resp
+            .harnesses
+            .into_iter()
+            .find(|h| h.id == needle)
+        {
+            if h.observed_live {
+                let accent = if h.verified_ship_rate >= 0.80 {
+                    "#30d158"
+                } else if h.verified_ship_rate >= 0.55 {
+                    "#ffb340"
+                } else {
+                    "#ff5c7c"
+                };
+                let top_prov = h
+                    .provider_breakdown
+                    .first()
+                    .map(|p| format!(" · {}", p.provider_display_name))
+                    .unwrap_or_default();
+                (
+                    format!("MEOW/ACC · {}", h.display_name),
+                    format!(
+                        "{} tok · {}% ship{top_prov}",
+                        format_compact_tokens_badge(h.raw_token_volume),
+                        (h.verified_ship_rate * 100.0).round() as u64
+                    ),
+                    accent,
+                )
+            } else {
+                (
+                    format!("MEOW/ACC · {}", h.display_name),
+                    "ready to sync via /mcp".to_string(),
+                    "#2849bc",
+                )
+            }
+        } else {
+            (
+                format!("MEOW/ACC · {clean_model}"),
+                "sync via /mcp".to_string(),
+                "#2849bc",
+            )
+        }
     } else if provider.eq_ignore_ascii_case("canonical") {
         let needle = crate::domain::canonical_model_slug(clean_model);
         if let Some(a) = snap

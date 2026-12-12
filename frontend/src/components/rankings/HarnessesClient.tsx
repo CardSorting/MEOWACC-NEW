@@ -1,13 +1,15 @@
 // [LAYER: UI]
 'use client';
 
-import { startTransition, useMemo, useState } from 'react';
+import { Fragment, startTransition, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMarketData } from '@/rankings/useMarketData';
 import type { RankingWindow } from '@/rankings/types';
 import type { MarketHarnessSummary } from '@/rankings/marketTypes';
 import { rankingHarnessFactory, type HarnessCategorySlug } from '@/rankings/harnesses';
-import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+import { rankingProviderFactory } from '@/rankings/factory';
+import { canonicalModelSlugClient } from '@/rankings/marketTypes';
+import { deriveModelTicker, formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import {
@@ -74,11 +76,14 @@ export function HarnessesClient() {
   const [filterMode, setFilterMode] = useState<HarnessFilterMode>('all');
   const [sortKey, setSortKey] = useState<HarnessSortKey>('raw_token_volume');
   const [query, setQuery] = useState('');
+  const [expandedHarnessId, setExpandedHarnessId] = useState<string | null>('heav3ns-code');
 
   // Interactive MCP Sync Studio state
   const [selectedHarnessId, setSelectedHarnessId] = useState<string>('claude-code');
   const [customSlug, setCustomSlug] = useState<string>('');
   const [bearerToken, setBearerToken] = useState<string>('');
+  const [previewModel, setPreviewModel] = useState<string>('claude-sonnet-4.5');
+  const [previewProviderOverride, setPreviewProviderOverride] = useState<string>('');
   const [copiedSnippet, setCopiedSnippet] = useState<boolean>(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState<boolean>(false);
   const [mcpCheck, setMcpCheck] = useState<McpHealthCheckState>({ status: 'idle' });
@@ -95,6 +100,11 @@ export function HarnessesClient() {
       category: h.category,
       category_slug: h.categorySlug,
       sync_transport: h.syncTransport,
+      provider_strategy: h.providerStrategy,
+      provider_strategy_label: h.providerStrategyLabel,
+      native_providers: h.nativeProviders,
+      supports_byok: h.supportsByok,
+      supports_local_models: h.supportsLocalModels,
       config_path: h.configPath,
       summary: h.summary,
       observed_live: false,
@@ -122,6 +132,8 @@ export function HarnessesClient() {
       unique_providers_count: 0,
       top_models: [],
       top_providers: [],
+      provider_breakdown: [],
+      provider_model_matrix: [],
       chart_series: [],
     }));
   }, [data.harnesses]);
@@ -211,6 +223,31 @@ export function HarnessesClient() {
     () => rankingHarnessFactory.getGuide(selectedHarnessId),
     [selectedHarnessId],
   );
+
+  const attributionPreview = useMemo(() => {
+    const effHarness =
+      selectedHarnessId === 'custom-mcp' && customSlug.trim()
+        ? rankingHarnessFactory.normalizeId(customSlug)
+        : selectedGuide.id;
+    const inferredProviderId = rankingHarnessFactory.inferProviderForHarnessAndModel(
+      effHarness,
+      previewProviderOverride || undefined,
+      previewModel || 'claude-sonnet-4.5',
+    );
+    const provGuide = rankingProviderFactory
+      .catalogGuides()
+      .find((g) => g.id === inferredProviderId);
+    const modelSlug = canonicalModelSlugClient(previewModel || 'claude-sonnet-4.5');
+    const ticker = deriveModelTicker(inferredProviderId, previewModel || 'claude-sonnet-4.5');
+    return {
+      harnessId: effHarness,
+      providerId: inferredProviderId,
+      providerLabel: provGuide?.displayName ?? inferredProviderId,
+      providerColor: provGuide?.accent.colorHex ?? '#4c73ff',
+      modelSlug,
+      ticker,
+    };
+  }, [customSlug, previewModel, previewProviderOverride, selectedGuide.id, selectedHarnessId]);
 
   const groupedFactoryGuides = useMemo(() => {
     const guides = rankingHarnessFactory.catalogGuides();
@@ -538,8 +575,11 @@ export function HarnessesClient() {
             <div className="cmc-search">
               <input
                 id="cmc-harness-search"
-                name="harnessSearch"
+                name="harnessFilterQuery"
                 type="search"
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search harness or config..."
@@ -568,7 +608,7 @@ export function HarnessesClient() {
           aria-label="AI coding harness rankings table"
         >
           <div className="cmc-table-scroll">
-            <table className="cmc-table" style={{ minWidth: 980 }}>
+            <table className="cmc-table" style={{ minWidth: 1040 }}>
               <thead>
                 <tr>
                   <th className="cmc-col-rank">#</th>
@@ -578,120 +618,283 @@ export function HarnessesClient() {
                   <th>Share %</th>
                   <th>Ship %</th>
                   <th>KV-Cache</th>
-                  <th>Tok / Turn</th>
-                  <th>p50 Latency</th>
-                  <th className="is-left">Top Model</th>
-                  <th>MCP Sync</th>
+                  <th>p50</th>
+                  <th className="is-left">Primary Provider &amp; Model</th>
+                  <th>Routing / MCP</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredHarnesses.map((h) => (
-                  <tr key={h.id} className="cmc-row">
-                    <td className="cmc-col-rank">
-                      {h.rank_harness != null ? (
-                        <span className="cmc-rank-num">{h.rank_harness}</span>
-                      ) : (
-                        <span className="cmc-cell-sub">—</span>
-                      )}
-                    </td>
-                    <td className="is-left">
-                      <div className="cmc-asset" style={{ minWidth: 215 }}>
-                        <span
-                          className="cmc-monogram"
-                          style={{ background: h.color_hex }}
-                          aria-hidden="true"
-                        >
-                          {h.monogram}
-                        </span>
-                        <div className="cmc-asset__copy">
-                          <span className="cmc-asset__name">{h.display_name}</span>
-                          <div className="cmc-asset__sub">
-                            <span className="cmc-tag">{h.category}</span>
-                            <span className="cmc-cell-sub">{h.sync_transport}</span>
+                {filteredHarnesses.map((h) => {
+                  const topProv = h.provider_breakdown?.[0] ?? null;
+                  const topPair = h.provider_model_matrix?.[0] ?? null;
+                  const isExpanded = expandedHarnessId === h.id && h.observed_live;
+                  return (
+                    <Fragment key={h.id}>
+                      <tr className="cmc-row">
+                        <td className="cmc-col-rank">
+                          {h.rank_harness != null ? (
+                            <span className="cmc-rank-num">{h.rank_harness}</span>
+                          ) : (
+                            <span className="cmc-cell-sub">—</span>
+                          )}
+                        </td>
+                        <td className="is-left">
+                          <div className="cmc-asset" style={{ minWidth: 215 }}>
+                            <span
+                              className="cmc-monogram"
+                              style={{ background: h.color_hex }}
+                              aria-hidden="true"
+                            >
+                              {h.monogram}
+                            </span>
+                            <div className="cmc-asset__copy">
+                              <Link
+                                href={`/harnesses/${h.id}`}
+                                className="cmc-asset__name cmc-asset__name-link"
+                              >
+                                {h.display_name}
+                              </Link>
+                              <div className="cmc-asset__sub">
+                                <span className="cmc-tag">{h.category}</span>
+                                <span className="cmc-cell-sub">{h.sync_transport}</span>
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="cmc-cell-stack">
-                        <span className="cmc-cell-primary">
-                          {h.observed_live ? `${formatCompactTokens(h.raw_token_volume)} tok` : '—'}
-                        </span>
-                        <span className="cmc-cell-sub">
-                          {h.observed_live ? `${h.turns.toLocaleString()} turns` : 'Ready'}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="cmc-cell-primary">
-                        {h.observed_live
-                          ? `${formatCompactTokens(h.verified_token_cap)} vTOK`
-                          : '—'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="cmc-cell-primary">
-                        {h.observed_live ? `${h.raw_token_share_pct.toFixed(1)}%` : '0.0%'}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className="cmc-cell-primary"
-                        style={{
-                          color:
-                            !h.observed_live
-                              ? undefined
-                              : h.verified_ship_rate >= 0.85
-                                ? '#5ce67e'
-                                : h.verified_ship_rate >= 0.7
-                                  ? '#ffb340'
-                                  : '#ff6f8d',
-                        }}
-                      >
-                        {h.observed_live ? `${(h.verified_ship_rate * 100).toFixed(1)}%` : '—'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="cmc-cell-primary">
-                        {h.observed_live ? `${Math.round(h.avg_kv_cache_hit_rate * 100)}%` : '—'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="cmc-cell-primary">
-                        {h.observed_live ? formatCompactTokens(h.tokens_per_turn) : '—'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="cmc-cell-primary">
-                        {h.observed_live && h.median_p50_ms > 0
-                          ? formatLatencyMs(h.median_p50_ms)
-                          : '—'}
-                      </span>
-                    </td>
-                    <td className="is-left">
-                      {h.top_models[0] ? (
-                        <Link
-                          href={`/models/${h.top_models[0].slug}`}
-                          className="cmc-asset__name cmc-asset__name-link"
-                          style={{ fontSize: '0.8rem' }}
-                        >
-                          {h.top_models[0].display_name}
-                        </Link>
-                      ) : (
-                        <span className="cmc-cell-sub">{h.config_path}</span>
+                        </td>
+                        <td>
+                          <div className="cmc-cell-stack">
+                            <span className="cmc-cell-primary">
+                              {h.observed_live
+                                ? `${formatCompactTokens(h.raw_token_volume)} tok`
+                                : '—'}
+                            </span>
+                            <span className="cmc-cell-sub">
+                              {h.observed_live ? `${h.turns.toLocaleString()} turns` : 'Ready'}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="cmc-cell-primary">
+                            {h.observed_live
+                              ? `${formatCompactTokens(h.verified_token_cap)} vTOK`
+                              : '—'}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="cmc-cell-primary">
+                            {h.observed_live ? `${h.raw_token_share_pct.toFixed(1)}%` : '0.0%'}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className="cmc-cell-primary"
+                            style={{
+                              color: !h.observed_live
+                                ? undefined
+                                : h.verified_ship_rate >= 0.85
+                                  ? '#5ce67e'
+                                  : h.verified_ship_rate >= 0.7
+                                    ? '#ffb340'
+                                    : '#ff6f8d',
+                            }}
+                          >
+                            {h.observed_live ? `${(h.verified_ship_rate * 100).toFixed(1)}%` : '—'}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="cmc-cell-primary">
+                            {h.observed_live ? `${Math.round(h.avg_kv_cache_hit_rate * 100)}%` : '—'}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="cmc-cell-primary">
+                            {h.observed_live && h.median_p50_ms > 0
+                              ? formatLatencyMs(h.median_p50_ms)
+                              : '—'}
+                          </span>
+                        </td>
+                        <td className="is-left">
+                          {topPair && topProv ? (
+                            <div className="cmc-harness-pm-cell">
+                              <div className="cmc-harness-pm-cell__row">
+                                <span
+                                  className="cmc-mcp-dot"
+                                  style={{ background: topProv.provider_color }}
+                                  aria-hidden="true"
+                                />
+                                <Link
+                                  href={`/providers/${topProv.provider}`}
+                                  className="cmc-asset__name cmc-asset__name-link"
+                                  style={{ fontSize: '0.79rem' }}
+                                >
+                                  {topProv.provider_display_name}
+                                </Link>
+                                <span className="cmc-cell-sub">
+                                  ({topProv.raw_token_share_pct.toFixed(0)}%)
+                                </span>
+                              </div>
+                              <div className="cmc-harness-pm-cell__row">
+                                <Link
+                                  href={`/models/${topPair.model_slug}`}
+                                  className="cmc-cell-sub cmc-asset__name-link"
+                                  style={{ color: '#c4d2ff', fontWeight: 700 }}
+                                >
+                                  {topPair.model_display_name}
+                                </Link>
+                                <span className="cmc-cell-sub">
+                                  {topPair.raw_token_share_pct.toFixed(0)}%
+                                  {h.unique_models_count > 1
+                                    ? ` · +${h.unique_models_count - 1} models`
+                                    : ''}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="cmc-harness-pm-cell">
+                              <span className="cmc-cell-sub" style={{ color: '#c4d2ff' }}>
+                                {h.provider_strategy_label ?? 'Multi-Provider'}
+                              </span>
+                              <span className="cmc-cell-sub">
+                                {(h.native_providers ?? []).slice(0, 3).join(', ') || h.config_path}
+                              </span>
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <div className="cmc-harness-actions">
+                            {h.observed_live && (
+                              <button
+                                type="button"
+                                className="cmc-cols-popover__reset"
+                                onClick={() =>
+                                  setExpandedHarnessId((prev) => (prev === h.id ? null : h.id))
+                                }
+                              >
+                                {isExpanded ? 'Hide Mix' : 'Provider Mix'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="cmc-cols-popover__reset"
+                              onClick={() => jumpToSyncHarness(h.id)}
+                            >
+                              {h.id === 'heav3ns-code' ? 'Native' : 'Setup MCP'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="cmc-drawer-row">
+                          <td colSpan={10}>
+                            <div className="cmc-harness-drawer">
+                              <div className="cmc-harness-drawer__col">
+                                <div className="cmc-harness-drawer__head">
+                                  <strong>
+                                    Providers Routed by {h.display_name} (
+                                    {h.provider_breakdown?.length ?? 0})
+                                  </strong>
+                                  <Link
+                                    href={`/harnesses/${h.id}`}
+                                    style={{ color: '#ff8bc3', textDecoration: 'none', fontWeight: 700, fontSize: '0.78rem' }}
+                                  >
+                                    Full Harness Page →
+                                  </Link>
+                                </div>
+                                <div className="cmc-hbar-list">
+                                  {(h.provider_breakdown ?? []).map((p) => (
+                                    <div key={p.provider} className="cmc-hbar-row">
+                                      <div className="cmc-hbar-head">
+                                        <Link
+                                          href={`/providers/${p.provider}`}
+                                          className="cmc-hbar-label"
+                                        >
+                                          {p.provider_display_name} ({p.unique_models_count}{' '}
+                                          {p.unique_models_count === 1 ? 'model' : 'models'})
+                                        </Link>
+                                        <span className="cmc-hbar-val">
+                                          <strong>{formatCompactTokens(p.raw_token_volume)}</strong>
+                                          <small>
+                                            {p.raw_token_share_pct.toFixed(1)}% ·{' '}
+                                            {(p.verified_ship_rate * 100).toFixed(0)}% ship
+                                          </small>
+                                        </span>
+                                      </div>
+                                      <div className="cmc-hbar-track">
+                                        <div
+                                          className="cmc-hbar-fill"
+                                          style={{
+                                            width: `${Math.max(4, p.raw_token_share_pct)}%`,
+                                            background: p.provider_color,
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div className="cmc-harness-drawer__col">
+                                <div className="cmc-harness-drawer__head">
+                                  <strong>
+                                    Active Provider × Model Pairings (
+                                    {h.provider_model_matrix?.length ?? 0})
+                                  </strong>
+                                  <span className="cmc-cell-sub">
+                                    {h.verified_lines_changed.toLocaleString()} verified lines
+                                  </span>
+                                </div>
+                                <div className="cmc-harness-pair-list">
+                                  {(h.provider_model_matrix ?? []).slice(0, 6).map((pm) => (
+                                    <div key={pm.key} className="cmc-harness-pair-row">
+                                      <div className="cmc-harness-pair-row__left">
+                                        <span
+                                          className="cmc-monogram cmc-monogram--sm"
+                                          style={{ background: pm.provider_color }}
+                                        >
+                                          {pm.provider_monogram}
+                                        </span>
+                                        <div>
+                                          <Link
+                                            href={`/models/${pm.model_slug}`}
+                                            className="cmc-asset__name cmc-asset__name-link"
+                                            style={{ fontSize: '0.8rem' }}
+                                          >
+                                            {pm.model_display_name}
+                                          </Link>
+                                          <div className="cmc-cell-sub">
+                                            via{' '}
+                                            <Link
+                                              href={`/providers/${pm.provider}`}
+                                              style={{ color: '#a8bcff', textDecoration: 'none' }}
+                                            >
+                                              {pm.provider_display_name}
+                                            </Link>{' '}
+                                            · {pm.turns} turns
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="cmc-harness-pair-row__right">
+                                        <strong>
+                                          {formatCompactTokens(pm.raw_token_volume)} tok
+                                        </strong>
+                                        <small>
+                                          {pm.raw_token_share_pct.toFixed(1)}% ·{' '}
+                                          {(pm.verified_ship_rate * 100).toFixed(0)}% ship ·{' '}
+                                          {Math.round(pm.avg_kv_cache_hit_rate * 100)}% cache
+                                        </small>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="cmc-cols-popover__reset"
-                        onClick={() => jumpToSyncHarness(h.id)}
-                      >
-                        {h.id === 'heav3ns-code' ? 'Native' : 'Setup MCP'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -801,6 +1004,55 @@ export function HarnessesClient() {
                 <div className="cmc-mcp-meta-tags">
                   <span className="cmc-tag">{selectedGuide.category}</span>
                   <span className="cmc-tag cmc-tag--venues">{selectedGuide.syncTransport}</span>
+                  <span className="cmc-tag">{selectedGuide.providerStrategyLabel}</span>
+                </div>
+              </div>
+
+              {/* Live Harness -> Provider -> Model Attribution Preview */}
+              <div className="cmc-mcp-preview-box">
+                <div className="cmc-mcp-preview-box__head">
+                  <strong>Live Provider &amp; Model Auto-Attribution Preview</strong>
+                  <span className="cmc-cell-sub">Matches server /mcp resolver 1:1</span>
+                </div>
+                <div className="cmc-mcp-preview-inputs">
+                  <input
+                    id="cmc-mcp-preview-model"
+                    name="mcpPreviewModel"
+                    type="text"
+                    autoComplete="off"
+                    value={previewModel}
+                    onChange={(e) => setPreviewModel(e.target.value)}
+                    placeholder="Model (e.g. claude-sonnet-4.5, gpt-5.6-terra)"
+                    aria-label="Test model identifier for attribution preview"
+                  />
+                  <input
+                    id="cmc-mcp-preview-provider"
+                    name="mcpPreviewProvider"
+                    type="text"
+                    autoComplete="off"
+                    value={previewProviderOverride}
+                    onChange={(e) => setPreviewProviderOverride(e.target.value)}
+                    placeholder="Provider (blank = auto-infer)"
+                    aria-label="Optional provider override for attribution preview"
+                  />
+                </div>
+                <div className="cmc-mcp-preview-chain">
+                  <span className="cmc-tag">{attributionPreview.harnessId}</span>
+                  <span className="cmc-cell-sub">→</span>
+                  <span
+                    className="cmc-tag"
+                    style={{
+                      background: 'rgba(255,255,255,0.08)',
+                      border: `1px solid ${attributionPreview.providerColor}`,
+                      color: '#ffffff',
+                    }}
+                  >
+                    {attributionPreview.providerLabel} ({attributionPreview.providerId})
+                  </span>
+                  <span className="cmc-cell-sub">→</span>
+                  <span className="cmc-tag cmc-tag--venues">
+                    {attributionPreview.ticker} · {attributionPreview.modelSlug}
+                  </span>
                 </div>
               </div>
 
@@ -823,7 +1075,12 @@ export function HarnessesClient() {
                 </label>
                 <input
                   id="cmc-mcp-bearer-token"
-                  type="password"
+                  name="mcpDeskTokenSnippet"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   placeholder="Optional for org seat attribution"
                   value={bearerToken}
                   onChange={(e) => setBearerToken(e.target.value)}

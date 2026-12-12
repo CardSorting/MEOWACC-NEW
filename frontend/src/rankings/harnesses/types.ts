@@ -12,6 +12,19 @@ export type HarnessSyncTransport =
   | 'MCP Streamable HTTP'
   | 'MCP Stdio Bridge';
 
+export type HarnessProviderStrategy =
+  | 'multi_provider_router'
+  | 'lab_first_byok'
+  | 'byok_and_local'
+  | 'cloud_managed';
+
+export const PROVIDER_STRATEGY_LABELS: Record<HarnessProviderStrategy, string> = {
+  multi_provider_router: 'Multi-Provider Router',
+  lab_first_byok: 'Lab-First + BYOK',
+  byok_and_local: 'BYOK + Local Sovereign',
+  cloud_managed: 'Cloud Managed',
+};
+
 export interface HarnessMcpSetupOptions {
   endpointUrl: string;
   harnessSlug: string;
@@ -34,6 +47,11 @@ export interface RankingHarnessGuide {
   category: string;
   categorySlug: HarnessCategorySlug;
   syncTransport: HarnessSyncTransport;
+  providerStrategy: HarnessProviderStrategy;
+  providerStrategyLabel: string;
+  nativeProviders: string[];
+  supportsByok: boolean;
+  supportsLocalModels: boolean;
   configPath: string;
   summary: string;
   aliases: string[];
@@ -44,6 +62,14 @@ export interface RankingHarnessModule {
   readonly id: string;
   readonly displayName: string;
   guide(): RankingHarnessGuide;
+}
+
+export function defineHarnessModule(guide: RankingHarnessGuide): RankingHarnessModule {
+  return {
+    id: guide.id,
+    displayName: guide.displayName,
+    guide: () => guide,
+  };
 }
 
 export function buildStandardJsonMcpSnippet(
@@ -75,6 +101,6 @@ export function buildStandardJsonMcpSnippet(
     title,
     code: JSON.stringify(payload, null, 2),
     postNote:
-      'Reload your harness MCP tools list. Your agent can immediately call `report_turn_telemetry` and `get_harness_rankings` with zero PII.',
+      'Reload your harness MCP tools list. Your agent can immediately call `report_turn_telemetry` (with automatic provider inference from model slug) and `get_harness_detail`.',
   };
 }

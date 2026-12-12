@@ -98,9 +98,9 @@ export function ModelPeerRadarCard({
     [peers, selectedPeerSlug],
   );
 
-  const cx = 136;
-  const cy = 128;
-  const maxR = 86;
+  const cx = 162;
+  const cy = 132;
+  const maxR = 80;
 
   const assetFracs = useMemo(
     () => RADAR_AXES.map((ax) => Math.min(1, Math.max(0, ax.extract(asset) / ax.max))),
@@ -175,9 +175,10 @@ export function ModelPeerRadarCard({
       <div className="cmc-radar-layout">
         <div className="cmc-radar-svg-wrap">
           <svg
-            viewBox="0 0 272 256"
-            width="272"
-            height="256"
+            viewBox="0 0 324 264"
+            width="304"
+            height="248"
+            style={{ overflow: 'visible', maxWidth: '100%', height: 'auto' }}
             role="img"
             aria-label={`${asset.display_name} 5-axis radar chart`}
           >
@@ -347,13 +348,31 @@ export function ModelWhatIfSimulator({ asset }: { asset: CanonicalModelAsset }) 
 
   const sim = useMemo(() => {
     const sb = asset.score_breakdown;
+    const baseWaitMin = asset.workday_40_turns.total_wait_minutes;
+    const baseShips40 = Math.round(asset.workday_40_turns.expected_shipped_turns);
 
-    // Proportional pillar response anchored to the asset's exact observed baseline points
-    const baseShip = Math.max(1, baseShipPct);
-    const simShipPts = Math.min(35, Math.max(0, (targetShipPct / 100) * 35));
-    const shipDeltaPts = simShipPts - sb.verified_ship_pts;
+    if (!isModified) {
+      return {
+        projectedVelocity: asset.zenith_velocity_score,
+        velocityDelta: 0,
+        projectedCap: asset.verified_token_cap,
+        capDelta: 0,
+        projectedYieldPct:
+          asset.raw_token_volume > 0
+            ? (asset.verified_token_cap / asset.raw_token_volume) * 100
+            : 0,
+        projectedWaitMin: baseWaitMin,
+        waitSavedMin: 0,
+        projectedShips40: baseShips40,
+        extraShips40: 0,
+      };
+    }
 
-    // Cache pillar blends cache hit rate + prefix stability
+    // Marginal pillar delta anchored cleanly to the asset's observed baseline points
+    const rawShipDelta = ((targetShipPct - baseShipPct) / 100) * 35;
+    const clampedShipPts = Math.min(35, Math.max(0, sb.verified_ship_pts + rawShipDelta));
+    const shipDeltaPts = clampedShipPts - sb.verified_ship_pts;
+
     const simCachePts = Math.min(
       20,
       Math.max(
@@ -363,7 +382,6 @@ export function ModelWhatIfSimulator({ asset }: { asset: CanonicalModelAsset }) 
     );
     const cacheDeltaPts = simCachePts - sb.cache_discipline_pts;
 
-    // Latency pillar improves steeply as p50 drops toward 8s ideal
     const speedScoreFromSec = (sec: number) =>
       Math.min(20, Math.max(0.5, 20 * Math.exp(-Math.max(0, sec - 6) / 28)));
     const speedDeltaPts =
@@ -378,9 +396,12 @@ export function ModelWhatIfSimulator({ asset }: { asset: CanonicalModelAsset }) 
     );
     const velocityDelta = projectedVelocity - asset.zenith_velocity_score;
 
+    const baseVelMult = 0.5 + 0.5 * (asset.zenith_velocity_score / 100);
     const simVelMult = 0.5 + 0.5 * (projectedVelocity / 100);
-    const projectedCap = Math.round(
-      asset.raw_token_volume * (targetShipPct / 100) * simVelMult,
+    const shipRatio = baseShipPct > 0 ? targetShipPct / baseShipPct : 1;
+    const projectedCap = Math.min(
+      asset.raw_token_volume,
+      Math.round(asset.verified_token_cap * shipRatio * (simVelMult / Math.max(0.01, baseVelMult))),
     );
     const capDelta = projectedCap - asset.verified_token_cap;
     const projectedYieldPct =
@@ -388,17 +409,11 @@ export function ModelWhatIfSimulator({ asset }: { asset: CanonicalModelAsset }) 
         ? (projectedCap / asset.raw_token_volume) * 100
         : 0;
 
-    // 40-turn workday wait delta
-    const baseWaitMin = asset.workday_40_turns.total_wait_minutes;
     const waitScale = baseP50Sec > 0 ? targetP50Sec / baseP50Sec : 1;
     const projectedWaitMin = Math.max(1, baseWaitMin * waitScale);
     const waitSavedMin = baseWaitMin - projectedWaitMin;
     const projectedShips40 = Math.round((targetShipPct / 100) * 40);
-    const extraShips40 =
-      projectedShips40 - Math.round(asset.workday_40_turns.expected_shipped_turns);
-
-    // Prevent unused var lint
-    void baseShip;
+    const extraShips40 = projectedShips40 - baseShips40;
 
     return {
       projectedVelocity,
@@ -411,7 +426,16 @@ export function ModelWhatIfSimulator({ asset }: { asset: CanonicalModelAsset }) 
       projectedShips40,
       extraShips40,
     };
-  }, [asset, baseCachePct, baseP50Sec, baseShipPct, targetCachePct, targetP50Sec, targetShipPct]);
+  }, [
+    asset,
+    baseCachePct,
+    baseP50Sec,
+    baseShipPct,
+    isModified,
+    targetCachePct,
+    targetP50Sec,
+    targetShipPct,
+  ]);
 
   const applyPreset = (kind: 'baseline' | 'cache' | 'fast' | 'zenith') => {
     if (kind === 'baseline') {

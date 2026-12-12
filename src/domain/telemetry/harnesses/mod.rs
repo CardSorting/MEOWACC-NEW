@@ -2,9 +2,10 @@
 //! Canonical AI Coding Harness Factory for MEOW/ACC Ecosystem Telemetry.
 //!
 //! Mirrors `providers::RankingProviderFactory` (`IRankingHarnessAdapter` +
-//! `RankingHarnessFactory` + per-family modules) so native `HEAV3NS-CODE` and every
-//! external coding harness synced via MEOW/ACC's Streamable HTTP MCP server (`/mcp`)
-//! share one authoritative registry, alias map, and placeholder firewall.
+//! `RankingHarnessFactory` + granular family submodules) and adds explicit
+//! provider-routing metadata (`HarnessProviderStrategy`, `native_providers`,
+//! `supports_byok`, `supports_local_models`) so every harness tracks exactly
+//! which inference providers and models it routes coding turns through.
 
 pub mod ai_ides;
 pub mod cli_agents;
@@ -79,7 +80,44 @@ impl HarnessSyncTransport {
     }
 }
 
-/// Static specification backing a family adapter.
+/// How a harness selects and connects to upstream AI inference providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessProviderStrategy {
+    /// Connects to 65+ direct APIs, subscription engines, routers, and local models.
+    #[default]
+    MultiProviderRouter,
+    /// Defaults to a single flagship lab (e.g., Anthropic / OpenAI / Google) with enterprise cloud or BYOK options.
+    LabFirstByok,
+    /// Built primarily for user-supplied API keys (BYOK) and sovereign local runtimes (Ollama / vLLM / LM Studio).
+    ByokAndLocal,
+    /// Hosted cloud agent managing its own model routing pool.
+    CloudManaged,
+}
+
+impl HarnessProviderStrategy {
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MultiProviderRouter => "multi_provider_router",
+            Self::LabFirstByok => "lab_first_byok",
+            Self::ByokAndLocal => "byok_and_local",
+            Self::CloudManaged => "cloud_managed",
+        }
+    }
+
+    #[inline]
+    pub const fn display_label(self) -> &'static str {
+        match self {
+            Self::MultiProviderRouter => "Multi-Provider Router",
+            Self::LabFirstByok => "Lab-First + BYOK",
+            Self::ByokAndLocal => "BYOK + Local Sovereign",
+            Self::CloudManaged => "Cloud Managed",
+        }
+    }
+}
+
+/// Static specification backing a single harness adapter.
 #[derive(Debug, Clone, Copy)]
 pub struct HarnessStaticSpec {
     pub id: &'static str,
@@ -88,9 +126,26 @@ pub struct HarnessStaticSpec {
     pub color_hex: &'static str,
     pub category: HarnessCategory,
     pub sync_transport: HarnessSyncTransport,
+    pub provider_strategy: HarnessProviderStrategy,
+    pub native_providers: &'static [&'static str],
+    pub supports_byok: bool,
+    pub supports_local_models: bool,
     pub config_path: &'static str,
     pub summary: &'static str,
     pub aliases: &'static [&'static str],
+}
+
+/// Generic spec-backed adapter reusable across all granular per-harness submodules.
+#[derive(Debug, Clone, Copy)]
+pub struct StaticHarnessAdapter {
+    pub spec: HarnessStaticSpec,
+}
+
+impl StaticHarnessAdapter {
+    #[inline]
+    pub const fn new(spec: HarnessStaticSpec) -> Self {
+        Self { spec }
+    }
 }
 
 /// Public descriptor for a harness registered in `RankingHarnessFactory`.
@@ -103,6 +158,11 @@ pub struct RankingHarnessDescriptor {
     pub category: String,
     pub category_slug: String,
     pub sync_transport: String,
+    pub provider_strategy: String,
+    pub provider_strategy_label: String,
+    pub native_providers: Vec<String>,
+    pub supports_byok: bool,
+    pub supports_local_models: bool,
     pub config_path: String,
     pub summary: String,
     pub aliases: Vec<String>,
@@ -118,16 +178,42 @@ pub struct ResolvedHarness {
     pub category: String,
     pub category_slug: String,
     pub sync_transport: String,
+    pub provider_strategy: String,
+    pub provider_strategy_label: String,
+    pub native_providers: Vec<String>,
+    pub supports_byok: bool,
+    pub supports_local_models: bool,
     pub config_path: String,
     pub summary: String,
     pub is_registered: bool,
 }
 
-/// Formal adapter contract implemented by each harness family module.
+/// Formal adapter contract implemented by each granular harness module.
 pub trait IRankingHarnessAdapter: Send + Sync {
     fn id(&self) -> &'static str;
     fn aliases(&self) -> &'static [&'static str];
+    fn default_provider(&self) -> Option<&'static str> {
+        None
+    }
     fn descriptor(&self) -> RankingHarnessDescriptor;
+}
+
+impl IRankingHarnessAdapter for StaticHarnessAdapter {
+    fn id(&self) -> &'static str {
+        self.spec.id
+    }
+
+    fn aliases(&self) -> &'static [&'static str] {
+        self.spec.aliases
+    }
+
+    fn default_provider(&self) -> Option<&'static str> {
+        self.spec.native_providers.first().copied()
+    }
+
+    fn descriptor(&self) -> RankingHarnessDescriptor {
+        descriptor_from_spec(self.spec)
+    }
 }
 
 /// Helper converting a `HarnessStaticSpec` into a `RankingHarnessDescriptor`.
@@ -140,6 +226,15 @@ pub fn descriptor_from_spec(spec: HarnessStaticSpec) -> RankingHarnessDescriptor
         category: spec.category.display_label().to_string(),
         category_slug: spec.category.as_str().to_string(),
         sync_transport: spec.sync_transport.display_label().to_string(),
+        provider_strategy: spec.provider_strategy.as_str().to_string(),
+        provider_strategy_label: spec.provider_strategy.display_label().to_string(),
+        native_providers: spec
+            .native_providers
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
+        supports_byok: spec.supports_byok,
+        supports_local_models: spec.supports_local_models,
         config_path: spec.config_path.to_string(),
         summary: spec.summary.to_string(),
         aliases: spec.aliases.iter().map(|s| (*s).to_string()).collect(),

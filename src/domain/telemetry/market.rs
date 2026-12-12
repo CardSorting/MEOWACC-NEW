@@ -410,8 +410,52 @@ pub struct HarnessTopModel {
     pub slug: String,
     pub display_name: String,
     pub ticker: String,
+    pub provider: String,
+    pub provider_display_name: String,
     pub raw_token_volume: u64,
+    pub raw_token_share_pct: f64,
     pub turns: u64,
+}
+
+/// Per-provider routing breakdown inside a specific AI coding harness.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HarnessProviderShare {
+    pub provider: String,
+    pub provider_display_name: String,
+    pub provider_monogram: String,
+    pub provider_color: String,
+    pub wire_protocol: String,
+    pub turns: u64,
+    pub completed_turns: u64,
+    pub verified_ship_rate: f64,
+    pub raw_token_volume: u64,
+    pub raw_token_share_pct: f64,
+    pub verified_token_cap: u64,
+    pub avg_kv_cache_hit_rate: f64,
+    pub median_p50_ms: u64,
+    pub unique_models_count: usize,
+}
+
+/// Granular `(Provider, Model)` pairing observed inside a specific AI coding harness.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HarnessProviderModelPair {
+    pub key: String,
+    pub provider: String,
+    pub provider_display_name: String,
+    pub provider_monogram: String,
+    pub provider_color: String,
+    pub model_slug: String,
+    pub model_display_name: String,
+    pub model_ticker: String,
+    pub turns: u64,
+    pub completed_turns: u64,
+    pub verified_ship_rate: f64,
+    pub raw_token_volume: u64,
+    pub raw_token_share_pct: f64,
+    pub verified_token_cap: u64,
+    pub avg_kv_cache_hit_rate: f64,
+    pub median_p50_ms: u64,
+    pub verified_lines_changed: u64,
 }
 
 /// AI Coding Harness ecosystem leaderboard entry (e.g. HEAV3NS-CODE, Claude Code, Cursor, Codex CLI).
@@ -424,6 +468,16 @@ pub struct MarketHarnessSummary {
     pub category: String,
     pub category_slug: String,
     pub sync_transport: String,
+    #[serde(default)]
+    pub provider_strategy: String,
+    #[serde(default)]
+    pub provider_strategy_label: String,
+    #[serde(default)]
+    pub native_providers: Vec<String>,
+    #[serde(default)]
+    pub supports_byok: bool,
+    #[serde(default)]
+    pub supports_local_models: bool,
     pub config_path: String,
     pub summary: String,
     pub observed_live: bool,
@@ -454,6 +508,10 @@ pub struct MarketHarnessSummary {
     pub unique_providers_count: usize,
     pub top_models: Vec<HarnessTopModel>,
     pub top_providers: Vec<String>,
+    #[serde(default)]
+    pub provider_breakdown: Vec<HarnessProviderShare>,
+    #[serde(default)]
+    pub provider_model_matrix: Vec<HarnessProviderModelPair>,
     #[serde(default)]
     pub chart_series: Vec<MarketChartPoint>,
     #[serde(default)]

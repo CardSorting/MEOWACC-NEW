@@ -318,8 +318,48 @@ export interface HarnessTopModel {
   slug: string;
   display_name: string;
   ticker: string;
+  provider?: string;
+  provider_display_name?: string;
   raw_token_volume: number;
+  raw_token_share_pct?: number;
   turns: number;
+}
+
+export interface HarnessProviderShare {
+  provider: string;
+  provider_display_name: string;
+  provider_monogram: string;
+  provider_color: string;
+  wire_protocol: string;
+  turns: number;
+  completed_turns: number;
+  verified_ship_rate: number;
+  raw_token_volume: number;
+  raw_token_share_pct: number;
+  verified_token_cap: number;
+  avg_kv_cache_hit_rate: number;
+  median_p50_ms: number;
+  unique_models_count: number;
+}
+
+export interface HarnessProviderModelPair {
+  key: string;
+  provider: string;
+  provider_display_name: string;
+  provider_monogram: string;
+  provider_color: string;
+  model_slug: string;
+  model_display_name: string;
+  model_ticker: string;
+  turns: number;
+  completed_turns: number;
+  verified_ship_rate: number;
+  raw_token_volume: number;
+  raw_token_share_pct: number;
+  verified_token_cap: number;
+  avg_kv_cache_hit_rate: number;
+  median_p50_ms: number;
+  verified_lines_changed: number;
 }
 
 export interface MarketHarnessSummary {
@@ -330,6 +370,11 @@ export interface MarketHarnessSummary {
   category: string;
   category_slug: string;
   sync_transport: string;
+  provider_strategy?: string;
+  provider_strategy_label?: string;
+  native_providers?: string[];
+  supports_byok?: boolean;
+  supports_local_models?: boolean;
   config_path: string;
   summary: string;
   observed_live: boolean;
@@ -360,6 +405,8 @@ export interface MarketHarnessSummary {
   unique_providers_count: number;
   top_models: HarnessTopModel[];
   top_providers: string[];
+  provider_breakdown?: HarnessProviderShare[];
+  provider_model_matrix?: HarnessProviderModelPair[];
   chart_series?: MarketChartPoint[];
   first_seen_at_ms?: number | null;
   last_seen_at_ms?: number | null;
@@ -447,6 +494,11 @@ export function buildEmptyMarketSnapshot(): MarketSnapshotResponse {
       category: h.category,
       category_slug: h.categorySlug,
       sync_transport: h.syncTransport,
+      provider_strategy: h.providerStrategy,
+      provider_strategy_label: h.providerStrategyLabel,
+      native_providers: h.nativeProviders,
+      supports_byok: h.supportsByok,
+      supports_local_models: h.supportsLocalModels,
       config_path: h.configPath,
       summary: h.summary,
       observed_live: false,
@@ -474,6 +526,8 @@ export function buildEmptyMarketSnapshot(): MarketSnapshotResponse {
       unique_providers_count: 0,
       top_models: [],
       top_providers: [],
+      provider_breakdown: [],
+      provider_model_matrix: [],
       chart_series: [],
       first_seen_at_ms: null,
       last_seen_at_ms: null,

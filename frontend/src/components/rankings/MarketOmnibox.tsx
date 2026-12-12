@@ -4,11 +4,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CanonicalModelAsset, ProviderExchangeEntry } from '@/rankings/marketTypes';
+import { rankingHarnessFactory } from '@/rankings/harnesses';
 import { SearchIcon } from './TokenomicsPrimitives';
 
 interface OmniboxItem {
   id: string;
-  group: 'Models' | 'Provider Exchanges' | 'Navigation';
+  group: 'Models' | 'Provider Exchanges' | 'Coding Harnesses' | 'Navigation';
   title: string;
   badge: string;
   subtitle: string;
@@ -84,6 +85,26 @@ export function MarketOmnibox({
         href: `/providers/${ex.id}`,
         keywords: `${ex.display_name} ${ex.id} ${ex.monogram} ${ex.tier} ${ex.billing_hint} ${ex.catalog_model_ids.join(' ')}`.toLowerCase(),
       })),
+      ...rankingHarnessFactory.catalogGuides().map((h) => ({
+        id: `harness-${h.id}`,
+        group: 'Coding Harnesses' as const,
+        title: h.displayName,
+        badge: h.category,
+        subtitle: `${h.providerStrategyLabel} · ${h.nativeProviders.slice(0, 3).join(', ')} · ${h.syncTransport}`,
+        color: h.colorHex,
+        monogram: h.monogram,
+        href: `/harnesses/${h.id}`,
+        keywords: `${h.displayName} ${h.id} ${h.category} ${h.aliases.join(' ')} ${h.nativeProviders.join(' ')} mcp harness agent`.toLowerCase(),
+      })),
+      {
+        id: 'nav-harnesses',
+        group: 'Navigation',
+        title: 'AI Coding Harnesses & MCP Sync',
+        badge: `${rankingHarnessFactory.catalogGuides().length} Factory`,
+        subtitle: '/harnesses · Token leaderboard by agent harness, provider×model matrix & live /mcp',
+        href: '/harnesses',
+        keywords: 'harnesses mcp claude code cursor codex cli windsurf cline roo aider opencode sync',
+      },
       {
         id: 'nav-providers',
         group: 'Navigation',

@@ -13,9 +13,9 @@ type ConverterBasis = 'turns' | 'ships' | 'engineers';
 
 const PRESETS: Record<ConverterBasis, Array<{ label: string; value: number }>> = {
   turns: [
-    { label: '40 turns (1 day)', value: 40 },
-    { label: '200 turns (1 wk)', value: 200 },
-    { label: '1,000 turns', value: 1000 },
+    { label: '40t (1d)', value: 40 },
+    { label: '200t (1w)', value: 200 },
+    { label: '1,000t', value: 1000 },
   ],
   ships: [
     { label: '25 ships', value: 25 },
@@ -23,9 +23,9 @@ const PRESETS: Record<ConverterBasis, Array<{ label: string; value: number }>> =
     { label: '500 ships', value: 500 },
   ],
   engineers: [
-    { label: '1 eng / mo', value: 1 },
-    { label: '5 eng / mo', value: 5 },
-    { label: '20 eng / mo', value: 20 },
+    { label: '1 eng/mo', value: 1 },
+    { label: '5 eng/mo', value: 5 },
+    { label: '20 eng/mo', value: 20 },
   ],
 };
 
@@ -103,7 +103,7 @@ export function TokenomicsConverter({ asset }: { asset: CanonicalModelAsset }) {
   return (
     <section className="cmc-plate" aria-label={`${asset.display_name} Tokenomics Converter`}>
       <div className="cmc-plate__head">
-        <h2 className="cmc-plate__title">{asset.ticker} Run-Cost Converter</h2>
+        <h2 className="cmc-plate__title">Run-Cost Converter</h2>
         <div className="cmc-mini-tabs" role="tablist" aria-label="Converter unit">
           {(
             [

@@ -2350,6 +2350,106 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     assert_eq!(rows[0]["id"], "claude-code");
     assert_eq!(rows[0]["rank_harness"], 1);
     assert_eq!(rows[0]["raw_token_volume"], 180_000);
+    assert_eq!(rows[0]["provider_breakdown"][0]["provider"], "anthropic");
+    assert_eq!(rows[0]["provider_model_matrix"][0]["provider"], "anthropic");
+    assert_eq!(
+        rows[0]["provider_model_matrix"][0]["model_slug"],
+        "claude-sonnet-4-5"
+    );
     assert_eq!(rows[1]["id"], "heav3ns-code");
     assert_eq!(rows[1]["rank_harness"], 2);
+
+    // 6. Provider auto-inference via MCP (Cursor sends only `model: "gemini-2.5-pro"`, omitting `provider`)
+    let infer_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("x-meowacc-harness", "cursor")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "model": "gemini-2.5-pro",
+                                "prompt_tokens": 90000,
+                                "completion_tokens": 5000,
+                                "duration_ms": 8400
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(infer_resp.status(), StatusCode::OK);
+    let infer_json = body_json(infer_resp).await;
+    assert_eq!(
+        infer_json["result"]["structuredContent"]["provider"],
+        "google"
+    );
+    assert_eq!(
+        infer_json["result"]["structuredContent"]["harness"],
+        "cursor"
+    );
+
+    // 7. Dedicated /api/market/v1/harnesses/:id + MCP get_harness_detail
+    let detail_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/harnesses/cursor")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail_resp.status(), StatusCode::OK);
+    let detail_json = body_json(detail_resp).await;
+    assert_eq!(detail_json["harness"]["id"], "cursor");
+    assert_eq!(
+        detail_json["harness"]["provider_breakdown"][0]["provider"],
+        "google"
+    );
+    assert_eq!(
+        detail_json["harness"]["provider_model_matrix"][0]["model_slug"],
+        "gemini-2-5-pro"
+    );
+
+    let mcp_detail_resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "get_harness_detail",
+                            "arguments": { "harness": "heav3ns-code" }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_detail_resp.status(), StatusCode::OK);
+    let mcp_detail_json = body_json(mcp_detail_resp).await;
+    assert_eq!(
+        mcp_detail_json["result"]["structuredContent"]["harness"]["provider_breakdown"][0]
+            ["provider"],
+        "openai-codex"
+    );
 }

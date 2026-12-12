@@ -1,0 +1,25 @@
+// [LAYER: DOMAIN]
+//! Cursor AI IDE harness adapter.
+
+use crate::domain::telemetry::harnesses::{
+    HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
+    StaticHarnessAdapter,
+};
+
+pub const fn adapter() -> StaticHarnessAdapter {
+    StaticHarnessAdapter::new(HarnessStaticSpec {
+        id: "cursor",
+        display_name: "Cursor",
+        monogram: "CR",
+        color_hex: "#4c73ff",
+        category: HarnessCategory::AiIde,
+        sync_transport: HarnessSyncTransport::McpStreamableHttp,
+        provider_strategy: HarnessProviderStrategy::MultiProviderRouter,
+        native_providers: &["anthropic", "openai", "google", "xai", "deepseek"],
+        supports_byok: true,
+        supports_local_models: false,
+        config_path: ".cursor/mcp.json",
+        summary: "AI-first code editor synced via Streamable HTTP in `.cursor/mcp.json`, routing across Claude, GPT, Gemini, Grok, and DeepSeek.",
+        aliases: &["cursor-ide", "cursor-agent", "cursor_ide"],
+    })
+}

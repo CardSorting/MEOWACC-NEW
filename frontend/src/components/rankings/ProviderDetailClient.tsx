@@ -15,6 +15,7 @@ import {
 import { InteractiveMarketChart } from './InteractiveMarketChart';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
+import { HarnessAttributionStrip } from './HarnessAttributionStrip';
 import { MiniSparkline } from './TokenomicsPrimitives';
 
 export function ProviderDetailClient({ providerId }: { providerId: string }) {
@@ -308,6 +309,14 @@ export function ProviderDetailClient({ providerId }: { providerId: string }) {
                 </div>
               )}
             </section>
+
+            {/* Reverse Harness Attribution: Which coding harnesses route through this provider */}
+            <HarnessAttributionStrip
+              mode="provider"
+              targetId={guide.id}
+              targetLabel={guide.displayName}
+              harnesses={data.harnesses ?? []}
+            />
 
             <section className="cmc-plate">
               <div className="cmc-plate__head">

@@ -29,6 +29,7 @@ import {
   ModelPeerRadarCard,
   ModelWhatIfSimulator,
 } from './ModelInteractiveLab';
+import { HarnessAttributionStrip } from './HarnessAttributionStrip';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { TokenomicsConverter } from './TokenomicsConverter';
@@ -565,6 +566,14 @@ export function ModelAssetDetailClient({
 
                     {/* Chapter 6: 40-Turn Engineering Workday & p50->p95 Latency Envelope */}
                     <WorkdayAndLatencyStory asset={asset} fleetAssets={data.assets} />
+
+                    {/* Reverse Harness Attribution: Which coding harnesses drive this model */}
+                    <HarnessAttributionStrip
+                      mode="model"
+                      targetId={asset.slug}
+                      targetLabel={displayName}
+                      harnesses={data.harnesses ?? []}
+                    />
                   </>
                 ) : (
                   <section className="cmc-plate">
