@@ -3,6 +3,7 @@
 
 import { Fragment, startTransition, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useAuthSession } from '@/auth/useAuthSession';
 import { useMarketData } from '@/rankings/useMarketData';
 import type { RankingWindow } from '@/rankings/types';
 import type { MarketHarnessSummary } from '@/rankings/marketTypes';
@@ -91,7 +92,10 @@ const CATEGORY_LABELS: Record<HarnessCategorySlug, string> = {
 
 export function HarnessesClient() {
   const [windowFilter, setWindowFilter] = useState<RankingWindow>('all');
+  const auth = useAuthSession();
   const { data, hasLiveData, isWindowPending } = useMarketData(windowFilter);
+  const [mintingMcpToken, setMintingMcpToken] = useState(false);
+  const [mintMcpNotice, setMintMcpNotice] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<HarnessFilterMode>('all');
   const [sortKey, setSortKey] = useState<HarnessSortKey>('raw_token_volume');
   const [query, setQuery] = useState('');
@@ -326,17 +330,75 @@ export function HarnessesClient() {
     }
   };
 
+  const activeWorkspace = useMemo(
+    () =>
+      auth.session.workspaces.find((w) => w.org_id === auth.session.active_org_id) ??
+      auth.session.workspaces[0] ??
+      null,
+    [auth.session.workspaces, auth.session.active_org_id],
+  );
+
+  const handleMintMcpToken = async () => {
+    setMintingMcpToken(true);
+    setMintMcpNotice(null);
+    try {
+      const issued = await auth.issueToken({
+        label: `MCP ${selectedGuide.displayName}`,
+        scopes: ['mcp:connect', 'mcp:read', 'telemetry:ingest'],
+        expires_in_days: 90,
+      });
+      if (issued?.bearer_token) {
+        setBearerToken(issued.bearer_token);
+        setMintMcpNotice(
+          `Minted 90-day ${activeWorkspace?.tier ?? 'active'} tier MCP token and injected into your snippet below.`,
+        );
+      } else {
+        setMintMcpNotice(auth.error || 'Could not issue MCP token — verify active workspace tier.');
+      }
+    } finally {
+      setMintingMcpToken(false);
+    }
+  };
+
   const runLiveMcpProbe = async () => {
     setMcpCheck({ status: 'testing' });
     const t0 = performance.now();
     try {
+      const hasAuth =
+        Boolean(bearerToken.trim()) ||
+        (auth.session.authenticated && Boolean(auth.session.tier_subscribed));
+      if (!hasAuth) {
+        const discRes = await fetch('/.well-known/mcp.json', {
+          headers: { accept: 'application/json' },
+        });
+        if (!discRes.ok) throw new Error(`HTTP ${discRes.status}`);
+        const disc = (await discRes.json()) as {
+          protocolVersion?: string;
+          name?: string;
+          tools?: string[];
+        };
+        setMcpCheck({
+          status: 'ok',
+          latencyMs: Math.round(performance.now() - t0),
+          protocolVersion: disc.protocolVersion ?? '2025-03-26',
+          serverName: `${disc.name ?? 'meowacc-telemetry-mcp'} (Auth + Active Tier required for POST /mcp)`,
+          tools: (disc.tools ?? []).map((name) => ({ name, description: '' })),
+        });
+        return;
+      }
+
+      const authHeaders: Record<string, string> = {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'x-meowacc-harness': selectedHarnessId,
+      };
+      if (bearerToken.trim()) {
+        authHeaders.authorization = `Bearer ${bearerToken.trim()}`;
+      }
       const initRes = await fetch('/mcp', {
         method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json',
-          'x-meowacc-harness': selectedHarnessId,
-        },
+        credentials: 'include',
+        headers: authHeaders,
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 1,
@@ -348,17 +410,24 @@ export function HarnessesClient() {
         }),
       });
       if (!initRes.ok) {
-        throw new Error(`HTTP ${initRes.status}`);
+        const errBody = (await initRes.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        throw new Error(errBody.error?.message || `HTTP ${initRes.status}`);
       }
       const initJson = (await initRes.json()) as {
-        result?: { protocolVersion?: string; serverInfo?: { name?: string } };
+        result?: {
+          protocolVersion?: string;
+          serverInfo?: { name?: string };
+          _meta?: { auth?: { tier_label?: string } };
+        };
       };
+      const sessionHdr = initRes.headers.get('mcp-session-id');
+      if (sessionHdr) authHeaders['mcp-session-id'] = sessionHdr;
       const toolsRes = await fetch('/mcp', {
         method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json',
-        },
+        credentials: 'include',
+        headers: authHeaders,
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 2,
@@ -373,11 +442,14 @@ export function HarnessesClient() {
         result?: { tools?: Array<{ name: string; description: string }> };
       };
       const elapsed = Math.round(performance.now() - t0);
+      const tierTag = initJson.result?._meta?.auth?.tier_label
+        ? ` · ${initJson.result._meta.auth.tier_label} Tier`
+        : '';
       setMcpCheck({
         status: 'ok',
         latencyMs: elapsed,
         protocolVersion: initJson.result?.protocolVersion ?? '2025-03-26',
-        serverName: initJson.result?.serverInfo?.name ?? 'meowacc-telemetry-mcp',
+        serverName: `${initJson.result?.serverInfo?.name ?? 'meowacc-telemetry-mcp'}${tierTag}`,
         tools: toolsJson.result?.tools ?? [],
       });
     } catch (err) {
@@ -418,43 +490,30 @@ export function HarnessesClient() {
             : selectedGuide.id;
       }
 
-      const res = await fetch('/mcp', {
+      const res = await fetch('/api/market/v1/classify-preview', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           accept: 'application/json',
         },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 99,
-          method: 'tools/call',
-          params: {
-            name: 'classify_harness_context',
-            arguments: args,
-          },
-        }),
+        body: JSON.stringify(args),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as {
-        result?: {
-          structuredContent?: {
-            classification?: {
-              harness_id?: string;
-              harness_version?: string;
-              source?: string;
-              confidence?: number;
-              evidence_chain?: Array<{ harness_id: string; source: string }>;
-            };
-            provider_classification?: {
-              provider_id?: string;
-              source?: string;
-              sanitized_api_host?: string;
-              inferred_billing_kind?: string;
-            };
-          };
+      const sc = (await res.json()) as {
+        classification?: {
+          harness_id?: string;
+          harness_version?: string;
+          source?: string;
+          confidence?: number;
+          evidence_chain?: Array<{ harness_id: string; source: string }>;
         };
+        provider_classification?: {
+          provider_id?: string;
+          source?: string;
+          sanitized_api_host?: string;
+        };
+        inferred_billing_kind?: string;
       };
-      const sc = json.result?.structuredContent;
       setLiveClassifier({
         status: 'ok',
         latencyMs: Math.round(performance.now() - t0),
@@ -465,13 +524,13 @@ export function HarnessesClient() {
         providerId: sc?.provider_classification?.provider_id ?? '',
         providerSource: sc?.provider_classification?.source ?? '',
         sanitizedApiHost: sc?.provider_classification?.sanitized_api_host ?? '',
-        inferredBillingKind: sc?.provider_classification?.inferred_billing_kind ?? '',
+        inferredBillingKind: sc?.inferred_billing_kind ?? '',
         evidenceCount: sc?.classification?.evidence_chain?.length ?? 0,
       });
     } catch (err) {
       setLiveClassifier({
         status: 'error',
-        error: err instanceof Error ? err.message : 'Unable to reach /mcp classifier',
+        error: err instanceof Error ? err.message : 'Unable to reach classifier preview',
       });
     }
   };
@@ -1063,6 +1122,120 @@ export function HarnessesClient() {
             </button>
           </div>
 
+          {/* Guided 3-Step MCP Onboarding Progress Bar */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: 10,
+              marginBottom: 14,
+            }}
+            aria-label="MCP authentication and tier onboarding steps"
+          >
+            <div
+              className="cmc-mcp-meta-card"
+              style={{
+                borderColor: auth.session.authenticated
+                  ? 'rgba(48, 209, 88, 0.35)'
+                  : 'rgba(255, 45, 141, 0.4)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <strong>1. Authenticate Account</strong>
+                <span
+                  className="cmc-tag"
+                  style={{
+                    color: auth.session.authenticated ? '#9cf2b2' : '#ff8bc3',
+                  }}
+                >
+                  {auth.session.authenticated ? '✓ Done' : 'Required'}
+                </span>
+              </div>
+              <p style={{ margin: '4px 0 0' }}>
+                {auth.session.authenticated && auth.session.account
+                  ? `Signed in as ${auth.session.account.email}`
+                  : 'Sign in with Google or Email to bind MCP telemetry to your workspace.'}
+              </p>
+              {!auth.session.authenticated && (
+                <div className="cmc-mcp-meta-tags" style={{ marginTop: 8 }}>
+                  <Link
+                    href="/auth?mode=login&return_to=%2Fharnesses"
+                    className="cmc-cols-popover__reset"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    Sign In →
+                  </Link>
+                  <Link
+                    href="/auth?mode=signup&return_to=%2Fharnesses"
+                    className="cmc-tag"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    Create Account
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <div
+              className="cmc-mcp-meta-card"
+              style={{
+                borderColor:
+                  auth.session.authenticated && auth.session.tier_subscribed
+                    ? 'rgba(48, 209, 88, 0.35)'
+                    : 'rgba(255, 209, 102, 0.35)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <strong>2. Attach Active Tier</strong>
+                <span
+                  className="cmc-tag"
+                  style={{
+                    color:
+                      auth.session.authenticated && auth.session.tier_subscribed
+                        ? '#9cf2b2'
+                        : '#ffd166',
+                  }}
+                >
+                  {auth.session.authenticated && auth.session.tier_subscribed
+                    ? `✓ ${(activeWorkspace?.tier ?? 'solo').toUpperCase()}`
+                    : 'Tier Gate'}
+                </span>
+              </div>
+              <p style={{ margin: '4px 0 0' }}>
+                {auth.session.authenticated && auth.session.tier_subscribed
+                  ? activeWorkspace?.tier === 'enterprise'
+                    ? 'Enterprise active · 100 turns/batch · 1,200 req/min · fleet attribution.'
+                    : activeWorkspace?.tier === 'studio'
+                      ? 'Studio active · 100 turns/batch · 300 req/min · org seat attribution.'
+                      : 'Solo ($0) active · 25 turns/batch · 60 req/min · verified turn sync.'
+                  : 'Attach Solo ($0), Studio, or Enterprise to unlock POST /mcp.'}
+              </p>
+              {auth.session.authenticated && !auth.session.tier_subscribed && (
+                <div className="cmc-mcp-meta-tags" style={{ marginTop: 8 }}>
+                  <Link
+                    href="/onboarding/plan?return_to=%2Fharnesses"
+                    className="cmc-cols-popover__reset"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    Attach Tier →
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <div className="cmc-mcp-meta-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <strong>3. Connect Coding Harness</strong>
+                <span className="cmc-tag cmc-tag--venues">OAuth 2.1 · Bearer · CLI</span>
+              </div>
+              <p style={{ margin: '4px 0 0' }}>
+                Auto-login via OAuth 2.1 PKCE on <code>/mcp</code> (Claude Code, Cursor, VS Code),
+                mint a <code>meow_tok_…</code> Bearer token, or run{' '}
+                <code>--login</code> in the stdio bridge.
+              </p>
+            </div>
+          </div>
+
           {/* Live MCP Health & Tool Discovery Output */}
           {mcpCheck.status === 'ok' && (
             <div className="cmc-story-callout" style={{ borderLeftColor: '#30d158' }}>
@@ -1134,6 +1307,132 @@ export function HarnessesClient() {
             </div>
 
             <div className="cmc-mcp-options-pane">
+              {/* Authenticated Tier Entitlement Banner for /mcp */}
+              <div
+                className="cmc-mcp-meta-card"
+                style={{
+                  borderColor:
+                    auth.session.authenticated && auth.session.tier_subscribed
+                      ? 'rgba(48, 209, 88, 0.35)'
+                      : 'rgba(255, 45, 141, 0.35)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <strong>MCP Auth &amp; Tier Gate</strong>
+                  {auth.session.authenticated && auth.session.tier_subscribed ? (
+                    <span
+                      className="cmc-tag"
+                      style={{
+                        background: 'rgba(48, 209, 88, 0.16)',
+                        color: '#9cf2b2',
+                      }}
+                    >
+                      {(activeWorkspace?.tier ?? 'solo').toUpperCase()} TIER ACTIVE
+                    </span>
+                  ) : auth.session.authenticated ? (
+                    <span className="cmc-tag" style={{ color: '#ffd166' }}>
+                      TIER REQUIRED
+                    </span>
+                  ) : (
+                    <span className="cmc-tag" style={{ color: '#ff8bc3' }}>
+                      BEARER AUTH REQUIRED
+                    </span>
+                  )}
+                </div>
+                {auth.session.authenticated && auth.session.tier_subscribed ? (
+                  <>
+                    <p>
+                      Authenticated on <strong>{activeWorkspace?.name ?? 'Workspace'}</strong> (
+                      <code>{activeWorkspace?.tier ?? 'solo'}</code> ·{' '}
+                      <code>{auth.session.subscription_status ?? 'active'}</code>). Mint a
+                      workspace-bound <code>meow_tok_…</code> Bearer token to authenticate{' '}
+                      <code>POST /mcp</code>.
+                    </p>
+                    <div className="cmc-mcp-meta-tags">
+                      <button
+                        type="button"
+                        className="cmc-cols-popover__reset"
+                        disabled={mintingMcpToken}
+                        onClick={() => void handleMintMcpToken()}
+                      >
+                        {mintingMcpToken ? 'Minting…' : 'Mint Workspace MCP Token'}
+                      </button>
+                      <Link href="/account/tokens" className="cmc-tag" style={{ textDecoration: 'none' }}>
+                        Manage Tokens →
+                      </Link>
+                    </div>
+                    {mintMcpNotice && (
+                      <div
+                        className="cmc-cell-sub"
+                        style={{
+                          marginTop: 6,
+                          color: '#9cf2b2',
+                          whiteSpace: 'normal',
+                          overflowWrap: 'anywhere',
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {mintMcpNotice}
+                      </div>
+                    )}
+                  </>
+                ) : auth.session.authenticated ? (
+                  <>
+                    <p>
+                      Your account is signed in, but no active tier is attached to your workspace yet.
+                      Attach <strong>Solo ($0)</strong>, <strong>Studio</strong>, or{' '}
+                      <strong>Enterprise</strong> to unlock authenticated <code>/mcp</code> sessions.
+                    </p>
+                    <div className="cmc-mcp-meta-tags">
+                      <Link
+                        href="/onboarding/plan?return_to=%2Fharnesses"
+                        className="cmc-cols-popover__reset"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        Attach Tier →
+                      </Link>
+                      <Link href="/pricing" className="cmc-tag" style={{ textDecoration: 'none' }}>
+                        Compare Plans
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      <code>POST /mcp</code> requires a valid account with an active{' '}
+                      <strong>Solo</strong>, <strong>Studio</strong>, or{' '}
+                      <strong>Enterprise</strong> tier attached. Sign in to mint a{' '}
+                      <code>meow_tok_…</code> Bearer token or run{' '}
+                      <code>node scripts/meowacc-mcp-bridge.mjs --login</code>.
+                    </p>
+                    <div className="cmc-mcp-meta-tags">
+                      <Link
+                        href="/auth?mode=login&return_to=%2Fharnesses"
+                        className="cmc-cols-popover__reset"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        Sign In to Mint Token →
+                      </Link>
+                      <Link
+                        href="/auth?mode=signup&return_to=%2Fharnesses"
+                        className="cmc-tag"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        Create Account + Tier
+                      </Link>
+                    </div>
+                  </>
+                )}
+              </div>
+
               <div className="cmc-mcp-meta-card">
                 <strong>{selectedGuide.displayName}</strong>
                 <p>{selectedGuide.summary}</p>
@@ -1154,7 +1453,7 @@ export function HarnessesClient() {
                     onClick={() => void runLiveClassifierCheck()}
                     disabled={liveClassifier.status === 'testing'}
                   >
-                    {liveClassifier.status === 'testing' ? 'Testing...' : 'Verify on /mcp'}
+                    {liveClassifier.status === 'testing' ? 'Testing...' : 'Verify on Server'}
                   </button>
                 </div>
                 <div className="cmc-mcp-preview-inputs">
@@ -1305,7 +1604,7 @@ export function HarnessesClient() {
                       lineHeight: 1.45,
                     }}
                   >
-                    Live /mcp server ({liveClassifier.latencyMs}ms):{' '}
+                    Live classifier ({liveClassifier.latencyMs}ms):{' '}
                     <strong>{liveClassifier.harnessId}</strong>
                     {liveClassifier.harnessVersion ? ` v${liveClassifier.harnessVersion}` : ''} [
                     {liveClassifier.harnessSource} · {liveClassifier.harnessConfidence}%
@@ -1351,7 +1650,7 @@ export function HarnessesClient() {
 
               <div className="cmc-mcp-field">
                 <label htmlFor="cmc-mcp-bearer-token">
-                  Optional Seat / Desk Token (stays local in snippet)
+                  Required Workspace MCP Bearer Token (stays local in snippet)
                 </label>
                 <input
                   id="cmc-mcp-bearer-token"
@@ -1361,7 +1660,7 @@ export function HarnessesClient() {
                   spellCheck={false}
                   data-lpignore="true"
                   data-1p-ignore="true"
-                  placeholder="Optional for org seat attribution"
+                  placeholder="Paste meow_tok_... from /account/tokens or mint above"
                   value={bearerToken}
                   onChange={(e) => setBearerToken(e.target.value)}
                 />

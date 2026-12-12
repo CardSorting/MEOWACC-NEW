@@ -9,6 +9,7 @@ pub mod billing_cli;
 pub mod http_helpers;
 pub mod market_api;
 pub mod mcp_api;
+pub mod mcp_oauth_api;
 pub mod orgs_api;
 pub mod rollout;
 pub mod static_assets;

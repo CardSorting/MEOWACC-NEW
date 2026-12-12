@@ -86,6 +86,28 @@ test("D1 migration 0007_d1_state_version_and_glxb_shards.sql adds monotonic stat
   assert.match(sql, /idx_telemetry_shards_bucket_window/);
 });
 
+test("D1 migration 0008_shards_categories_harnesses_and_sync.sql adds category/harness shard metadata, sync cursors, sync runs, harness rollups & quarantine", () => {
+  const sql = fs.readFileSync(
+    path.resolve("cloudflare/migrations/0008_shards_categories_harnesses_and_sync.sql"),
+    "utf8"
+  );
+  assert.match(sql, /ALTER TABLE ranking_glxb_shards[\s\S]*ADD COLUMN shard_kind TEXT NOT NULL DEFAULT 'curated'/);
+  assert.match(sql, /ALTER TABLE ranking_glxb_shards[\s\S]*ADD COLUMN category_slug TEXT/);
+  assert.match(sql, /ALTER TABLE ranking_glxb_shards[\s\S]*ADD COLUMN format_version INTEGER NOT NULL DEFAULT 2/);
+  assert.match(sql, /ALTER TABLE telemetry_shards[\s\S]*ADD COLUMN category_slug TEXT/);
+  assert.match(sql, /ALTER TABLE telemetry_shards[\s\S]*ADD COLUMN harness_id TEXT/);
+  assert.match(sql, /ALTER TABLE telemetry_shards[\s\S]*ADD COLUMN stripe_id INTEGER NOT NULL DEFAULT 0/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS telemetry_sync_cursors/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS telemetry_sync_runs/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS telemetry_harness_rollups/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS telemetry_sync_quarantine/);
+  assert.match(sql, /idx_ranking_glxb_shards_kind_cat/);
+  assert.match(sql, /idx_telemetry_shards_category_window/);
+  assert.match(sql, /idx_telemetry_sync_cursors_channel_updated/);
+  assert.match(sql, /idx_telemetry_sync_runs_channel_finished/);
+  assert.match(sql, /idx_telemetry_harness_rollups_cat_methods/);
+});
+
 test("worker_d1_edge_read serves GLXB shards & schedule fallback directly from D1 with ETag 304", async () => {
   const { tryEdgeReadGlxbShardsFromD1, tryEdgeReadScheduleFromD1 } = await import(
     "../src/worker_d1_edge_read.ts"
@@ -341,6 +363,24 @@ test("worker routes /mcp and /.well-known/mcp.json to container and purges marke
               headers: { "content-type": "application/json" },
             });
           }
+          if (u.pathname === "/.well-known/oauth-protected-resource") {
+            return new Response(JSON.stringify({ resource: "https://meowacc.com/mcp", tier_required: true }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          if (u.pathname === "/.well-known/oauth-authorization-server") {
+            return new Response(
+              JSON.stringify({ issuer: "https://meowacc.com", code_challenge_methods_supported: ["S256"] }),
+              { status: 200, headers: { "content-type": "application/json" } }
+            );
+          }
+          if (u.pathname === "/oauth/register" && req.method === "POST") {
+            return new Response(JSON.stringify({ client_id: "meow_mcp_test" }), {
+              status: 201,
+              headers: { "content-type": "application/json" },
+            });
+          }
           snapshotFetches += 1;
           return new Response(JSON.stringify({ harnesses: [] }), {
             status: 200,
@@ -367,9 +407,24 @@ test("worker routes /mcp and /.well-known/mcp.json to container and purges marke
   assert.equal(opt.status, 204);
   assert.equal(opt.headers.get("access-control-allow-origin"), "*");
 
-  // /.well-known/mcp.json discovery
+  // /.well-known/mcp.json, RFC 9728, RFC 8414 & /oauth/register routing
   const disc = await worker.fetch(new Request("https://meowacc.com/.well-known/mcp.json"), env);
   assert.equal(disc.status, 200);
+  const prm = await worker.fetch(
+    new Request("https://meowacc.com/.well-known/oauth-protected-resource"),
+    env
+  );
+  assert.equal(prm.status, 200);
+  const oas = await worker.fetch(
+    new Request("https://meowacc.com/.well-known/oauth-authorization-server"),
+    env
+  );
+  assert.equal(oas.status, 200);
+  const reg = await worker.fetch(
+    new Request("https://meowacc.com/oauth/register", { method: "POST", body: "{}" }),
+    env
+  );
+  assert.equal(reg.status, 201);
 
   // POST /mcp with telemetry mutation advances KV epoch -> /harnesses cache misses cleanly
   const mcpPost = await worker.fetch(

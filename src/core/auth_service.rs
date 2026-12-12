@@ -2,6 +2,9 @@
 //! Platform authentication, HttpOnly session management, workspace switching, scoped API tokens,
 //! and account settings orchestration (ported from GALXAI's authflow architecture).
 
+use std::sync::OnceLock;
+use std::time::Duration as StdDuration;
+
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
@@ -9,13 +12,14 @@ use crate::core::StudioService;
 use crate::domain::{
     all_valid_token_scopes, permissions_for_role, AccountSettings, AccountTier, AuthPrincipal,
     AuthSessionResponse, ChangePasswordRequest, CreateOrgRequest, CreateScopedTokenRequest,
-    IssuedScopedTokenResponse, LoginRequest, OrgAccount, OrgAuditEntry, ScopedApiToken,
-    ScopedTokenSummary, SeatRole, SessionSummary, SignupRequest, StudioError, UpdateProfileRequest,
-    UpdateSettingsRequest, UserAccount, UserSession, WorkspaceSummary,
+    IssuedScopedTokenResponse, LoginRequest, McpAuthContext, McpTierLimits, OrgAccount,
+    OrgAuditEntry, ScopedApiToken, ScopedTokenSummary, SeatRole, SessionSummary, SignupRequest,
+    StudioError, UpdateProfileRequest, UpdateSettingsRequest, UserAccount, UserSession,
+    WorkspaceSummary,
 };
 use crate::plumbing::{
     constant_time_dummy_verify, hash_password_salted, random_session_token, sha256_hex,
-    verify_password_salted,
+    verify_password_salted, SlidingWindowRateLimiter,
 };
 
 const SESSION_TTL_DAYS: i64 = 7;
@@ -323,13 +327,19 @@ impl StudioService {
         user.org_ids
             .iter()
             .filter_map(|id| self.ledger().get_org(id).ok())
-            .map(|o| WorkspaceSummary {
-                active: o.org_id == user.active_org_id,
-                org_id: o.org_id,
-                name: o.name,
-                tier: o.tier,
-                cost_center_code: o.cost_center_code,
-                seat_limit: o.seat_limit,
+            .map(|o| {
+                let (tier_subscribed, subscription_status, _, _) =
+                    self.resolve_onboarding_flags(&o.org_id, o.tier);
+                WorkspaceSummary {
+                    active: o.org_id == user.active_org_id,
+                    org_id: o.org_id,
+                    name: o.name,
+                    tier: o.tier,
+                    cost_center_code: o.cost_center_code,
+                    seat_limit: o.seat_limit,
+                    tier_subscribed,
+                    subscription_status,
+                }
             })
             .collect()
     }
@@ -388,6 +398,87 @@ impl StudioService {
         }
 
         Err(StudioError::Unauthorized)
+    }
+
+    /// Fail-closed MCP authentication + active workspace tier gate.
+    /// Requires a valid user session (`meow_sess_...`) or workspace-bound scoped token (`meow_tok_...`),
+    /// resolves the user's bound workspace & billing state, rejects unsubscribed/canceled workspaces,
+    /// and verifies the caller holds an MCP-capable scope.
+    pub fn authenticate_mcp_token(
+        &self,
+        raw_token: &str,
+        is_cookie_auth: bool,
+    ) -> Result<McpAuthContext, StudioError> {
+        let principal = self.authenticate_token(raw_token, is_cookie_auth)?;
+        let org = self
+            .ledger()
+            .get_org(&principal.active_org_id)
+            .map_err(|_| {
+                StudioError::Forbidden(
+                    "active_tier_required: no workspace attached to this account".to_string(),
+                )
+            })?;
+        let (tier_subscribed, subscription_status, _onboarding_completed, _stage) =
+            self.resolve_onboarding_flags(&org.org_id, org.tier);
+        if !tier_subscribed {
+            return Err(StudioError::Forbidden(format!(
+                "active_tier_required: workspace '{}' has subscription status '{}' — attach a Solo, Studio, or Enterprise tier at https://meowacc.com/onboarding/plan to use MCP",
+                org.name,
+                subscription_status.as_str()
+            )));
+        }
+        let limits = McpTierLimits::for_tier(org.tier);
+        let ctx = McpAuthContext {
+            account_id: principal.account_id,
+            display_name: principal.display_name,
+            org_id: org.org_id,
+            org_name: org.name,
+            tier: org.tier,
+            subscription_status,
+            tier_subscribed,
+            role: principal.role,
+            scopes: principal.permissions,
+            token_id: principal.token_id,
+            session_id: principal.session_id,
+            bound_seat_id: principal.bound_seat_id,
+            limits,
+        };
+        if !ctx.can_connect_mcp() {
+            return Err(StudioError::Forbidden(
+                "insufficient_scope: token requires 'mcp:connect', 'mcp:read', 'telemetry:ingest', or 'rankings:pro'".to_string(),
+            ));
+        }
+        Ok(ctx)
+    }
+
+    /// Enforces per-tier sliding-window MCP rate limits (`Solo`=60, `Studio`=300, `Enterprise`=1200 req/min).
+    /// Returns `(allowed, remaining, retry_after_secs)`.
+    pub fn check_mcp_rate_limit(&self, ctx: &McpAuthContext) -> (bool, usize, u64) {
+        static SOLO_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
+        static STUDIO_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
+        static ENT_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
+        let limiter = match ctx.tier {
+            AccountTier::Solo => SOLO_LIM.get_or_init(|| {
+                SlidingWindowRateLimiter::new(
+                    StdDuration::from_secs(60),
+                    McpTierLimits::for_tier(AccountTier::Solo).requests_per_minute as usize,
+                )
+            }),
+            AccountTier::Studio => STUDIO_LIM.get_or_init(|| {
+                SlidingWindowRateLimiter::new(
+                    StdDuration::from_secs(60),
+                    McpTierLimits::for_tier(AccountTier::Studio).requests_per_minute as usize,
+                )
+            }),
+            AccountTier::Enterprise => ENT_LIM.get_or_init(|| {
+                SlidingWindowRateLimiter::new(
+                    StdDuration::from_secs(60),
+                    McpTierLimits::for_tier(AccountTier::Enterprise).requests_per_minute as usize,
+                )
+            }),
+        };
+        let key = format!("{}:{}", ctx.org_id, ctx.account_id);
+        limiter.check_and_record(&key)
     }
 
     pub fn auth_logout(&self, raw_token: &str) -> Result<(), StudioError> {

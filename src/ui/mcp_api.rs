@@ -31,22 +31,29 @@ use crate::core::StudioService;
 use crate::domain::{
     canonical_model_slug, classify_harness, classify_provider_and_model,
     global_ranking_harness_factory, infer_billing_kind, sanitize_api_host, validate_zero_pii_event,
-    BillingKind, DagAndToolsMetrics, ErgonomicsMetrics, ExecutionFlowMetrics,
-    HarnessClassification, HarnessClassificationSignals, PostureKind, PrefixStabilityKind,
-    ProviderClassification, ProviderClassificationSignals, RankingWindow, SafetyAndOutcomeMetrics,
-    TelemetryEvent, TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
+    AccountTier, BillingKind, DagAndToolsMetrics, ErgonomicsMetrics, ExecutionFlowMetrics,
+    HarnessClassification, HarnessClassificationSignals, McpAuthContext, PostureKind,
+    PrefixStabilityKind, ProviderClassification, ProviderClassificationSignals, RankingWindow,
+    SafetyAndOutcomeMetrics, StudioError, TelemetryEvent, TokenAndCacheMetrics, TurnKind,
+    TurnOutcome, TELEMETRY_SCHEMA_V2,
 };
 use crate::plumbing::sha256_hex;
+use crate::ui::auth_cookies::extract_session_cookie;
 
 const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 const MCP_SERVER_NAME: &str = "meowacc-telemetry-mcp";
-const MCP_SERVER_VERSION: &str = "1.1.0";
+const MCP_SERVER_VERSION: &str = "1.2.0";
 const MUTATED_HEADER: HeaderName = HeaderName::from_static("x-meowacc-telemetry-mutated");
+const TIER_HEADER: HeaderName = HeaderName::from_static("x-meowacc-account-tier");
+const RL_LIMIT_HEADER: HeaderName = HeaderName::from_static("x-meowacc-ratelimit-limit");
+const RL_REMAINING_HEADER: HeaderName = HeaderName::from_static("x-meowacc-ratelimit-remaining");
 const MAX_MCP_SESSIONS: usize = 8_192;
 const MAX_BATCH_TURNS: usize = 100;
 
 #[derive(Debug, Clone)]
 struct McpSessionContext {
+    account_id: String,
+    org_id: String,
     client_name: Option<String>,
     client_title: Option<String>,
     client_description: Option<String>,
@@ -183,6 +190,10 @@ pub fn mcp_router() -> Router<StudioService> {
                 .options(mcp_options_handler),
         )
         .route("/.well-known/mcp.json", get(mcp_discovery_handler))
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(oauth_protected_resource_handler).options(mcp_options_handler),
+        )
 }
 
 fn attach_mcp_cors(mut resp: Response) -> Response {
@@ -201,12 +212,37 @@ fn attach_mcp_cors(mut resp: Response) -> Response {
             "Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, X-MEOWACC-Harness, X-MEOWACC-Provider, X-MEOWACC-Model, X-MEOWACC-Api-Host, X-MEOWACC-Env-Marker, X-MEOWACC-Desk-Key, X-Extension-Id, X-Title",
         ),
     );
+    hdrs.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static(
+            "Mcp-Session-Id, WWW-Authenticate, X-MEOWACC-Account-Tier, X-MEOWACC-RateLimit-Limit, X-MEOWACC-RateLimit-Remaining, X-MEOWACC-Telemetry-Mutated",
+        ),
+    );
     hdrs.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
 }
 
 async fn mcp_options_handler() -> Response {
     attach_mcp_cors(StatusCode::NO_CONTENT.into_response())
+}
+
+/// RFC 9728 OAuth Protected Resource Metadata for MCP 2025-03-26 clients.
+async fn oauth_protected_resource_handler() -> Response {
+    let payload = json!({
+        "resource": "https://meowacc.com/mcp",
+        "resource_name": "MEOW/ACC Telemetry & Tokenomics MCP Server",
+        "authorization_servers": ["https://meowacc.com"],
+        "bearer_methods_supported": ["header"],
+        "scopes_supported": ["mcp:connect", "mcp:read", "telemetry:ingest", "rankings:pro"],
+        "eligible_tiers": ["solo", "studio", "enterprise"],
+        "tier_required": true,
+        "device_authorization_endpoint": "https://meowacc.com/api/auth/device/start",
+        "verification_uri": "https://meowacc.com/auth/device",
+        "token_issuance_uri": "https://meowacc.com/account/tokens",
+        "plan_activation_uri": "https://meowacc.com/onboarding/plan",
+        "resource_documentation": "https://meowacc.com/harnesses#mcp-sync"
+    });
+    attach_mcp_cors((StatusCode::OK, Json(payload)).into_response())
 }
 
 async fn mcp_discovery_handler() -> Response {
@@ -219,6 +255,19 @@ async fn mcp_discovery_handler() -> Response {
         "endpoint": "https://meowacc.com/mcp",
         "privacyClass": "structural_only",
         "zeroPiiFirewall": true,
+        "authentication": {
+            "required": true,
+            "type": "oauth2_or_bearer",
+            "header": "Authorization: Bearer meow_tok_...",
+            "tierRequired": true,
+            "eligibleTiers": ["solo", "studio", "enterprise"],
+            "scopes": ["mcp:connect", "mcp:read", "telemetry:ingest"],
+            "oauthAuthorizationServer": "https://meowacc.com/.well-known/oauth-authorization-server",
+            "protectedResourceMetadata": "https://meowacc.com/.well-known/oauth-protected-resource",
+            "tokenIssuanceUrl": "https://meowacc.com/account/tokens",
+            "deviceAuthEndpoint": "https://meowacc.com/api/auth/device/start",
+            "planActivationUrl": "https://meowacc.com/onboarding/plan"
+        },
         "supportedHarnessesCount": harnesses.len(),
         "autoClassifierTiers": 10,
         "providerClassifierTiers": 7,
@@ -231,7 +280,8 @@ async fn mcp_discovery_handler() -> Response {
             "list_supported_harnesses",
             "get_model_rankings",
             "get_model_tokenomics",
-            "get_ecosystem_pulse"
+            "get_ecosystem_pulse",
+            "get_mcp_account_tier"
         ],
         "resources": [
             "meowacc://rankings/harnesses",
@@ -320,6 +370,106 @@ fn extract_header_token(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(ToString::to_string)
 }
 
+fn extract_mcp_token(headers: &HeaderMap) -> Option<(String, bool)> {
+    if let Some(tok) = extract_bearer_or_desk_key(headers) {
+        return Some((tok, false));
+    }
+    extract_session_cookie(headers).map(|tok| (tok, true))
+}
+
+fn mcp_auth_error_response(id: Value, err: StudioError) -> Response {
+    match err {
+        StudioError::Forbidden(detail) => {
+            let is_tier = detail.starts_with("active_tier_required");
+            let error_code = if is_tier {
+                "tier_required"
+            } else {
+                "insufficient_scope"
+            };
+            let mut resp = attach_mcp_cors(
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {
+                            "code": -32003,
+                            "message": detail,
+                            "data": {
+                                "error": error_code,
+                                "eligible_tiers": ["solo", "studio", "enterprise"],
+                                "plan_activation_url": "https://meowacc.com/onboarding/plan",
+                                "token_issuance_url": "https://meowacc.com/account/tokens",
+                                "protected_resource_metadata": "https://meowacc.com/.well-known/oauth-protected-resource"
+                            }
+                        }
+                    })),
+                )
+                    .into_response(),
+            );
+            resp.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                HeaderValue::from_static(
+                    "Bearer realm=\"meowacc-mcp\", resource_metadata=\"https://meowacc.com/.well-known/oauth-protected-resource\", error=\"insufficient_scope\"",
+                ),
+            );
+            resp
+        }
+        _ => {
+            let mut resp = attach_mcp_cors(
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {
+                            "code": -32001,
+                            "message": "MCP authentication required: provide Authorization: Bearer meow_tok_... issued from an account with an active Solo, Studio, or Enterprise tier.",
+                            "data": {
+                                "error": "authentication_required",
+                                "eligible_tiers": ["solo", "studio", "enterprise"],
+                                "token_issuance_url": "https://meowacc.com/account/tokens",
+                                "device_auth_endpoint": "https://meowacc.com/api/auth/device/start",
+                                "cli_login_command": "node scripts/meowacc-mcp-bridge.mjs --login",
+                                "protected_resource_metadata": "https://meowacc.com/.well-known/oauth-protected-resource"
+                            }
+                        }
+                    })),
+                )
+                    .into_response(),
+            );
+            resp.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                HeaderValue::from_static(
+                    "Bearer realm=\"meowacc-mcp\", resource_metadata=\"https://meowacc.com/.well-known/oauth-protected-resource\", error=\"invalid_token\"",
+                ),
+            );
+            resp
+        }
+    }
+}
+
+fn attach_mcp_tier_headers(
+    mut resp: Response,
+    auth: &McpAuthContext,
+    remaining: usize,
+) -> Response {
+    let tier_slug = match auth.tier {
+        AccountTier::Solo => "solo",
+        AccountTier::Studio => "studio",
+        AccountTier::Enterprise => "enterprise",
+    };
+    let hdrs = resp.headers_mut();
+    hdrs.insert(TIER_HEADER, HeaderValue::from_static(tier_slug));
+    if let Ok(v) = HeaderValue::from_str(&auth.limits.requests_per_minute.to_string()) {
+        hdrs.insert(RL_LIMIT_HEADER, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&remaining.to_string()) {
+        hdrs.insert(RL_REMAINING_HEADER, v);
+    }
+    resp
+}
+
 async fn mcp_jsonrpc_handler(
     State(service): State<StudioService>,
     headers: HeaderMap,
@@ -328,7 +478,61 @@ async fn mcp_jsonrpc_handler(
     let is_notification = req.id.is_none();
     let id = req.id.unwrap_or(Value::Null);
 
-    match req.method.as_str() {
+    let Some((raw_tok, is_cookie)) = extract_mcp_token(&headers) else {
+        return mcp_auth_error_response(id, StudioError::Unauthorized);
+    };
+    let auth_ctx = match service.authenticate_mcp_token(&raw_tok, is_cookie) {
+        Ok(ctx) => ctx,
+        Err(err) => return mcp_auth_error_response(id, err),
+    };
+
+    let (allowed, remaining, retry_after) = service.check_mcp_rate_limit(&auth_ctx);
+    if !allowed {
+        let mut resp = attach_mcp_cors(
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": {
+                        "code": -32029,
+                        "message": format!(
+                            "MCP tier rate limit exceeded ({} req/min for {} tier). Retry after {}s or upgrade tier.",
+                            auth_ctx.limits.requests_per_minute,
+                            auth_ctx.limits.tier_label,
+                            retry_after
+                        ),
+                        "data": {
+                            "error": "rate_limited",
+                            "tier": auth_ctx.tier,
+                            "requests_per_minute": auth_ctx.limits.requests_per_minute,
+                            "retry_after_seconds": retry_after
+                        }
+                    }
+                })),
+            )
+                .into_response(),
+        );
+        if let Ok(v) = HeaderValue::from_str(&retry_after.to_string()) {
+            resp.headers_mut().insert(header::RETRY_AFTER, v);
+        }
+        return attach_mcp_tier_headers(resp, &auth_ctx, 0);
+    }
+
+    if let Some(existing_sess) = lookup_mcp_session(&headers) {
+        if existing_sess.account_id != auth_ctx.account_id
+            || existing_sess.org_id != auth_ctx.org_id
+        {
+            return mcp_auth_error_response(
+                id,
+                StudioError::Forbidden(
+                    "session_owner_mismatch: Mcp-Session-Id belongs to a different authenticated workspace".to_string(),
+                ),
+            );
+        }
+    }
+
+    let resp = match req.method.as_str() {
         "initialize" => {
             let requested_version = req
                 .params
@@ -431,6 +635,8 @@ async fn mcp_jsonrpc_handler(
             save_mcp_session(
                 session_id.clone(),
                 McpSessionContext {
+                    account_id: auth_ctx.account_id.clone(),
+                    org_id: auth_ctx.org_id.clone(),
                     client_name,
                     client_title,
                     client_description,
@@ -471,13 +677,26 @@ async fn mcp_jsonrpc_handler(
                         "version": MCP_SERVER_VERSION
                     },
                     "_meta": {
-                        "detectedHarness": initial_classification
+                        "detectedHarness": initial_classification,
+                        "auth": {
+                            "account_id": auth_ctx.account_id,
+                            "org_id": auth_ctx.org_id,
+                            "org_name": auth_ctx.org_name,
+                            "tier": auth_ctx.tier,
+                            "tier_label": auth_ctx.limits.tier_label,
+                            "subscription_status": auth_ctx.subscription_status,
+                            "scopes": auth_ctx.scopes,
+                            "limits": auth_ctx.limits
+                        }
                     },
                     "instructions": format!(
-                        "MEOW/ACC Ecosystem Telemetry & Tokenomics MCP Server (auto-identified session harness: '{}' via {} at {:.0}% conf). Call `report_turn_telemetry` (or `report_turn_batch`) after completing coding turns with structural-only counts — harness, upstream provider, and canonical model are automatically classified.",
+                        "MEOW/ACC Ecosystem Telemetry & Tokenomics MCP Server (authenticated as {} tier on '{}' · auto-identified harness: '{}' via {} at {:.0}% conf). Call `report_turn_telemetry` (or `report_turn_batch`, max {} turns) after completing coding turns with structural-only counts — harness, upstream provider, and canonical model are automatically classified.",
+                        auth_ctx.limits.tier_label,
+                        auth_ctx.org_name,
                         initial_classification.harness_id,
                         initial_classification.source.as_str(),
-                        initial_classification.confidence * 100.0
+                        initial_classification.confidence * 100.0,
+                        auth_ctx.limits.max_batch_turns
                     )
                 }),
             );
@@ -492,7 +711,7 @@ async fn mcp_jsonrpc_handler(
         }
         "ping" => rpc_ok(id, json!({})),
         "tools/list" => rpc_ok(id, json!({ "tools": mcp_tools_schema() })),
-        "tools/call" => handle_tool_call(&service, &headers, id, &req.params),
+        "tools/call" => handle_tool_call(&service, &headers, &auth_ctx, id, &req.params),
         "resources/list" => rpc_ok(
             id,
             json!({
@@ -573,7 +792,8 @@ async fn mcp_jsonrpc_handler(
                 rpc_err(id, -32601, format!("method not found: {other}"))
             }
         }
-    }
+    };
+    attach_mcp_tier_headers(resp, &auth_ctx, remaining)
 }
 
 fn turn_properties_schema() -> Value {
@@ -750,6 +970,14 @@ fn mcp_tools_schema() -> Value {
                 "properties": {
                     "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
                 }
+            }
+        },
+        {
+            "name": "get_mcp_account_tier",
+            "description": "Inspect the authenticated caller's attached workspace tier (Solo, Studio, or Enterprise), subscription status, granted scopes, and MCP batch/rate quotas.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
             }
         }
     ])
@@ -1156,6 +1384,7 @@ fn build_turn_event_from_args(
 fn handle_tool_call(
     service: &StudioService,
     headers: &HeaderMap,
+    auth: &McpAuthContext,
     id: Value,
     params: &Value,
 ) -> Response {
@@ -1166,8 +1395,27 @@ fn handle_tool_call(
         .unwrap_or_else(|| json!({}));
 
     match name {
-        "report_turn_telemetry" => handle_report_turn_tool(service, headers, id, &args),
-        "report_turn_batch" => handle_report_turn_batch_tool(service, headers, id, &args),
+        "report_turn_telemetry" => handle_report_turn_tool(service, headers, auth, id, &args),
+        "report_turn_batch" => handle_report_turn_batch_tool(service, headers, auth, id, &args),
+        "get_mcp_account_tier" => tool_text_result(
+            id,
+            json!({
+                "authenticated": true,
+                "account_id": auth.account_id,
+                "display_name": auth.display_name,
+                "org_id": auth.org_id,
+                "org_name": auth.org_name,
+                "tier": auth.tier,
+                "tier_label": auth.limits.tier_label,
+                "subscription_status": auth.subscription_status,
+                "tier_subscribed": auth.tier_subscribed,
+                "role": auth.role,
+                "scopes": auth.scopes,
+                "limits": auth.limits,
+                "bound_seat_id": auth.bound_seat_id
+            }),
+            false,
+        ),
         "get_harness_rankings" => {
             let win = parse_window_arg(&args);
             let include_unobserved = args
@@ -1440,9 +1688,20 @@ fn handle_tool_call(
 fn handle_report_turn_tool(
     service: &StudioService,
     headers: &HeaderMap,
+    auth: &McpAuthContext,
     id: Value,
     args: &Value,
 ) -> Response {
+    if !auth.can_ingest_telemetry() {
+        return tool_text_result(
+            id,
+            json!({
+                "error": "insufficient_scope",
+                "detail": "Token requires 'mcp:connect' or 'telemetry:ingest' scope to sync coding turns."
+            }),
+            true,
+        );
+    }
     let session = lookup_mcp_session(headers);
     let built = match build_turn_event_from_args(headers, session.as_ref(), args, None, None, None)
     {
@@ -1455,7 +1714,11 @@ fn handle_report_turn_tool(
         bearer_or_key.as_deref(),
         std::slice::from_ref(&built.event),
     ) {
-        Ok(seat) => seat,
+        Ok(seat) => seat.or_else(|| {
+            auth.bound_seat_id
+                .as_ref()
+                .map(|sid| (auth.org_id.clone(), sid.clone()))
+        }),
         Err(err) => {
             return tool_text_result(
                 id,
@@ -1526,9 +1789,20 @@ fn handle_report_turn_tool(
 fn handle_report_turn_batch_tool(
     service: &StudioService,
     headers: &HeaderMap,
+    auth: &McpAuthContext,
     id: Value,
     args: &Value,
 ) -> Response {
+    if !auth.can_ingest_telemetry() {
+        return tool_text_result(
+            id,
+            json!({
+                "error": "insufficient_scope",
+                "detail": "Token requires 'mcp:connect' or 'telemetry:ingest' scope to sync coding turns."
+            }),
+            true,
+        );
+    }
     let Some(turns) = args.get("turns").and_then(Value::as_array) else {
         return tool_text_result(
             id,
@@ -1536,12 +1810,15 @@ fn handle_report_turn_batch_tool(
             true,
         );
     };
-    if turns.is_empty() || turns.len() > MAX_BATCH_TURNS {
+    let tier_max_batch = auth.limits.max_batch_turns.min(MAX_BATCH_TURNS);
+    if turns.is_empty() || turns.len() > tier_max_batch {
         return tool_text_result(
             id,
             json!({
                 "error": "invalid_batch_size",
-                "message": format!("`turns` must contain between 1 and {MAX_BATCH_TURNS} entries.")
+                "tier": auth.tier,
+                "max_batch_turns": tier_max_batch,
+                "message": format!("`turns` must contain between 1 and {tier_max_batch} entries for {} tier.", auth.limits.tier_label)
             }),
             true,
         );

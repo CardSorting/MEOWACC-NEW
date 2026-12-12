@@ -494,7 +494,13 @@ export default {
           { status: 503, headers: { "cache-control": "no-store" } }
         );
       }
-    } else if (url.pathname === "/mcp" || url.pathname === "/.well-known/mcp.json") {
+    } else if (
+      url.pathname === "/mcp" ||
+      url.pathname === "/.well-known/mcp.json" ||
+      url.pathname === "/.well-known/oauth-protected-resource" ||
+      url.pathname === "/.well-known/oauth-authorization-server" ||
+      url.pathname.startsWith("/oauth/")
+    ) {
       if (env.MEOWACC_CONTAINER) {
         const id = env.MEOWACC_CONTAINER.idFromName("primary");
         const stub = env.MEOWACC_CONTAINER.get(id);

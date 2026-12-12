@@ -219,42 +219,74 @@ async function main() {
     throw new Error(`/api/market/v1/badge/harness/heav3ns-code.svg invalid SVG: ${harnessBadgeSvg.slice(0, 140)}`);
   }
 
-  const mcpToolsResp = await assertOk('/mcp', {
+  const mcpDiscResp = await assertOk('/.well-known/mcp.json');
+  const mcpDiscJson = await mcpDiscResp.json();
+  if (
+    mcpDiscJson.authentication?.required !== true ||
+    mcpDiscJson.authentication?.tierRequired !== true ||
+    !Array.isArray(mcpDiscJson.tools) ||
+    mcpDiscJson.tools.length < 10
+  ) {
+    throw new Error(`/.well-known/mcp.json missing auth/tier metadata or >=10 tools: ${JSON.stringify(mcpDiscJson)}`);
+  }
+
+  const prmResp = await assertOk('/.well-known/oauth-protected-resource');
+  const prmJson = await prmResp.json();
+  if (
+    prmJson.resource !== 'https://meowacc.com/mcp' ||
+    prmJson.tier_required !== true ||
+    !Array.isArray(prmJson.authorization_servers) ||
+    !prmJson.authorization_servers.includes('https://meowacc.com')
+  ) {
+    throw new Error(`/.well-known/oauth-protected-resource invalid: ${JSON.stringify(prmJson)}`);
+  }
+
+  const oasResp = await assertOk('/.well-known/oauth-authorization-server');
+  const oasJson = await oasResp.json();
+  if (
+    !Array.isArray(oasJson.code_challenge_methods_supported) ||
+    !oasJson.code_challenge_methods_supported.includes('S256') ||
+    !String(oasJson.registration_endpoint || '').endsWith('/oauth/register')
+  ) {
+    throw new Error(`/.well-known/oauth-authorization-server invalid: ${JSON.stringify(oasJson)}`);
+  }
+
+  const authMcpHtml = await assertOk('/auth/mcp');
+  if (!(authMcpHtml.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+    throw new Error(`/auth/mcp did not return HTML`);
+  }
+
+  // Strict fail-closed check: unauthenticated POST /mcp MUST return 401 + RFC 9728 WWW-Authenticate
+  const unauthMcpResp = await fetch(`${BASE}/mcp`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
   });
-  const mcpToolsJson = await mcpToolsResp.json();
-  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 9) {
-    throw new Error(`POST /mcp tools/list expected >=9 tools: ${JSON.stringify(mcpToolsJson)}`);
+  const wwwAuth = unauthMcpResp.headers.get('www-authenticate') || '';
+  if (unauthMcpResp.status !== 401 || !wwwAuth.includes('oauth-protected-resource')) {
+    throw new Error(
+      `POST /mcp unauthenticated must fail closed with 401 + WWW-Authenticate, got HTTP ${unauthMcpResp.status} (${wwwAuth})`,
+    );
   }
 
-  const mcpClsResp = await assertOk('/mcp', {
+  // Public stateless classifier preview for the /harnesses workbench
+  const previewResp = await assertOk('/api/market/v1/classify-preview', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 3,
-      method: 'tools/call',
-      params: {
-        name: 'classify_harness_context',
-        arguments: {
-          extension_id: 'rooveterinaryinc.roo-cline',
-          api_host: 'https://openrouter.ai/api/v1',
-          model: 'claude-sonnet-4.5',
-        },
-      },
+      extension_id: 'rooveterinaryinc.roo-cline',
+      api_host: 'https://openrouter.ai/api/v1',
+      model: 'claude-sonnet-4.5',
     }),
   });
-  const mcpClsJson = await mcpClsResp.json();
-  const clsSc = mcpClsJson.result?.structuredContent;
+  const clsSc = await previewResp.json();
   if (
     clsSc?.classification?.harness_id !== 'roo-code' ||
     clsSc?.classification?.source !== 'extension_id' ||
     clsSc?.provider_classification?.provider_id !== 'openrouter' ||
     clsSc?.provider_classification?.source !== 'api_host_endpoint'
   ) {
-    throw new Error(`POST /mcp classify_harness_context failed: ${JSON.stringify(clsSc)}`);
+    throw new Error(`POST /api/market/v1/classify-preview failed: ${JSON.stringify(clsSc)}`);
   }
 
   const fdResp = await assertOk('/harnesses/factory-droid');
@@ -310,7 +342,7 @@ async function main() {
   }
 
   console.log(
-    `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory, ${harnessDetailJson.harness.provider_breakdown.length} providers / ${harnessDetailJson.harness.provider_model_matrix.length} provider×model pairs), /api/market/v1/methods (${methodsJson.pool.stripe_count} stripes), /api/market/v1/stream SSE, Streamable HTTP MCP (/mcp, ${mcpToolsJson.result.tools.length} tools), and live 10-tier/7-tier auto-classifier OK`,
+    `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory, ${harnessDetailJson.harness.provider_breakdown.length} providers / ${harnessDetailJson.harness.provider_model_matrix.length} provider×model pairs), /api/market/v1/methods (${methodsJson.pool.stripe_count} stripes), /api/market/v1/stream SSE, fail-closed MCP (/mcp 401 + RFC 9728 metadata, ${mcpDiscJson.tools.length} tools), and live /classify-preview OK`,
   );
 
   // 5. Auth session endpoint strictly no-store & unauthenticated by default

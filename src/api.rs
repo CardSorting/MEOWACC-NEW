@@ -23,6 +23,7 @@ use crate::ui::http_helpers::{
 };
 use crate::ui::market_api::market_router;
 use crate::ui::mcp_api::mcp_router;
+use crate::ui::mcp_oauth_api::mcp_oauth_router;
 use crate::ui::orgs_api::orgs_router;
 use crate::ui::static_assets::serve_nextjs_static_handler;
 use crate::ui::telemetry_api::telemetry_router;
@@ -44,6 +45,7 @@ pub fn build_router(service: StudioService) -> Router {
         .merge(telemetry_router())
         .merge(market_router())
         .merge(mcp_router())
+        .merge(mcp_oauth_router())
         .merge(orgs_router())
         .fallback(serve_nextjs_static_handler)
         .layer(middleware::from_fn_with_state(
@@ -62,7 +64,7 @@ async fn studio_edge_middleware(
     let req_id = resolve_request_id(request.headers());
     let path = request.uri().path().to_string();
 
-    if path.starts_with("/api/") || path == "/mcp" {
+    if path.starts_with("/api/") || path == "/mcp" || path.starts_with("/oauth/") {
         let client_ip = extract_client_ip(request.headers());
         let decision = service.check_rate_limit(&client_ip);
         if !decision.allowed {

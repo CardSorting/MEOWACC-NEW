@@ -2210,9 +2210,76 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     native_ev.tokens.completion_tokens = 2_000;
     service.telemetry().ingest_batch(vec![native_ev]);
 
+    let studio_sess = service
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "mcp-studio@meowacc.test".to_string(),
+            display_name: "MCP Studio Dev".to_string(),
+            password: "StrongPassword!123".to_string(),
+            workspace_name: Some("MCP Studio Lab".to_string()),
+            tier: meowacc::domain::AccountTier::Studio,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: false,
+        })
+        .expect("studio signup");
+    let studio_principal = service
+        .authenticate_token(&studio_sess.bearer_token, false)
+        .expect("studio principal");
+    let mcp_token = service
+        .auth_issue_scoped_token(
+            &studio_principal,
+            meowacc::domain::CreateScopedTokenRequest {
+                label: "MCP Harness Sync".to_string(),
+                scopes: Some(vec![
+                    "mcp:connect".to_string(),
+                    "mcp:read".to_string(),
+                    "telemetry:ingest".to_string(),
+                ]),
+                expires_in_days: Some(30),
+            },
+        )
+        .expect("issue mcp token")
+        .bearer_token;
+    let ops_only_token = service
+        .auth_issue_scoped_token(
+            &studio_principal,
+            meowacc::domain::CreateScopedTokenRequest {
+                label: "Ops Only Token".to_string(),
+                scopes: Some(vec!["ops:read".to_string()]),
+                expires_in_days: Some(30),
+            },
+        )
+        .expect("issue ops-only token")
+        .bearer_token;
+    let unsub_sess = service
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "mcp-unsub@meowacc.test".to_string(),
+            display_name: "Unsubscribed User".to_string(),
+            password: "StrongPassword!123".to_string(),
+            workspace_name: Some("No Tier Lab".to_string()),
+            tier: meowacc::domain::AccountTier::Solo,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: true,
+        })
+        .expect("unsub signup");
+    let solo_sess = service
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "mcp-solo@meowacc.test".to_string(),
+            display_name: "Solo Dev".to_string(),
+            password: "StrongPassword!123".to_string(),
+            workspace_name: Some("Solo Lab".to_string()),
+            tier: meowacc::domain::AccountTier::Solo,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: false,
+        })
+        .expect("solo signup");
+    let mcp_auth_hdr = format!("Bearer {mcp_token}");
+
     let app = build_router(service);
 
-    // 1. MCP Discovery endpoint
+    // 1. MCP Discovery & RFC 9728 Protected Resource Metadata
     let disc = app
         .clone()
         .oneshot(
@@ -2226,9 +2293,100 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     assert_eq!(disc.status(), StatusCode::OK);
     let disc_json = body_json(disc).await;
     assert_eq!(disc_json["transport"], "streamable_http");
-    assert!(disc_json["supportedHarnessesCount"].as_u64().unwrap() >= 22);
+    assert_eq!(disc_json["authentication"]["required"], true);
+    assert_eq!(disc_json["authentication"]["tierRequired"], true);
+    assert!(disc_json["supportedHarnessesCount"].as_u64().unwrap() >= 45);
+    assert!(disc_json["tools"].as_array().unwrap().len() >= 10);
 
-    // 2. MCP initialize + tools/list
+    let prm = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/.well-known/oauth-protected-resource")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(prm.status(), StatusCode::OK);
+    let prm_json = body_json(prm).await;
+    assert_eq!(prm_json["resource"], "https://meowacc.com/mcp");
+    assert_eq!(prm_json["tier_required"], true);
+
+    // 1b. Fail-closed MCP auth & tier gates:
+    //     (a) Unauthenticated POST /mcp -> 401 Unauthorized + RFC 9728 WWW-Authenticate
+    let unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/list", "params": {} })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+    assert!(unauth
+        .headers()
+        .get("www-authenticate")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .contains("oauth-protected-resource"));
+
+    //     (b) Authenticated user with NO active tier attached -> 403 Forbidden (tier_required)
+    let no_tier = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", unsub_sess.bearer_token),
+                )
+                .body(Body::from(
+                    json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/list", "params": {} })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(no_tier.status(), StatusCode::FORBIDDEN);
+    let no_tier_json = body_json(no_tier).await;
+    assert_eq!(no_tier_json["error"]["data"]["error"], "tier_required");
+
+    //     (c) Scoped token missing MCP scope -> 403 Forbidden (insufficient_scope)
+    let bad_scope = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {ops_only_token}"))
+                .body(Body::from(
+                    json!({ "jsonrpc": "2.0", "id": 0, "method": "tools/list", "params": {} })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_scope.status(), StatusCode::FORBIDDEN);
+    let bad_scope_json = body_json(bad_scope).await;
+    assert_eq!(
+        bad_scope_json["error"]["data"]["error"],
+        "insufficient_scope"
+    );
+
+    // 2. Authenticated Studio MCP initialize + get_mcp_account_tier
     let init_resp = app
         .clone()
         .oneshot(
@@ -2236,6 +2394,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .body(Body::from(
                     json!({
                         "jsonrpc": "2.0",
@@ -2251,13 +2410,103 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
         .unwrap();
     assert_eq!(init_resp.status(), StatusCode::OK);
     assert!(init_resp.headers().get("mcp-session-id").is_some());
+    assert_eq!(
+        init_resp
+            .headers()
+            .get("x-meowacc-account-tier")
+            .and_then(|v| v.to_str().ok()),
+        Some("studio")
+    );
     let init_json = body_json(init_resp).await;
     assert_eq!(
         init_json["result"]["serverInfo"]["name"],
         "meowacc-telemetry-mcp"
     );
+    assert_eq!(init_json["result"]["_meta"]["auth"]["tier"], "studio");
+    assert_eq!(
+        init_json["result"]["_meta"]["auth"]["limits"]["max_batch_turns"],
+        100
+    );
 
-    // 3. External harness (Claude Code) reports a 180K token turn via MCP header + tool
+    // 2b. Verify `get_mcp_account_tier` tool & Solo tier 25-turn batch cap
+    let tier_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", solo_sess.bearer_token),
+                )
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 11,
+                        "method": "tools/call",
+                        "params": { "name": "get_mcp_account_tier", "arguments": {} }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tier_resp.status(), StatusCode::OK);
+    assert_eq!(
+        tier_resp
+            .headers()
+            .get("x-meowacc-account-tier")
+            .and_then(|v| v.to_str().ok()),
+        Some("solo")
+    );
+    let tier_json = body_json(tier_resp).await;
+    assert_eq!(tier_json["result"]["structuredContent"]["tier"], "solo");
+    assert_eq!(
+        tier_json["result"]["structuredContent"]["limits"]["max_batch_turns"],
+        25
+    );
+
+    let solo_big_batch: Vec<Value> = (0..26)
+        .map(|i| json!({ "model": "claude-sonnet-4.5", "turn_id": format!("solo-b-{i}") }))
+        .collect();
+    let solo_batch_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", solo_sess.bearer_token),
+                )
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 12,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_batch",
+                            "arguments": { "turns": solo_big_batch }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(solo_batch_resp.status(), StatusCode::OK);
+    let solo_batch_json = body_json(solo_batch_resp).await;
+    assert_eq!(solo_batch_json["result"]["isError"], true);
+    assert_eq!(
+        solo_batch_json["result"]["structuredContent"]["max_batch_turns"],
+        25
+    );
+
+    // 3. External harness (Claude Code) reports a 180K token turn via authenticated MCP
     let report_resp = app
         .clone()
         .oneshot(
@@ -2265,6 +2514,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .header("x-meowacc-harness", "Claude Code")
                 .body(Body::from(
                     json!({
@@ -2316,6 +2566,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .body(Body::from(
                     json!({
                         "jsonrpc": "2.0",
@@ -2378,6 +2629,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .header("x-meowacc-harness", "cursor")
                 .body(Body::from(
                     json!({
@@ -2441,6 +2693,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .body(Body::from(
                     json!({
                         "jsonrpc": "2.0",
@@ -2473,6 +2726,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .header("user-agent", "Zed/0.181.4")
                 .body(Body::from(
                     json!({
@@ -2508,6 +2762,29 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
         "3.15.2"
     );
 
+    // 8b. Anti-session-hijacking: Solo user cannot reuse Studio user's Mcp-Session-Id
+    let hijack_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", solo_sess.bearer_token),
+                )
+                .header("mcp-session-id", &roo_sid)
+                .body(Body::from(
+                    json!({ "jsonrpc": "2.0", "id": 70, "method": "ping", "params": {} })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hijack_resp.status(), StatusCode::FORBIDDEN);
+
     // Report a turn using ONLY `Mcp-Session-Id` and `model` (ZERO `harness`, ZERO `provider`!)
     let auto_report = app
         .clone()
@@ -2516,6 +2793,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .header("mcp-session-id", &roo_sid)
                 .body(Body::from(
                     json!({
@@ -2554,6 +2832,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
                 .method("POST")
                 .uri("/mcp")
                 .header("content-type", "application/json")
+                .header("authorization", &mcp_auth_hdr)
                 .header("mcp-session-id", &roo_sid)
                 .body(Body::from(
                     json!({
@@ -2638,6 +2917,34 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
         .await
         .unwrap();
     assert_eq!(ingest_resp.status(), StatusCode::OK);
+
+    // 10b. Public stateless /api/market/v1/classify-preview works without MCP credentials
+    let preview_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/market/v1/classify-preview")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "extension_id": "rooveterinaryinc.roo-cline",
+                        "api_host": "https://openrouter.ai/api/v1",
+                        "model": "claude-sonnet-4.5"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview_resp.status(), StatusCode::OK);
+    let preview_json = body_json(preview_resp).await;
+    assert_eq!(preview_json["classification"]["harness_id"], "roo-code");
+    assert_eq!(
+        preview_json["provider_classification"]["provider_id"],
+        "openrouter"
+    );
 
     let droid_detail = app
         .oneshot(
@@ -2747,4 +3054,395 @@ async fn market_methods_pool_stats_and_coalesced_sse_stream_work() {
     assert!(text.contains("event: ready"));
     assert!(text.contains("meowacc.market.stream/v1"));
     assert!(text.contains("\"category\":\"cli_agent\""));
+}
+
+#[tokio::test]
+async fn mcp_oauth21_pkce_dynamic_registration_tier_gate_and_revocation_work() {
+    let dir = tempdir().unwrap();
+    let ledger = Arc::new(D1Ledger::open(dir.path()).unwrap());
+    let store = Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap());
+    let studio = StudioService::with_telemetry_config(
+        ledger,
+        store,
+        Arc::new(meowacc::infrastructure::UpstreamReleaseClient::new(
+            "https://releases.heav3ns.com/latest.json".to_string(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+
+    let unsub_sess = studio
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "oauth-unsub@meowacc.test".to_string(),
+            display_name: "OAuth Unsub".to_string(),
+            password: "StrongPassword!123".to_string(),
+            workspace_name: Some("Pending Lab".to_string()),
+            tier: meowacc::domain::AccountTier::Solo,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: true,
+        })
+        .expect("unsub signup");
+
+    let studio_sess = studio
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "oauth-studio@meowacc.test".to_string(),
+            display_name: "OAuth Studio".to_string(),
+            password: "StrongPassword!123".to_string(),
+            workspace_name: Some("OAuth Studio Lab".to_string()),
+            tier: meowacc::domain::AccountTier::Studio,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: false,
+        })
+        .expect("studio signup");
+
+    let app = build_router(studio);
+
+    // 1. RFC 8414 Authorization Server Metadata & RFC 9728 Protected Resource Metadata
+    let meta_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/.well-known/oauth-authorization-server")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(meta_resp.status(), StatusCode::OK);
+    let meta = body_json(meta_resp).await;
+    assert_eq!(meta["code_challenge_methods_supported"][0], "S256");
+    assert!(meta["registration_endpoint"]
+        .as_str()
+        .unwrap()
+        .ends_with("/oauth/register"));
+
+    // 2. RFC 7591 Dynamic Client Registration rejects SSRF/XSS redirect URIs and accepts loopback
+    let bad_reg = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/register")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "client_name": "Evil Client",
+                        "redirect_uris": ["javascript:alert(1)"]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_reg.status(), StatusCode::BAD_REQUEST);
+
+    let reg_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/register")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "client_name": "Claude Code CLI",
+                        "redirect_uris": ["http://127.0.0.1:43210/callback"]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reg_resp.status(), StatusCode::CREATED);
+    let reg = body_json(reg_resp).await;
+    let client_id = reg["client_id"].as_str().unwrap().to_string();
+
+    // 3. OAuth 2.1 /oauth/authorize enforces PKCE S256 (rejects plain)
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let challenge = meowacc::ui::mcp_oauth_api::pkce_s256(verifier);
+
+    let plain_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri=http%3A%2F%2F127.0.0.1%3A43210%2Fcallback&code_challenge={challenge}&code_challenge_method=plain"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plain_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 3b. RFC 8707 Resource Indicator validation rejects mismatched target resource
+    let bad_res_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri=http%3A%2F%2F127.0.0.1%3A43210%2Fcallback&code_challenge={challenge}&code_challenge_method=S256&resource=https%3A%2F%2Fevil.example%2Fmcp"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_res_resp.status(), StatusCode::BAD_REQUEST);
+
+    let authz_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri=http%3A%2F%2F127.0.0.1%3A43210%2Fcallback&code_challenge={challenge}&code_challenge_method=S256&scope=mcp:connect%20telemetry:ingest&state=xyz999&resource=https%3A%2F%2Fmeowacc.com%2Fmcp"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(authz_resp.status(), StatusCode::TEMPORARY_REDIRECT);
+    let loc = authz_resp
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(loc.starts_with("/auth/mcp?req="));
+    let req_id = loc.strip_prefix("/auth/mcp?req=").unwrap().to_string();
+
+    // 4. Unsubscribed user CANNOT approve OAuth (403 tier_required), and request stays resumable!
+    let unsub_approve = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/oauth/approve")
+                .header("content-type", "application/json")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", unsub_sess.bearer_token),
+                )
+                .body(Body::from(json!({ "request_id": req_id }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unsub_approve.status(), StatusCode::FORBIDDEN);
+    let unsub_approve_json = body_json(unsub_approve).await;
+    assert_eq!(unsub_approve_json["error"], "tier_required");
+
+    // 5. Active Studio tier user approves -> receives single-use PKCE authorization code
+    let ok_approve = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/oauth/approve")
+                .header("content-type", "application/json")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", studio_sess.bearer_token),
+                )
+                .body(Body::from(json!({ "request_id": req_id }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_approve.status(), StatusCode::OK);
+    let ok_approve_json = body_json(ok_approve).await;
+    assert_eq!(ok_approve_json["approved"], true);
+    assert_eq!(ok_approve_json["tier"], "studio");
+    let redirect_url = ok_approve_json["redirect_url"].as_str().unwrap();
+    assert!(redirect_url.starts_with("http://127.0.0.1:43210/callback?code=meow_code_"));
+    assert!(redirect_url.contains("&state=xyz999"));
+    let code = redirect_url
+        .split("code=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap()
+        .to_string();
+
+    // 6. Exchange code + PKCE verifier at /oauth/token (form-urlencoded) -> real meow_tok_...
+    let tok_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "grant_type=authorization_code&code={code}&client_id={client_id}&redirect_uri=http%3A%2F%2F127.0.0.1%3A43210%2Fcallback&code_verifier={verifier}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tok_resp.status(), StatusCode::OK);
+    let tok_json = body_json(tok_resp).await;
+    let access_token = tok_json["access_token"].as_str().unwrap().to_string();
+    let refresh_token = tok_json["refresh_token"].as_str().unwrap().to_string();
+    assert!(access_token.starts_with("meow_tok_"));
+    assert!(refresh_token.starts_with("meow_ref_v1."));
+    assert_eq!(tok_json["tier"], "studio");
+
+    // 6b. RFC 7662 /oauth/introspect reports active=true + attached tier
+    let intro_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/introspect")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "token": access_token }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(intro_ok.status(), StatusCode::OK);
+    let intro_ok_json = body_json(intro_ok).await;
+    assert_eq!(intro_ok_json["active"], true);
+    assert_eq!(intro_ok_json["tier"], "studio");
+
+    // 6c. OAuth 2.1 refresh_token rotation mints a new token & blocks replay of rotated refresh token
+    let rot_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "grant_type=refresh_token&refresh_token={refresh_token}&client_id={client_id}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rot_resp.status(), StatusCode::OK);
+    let rot_json = body_json(rot_resp).await;
+    assert!(rot_json["access_token"]
+        .as_str()
+        .unwrap()
+        .starts_with("meow_tok_"));
+    assert_ne!(rot_json["refresh_token"].as_str().unwrap(), refresh_token);
+
+    let rot_replay = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "grant_type": "refresh_token",
+                        "refresh_token": refresh_token,
+                        "client_id": client_id
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rot_replay.status(), StatusCode::BAD_REQUEST);
+
+    // 7. Replaying single-use code MUST fail (400 invalid_grant)
+    let replay_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "client_id": client_id,
+                        "redirect_uri": "http://127.0.0.1:43210/callback",
+                        "code_verifier": verifier
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 8. Use OAuth-issued Bearer token on POST /mcp -> 200 OK + Studio tier header
+    let mcp_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {access_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": { "name": "get_mcp_account_tier", "arguments": {} }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_ok.status(), StatusCode::OK);
+    assert_eq!(
+        mcp_ok
+            .headers()
+            .get("x-meowacc-account-tier")
+            .and_then(|v| v.to_str().ok()),
+        Some("studio")
+    );
+
+    // 9. RFC 7009 /oauth/revoke immediately invalidates the token on POST /mcp (401)
+    let rev_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/revoke")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "token": access_token }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rev_resp.status(), StatusCode::OK);
+
+    let after_rev = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {access_token}"))
+                .body(Body::from(
+                    json!({ "jsonrpc": "2.0", "id": 2, "method": "ping", "params": {} })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_rev.status(), StatusCode::UNAUTHORIZED);
 }

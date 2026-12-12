@@ -23,6 +23,8 @@ pub const DEFAULT_PERMISSIONS_OWNER: &[&str] = &[
     "settings:write",
     "telemetry:ingest",
     "entitlement:read",
+    "mcp:connect",
+    "mcp:read",
 ];
 
 pub const DEFAULT_PERMISSIONS_FINANCE: &[&str] = &[
@@ -33,6 +35,8 @@ pub const DEFAULT_PERMISSIONS_FINANCE: &[&str] = &[
     "settings:write",
     "telemetry:ingest",
     "entitlement:read",
+    "mcp:connect",
+    "mcp:read",
 ];
 
 pub const DEFAULT_PERMISSIONS_LEAD: &[&str] = &[
@@ -44,6 +48,8 @@ pub const DEFAULT_PERMISSIONS_LEAD: &[&str] = &[
     "settings:write",
     "telemetry:ingest",
     "entitlement:read",
+    "mcp:connect",
+    "mcp:read",
 ];
 
 pub const DEFAULT_PERMISSIONS_ENGINEER: &[&str] = &[
@@ -52,6 +58,8 @@ pub const DEFAULT_PERMISSIONS_ENGINEER: &[&str] = &[
     "settings:write",
     "telemetry:ingest",
     "entitlement:read",
+    "mcp:connect",
+    "mcp:read",
 ];
 
 pub fn permissions_for_role(role: SeatRole) -> Vec<String> {
@@ -75,6 +83,8 @@ pub fn all_valid_token_scopes() -> &'static [&'static str] {
         "settings:write",
         "telemetry:ingest",
         "entitlement:read",
+        "mcp:connect",
+        "mcp:read",
     ]
 }
 
@@ -259,6 +269,10 @@ pub struct WorkspaceSummary {
     pub cost_center_code: String,
     pub seat_limit: usize,
     pub active: bool,
+    #[serde(default)]
+    pub tier_subscribed: bool,
+    #[serde(default)]
+    pub subscription_status: SubscriptionBillingStatus,
 }
 
 #[derive(Debug, Clone)]
@@ -274,6 +288,87 @@ pub struct AuthPrincipal {
     pub bound_seat_id: Option<String>,
     pub bound_install_hash: Option<String>,
     pub is_cookie_auth: bool,
+}
+
+/// Authoritative per-tier MCP quotas & capability entitlements (`Solo`, `Studio`, `Enterprise`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpTierLimits {
+    pub tier: AccountTier,
+    pub tier_label: String,
+    pub max_batch_turns: usize,
+    pub requests_per_minute: u32,
+    pub seat_limit: usize,
+    pub org_seat_attribution: bool,
+    pub pro_desk_queries: bool,
+}
+
+impl McpTierLimits {
+    pub fn for_tier(tier: AccountTier) -> Self {
+        match tier {
+            AccountTier::Solo => Self {
+                tier,
+                tier_label: tier.label().to_string(),
+                max_batch_turns: 25,
+                requests_per_minute: 60,
+                seat_limit: tier.default_seat_limit(),
+                org_seat_attribution: false,
+                pro_desk_queries: false,
+            },
+            AccountTier::Studio => Self {
+                tier,
+                tier_label: tier.label().to_string(),
+                max_batch_turns: 100,
+                requests_per_minute: 300,
+                seat_limit: tier.default_seat_limit(),
+                org_seat_attribution: true,
+                pro_desk_queries: true,
+            },
+            AccountTier::Enterprise => Self {
+                tier,
+                tier_label: tier.label().to_string(),
+                max_batch_turns: 100,
+                requests_per_minute: 1200,
+                seat_limit: tier.default_seat_limit(),
+                org_seat_attribution: true,
+                pro_desk_queries: true,
+            },
+        }
+    }
+}
+
+/// Authenticated MCP caller identity with verified workspace tier & billing status attached.
+#[derive(Debug, Clone, Serialize)]
+pub struct McpAuthContext {
+    pub account_id: String,
+    pub display_name: String,
+    pub org_id: String,
+    pub org_name: String,
+    pub tier: AccountTier,
+    pub subscription_status: SubscriptionBillingStatus,
+    pub tier_subscribed: bool,
+    pub role: SeatRole,
+    pub scopes: Vec<String>,
+    pub token_id: Option<String>,
+    pub session_id: Option<String>,
+    pub bound_seat_id: Option<String>,
+    pub limits: McpTierLimits,
+}
+
+impl McpAuthContext {
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes.iter().any(|s| s == scope)
+    }
+
+    pub fn can_connect_mcp(&self) -> bool {
+        self.has_scope("mcp:connect")
+            || self.has_scope("mcp:read")
+            || self.has_scope("telemetry:ingest")
+            || self.has_scope("rankings:pro")
+    }
+
+    pub fn can_ingest_telemetry(&self) -> bool {
+        self.has_scope("telemetry:ingest") || self.has_scope("mcp:connect")
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

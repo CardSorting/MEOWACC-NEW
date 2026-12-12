@@ -81,7 +81,7 @@ export class RankingHarnessFactory {
     return guide.buildSetupSnippet({
       endpointUrl: opts.endpointUrl,
       harnessSlug: slug,
-      bearerToken: opts.bearerToken,
+      bearerToken: opts.bearerToken?.trim() || 'YOUR_MEOWACC_TOKEN',
     });
   }
 

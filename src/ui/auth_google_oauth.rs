@@ -252,7 +252,10 @@ fn sanitize_google_return_to(raw: Option<&str>, mode: &str) -> String {
         || path_only.starts_with("/rankings/")
         || path_only == "/analytics"
         || path_only.starts_with("/analytics/")
-        || path_only == "/auth/device";
+        || path_only == "/harnesses"
+        || path_only.starts_with("/harnesses/")
+        || path_only == "/auth/device"
+        || path_only == "/auth/mcp";
     if !allowed_prefix {
         return default_target.to_string();
     }
@@ -689,7 +692,8 @@ pub async fn google_oauth_callback_handler(
         .unwrap_or_else(|| email.split('@').next().unwrap_or("MEOW/ACC Member"));
 
     let is_device_flow = state.return_to.starts_with("/auth/device");
-    let defer_tier_activation = !is_device_flow && state.mode == "signup";
+    let is_mcp_oauth_flow = state.return_to.starts_with("/auth/mcp");
+    let defer_tier_activation = !is_device_flow && (state.mode == "signup" || is_mcp_oauth_flow);
 
     let (session, is_new_account) =
         match service.auth_google_oauth_login_or_signup(email, display_name, defer_tier_activation)
@@ -711,6 +715,11 @@ pub async fn google_oauth_callback_handler(
     } else if is_new_account && !session.tier_subscribed {
         if state.return_to.starts_with("/onboarding") {
             state.return_to.clone()
+        } else if is_mcp_oauth_flow || state.return_to.starts_with("/harnesses") {
+            format!(
+                "/onboarding/plan?return_to={}",
+                url_encode_component(&state.return_to)
+            )
         } else {
             "/onboarding/plan".to_string()
         }

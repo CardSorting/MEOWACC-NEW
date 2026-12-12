@@ -16,7 +16,7 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
     },
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -25,8 +25,9 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::core::StudioService;
 use crate::domain::{
-    global_ranking_harness_factory, global_ranking_provider_factory, RankingWindow,
-    MARKET_SNAPSHOT_SCHEMA_V1,
+    classify_harness, classify_provider_and_model, global_ranking_harness_factory,
+    global_ranking_provider_factory, infer_billing_kind, BillingKind, HarnessClassificationSignals,
+    ProviderClassificationSignals, RankingWindow, MARKET_SNAPSHOT_SCHEMA_V1,
 };
 use crate::plumbing::sha256_hex;
 
@@ -78,6 +79,10 @@ pub fn market_router() -> Router<StudioService> {
         )
         .route("/api/market/v1/methods", get(market_methods_handler))
         .route("/api/market/v1/stream", get(market_stream_sse_handler))
+        .route(
+            "/api/market/v1/classify-preview",
+            post(market_classify_preview_handler),
+        )
         .route("/api/market/v1/movers", get(market_movers_handler))
         .route("/api/market/v1/signals", get(market_signals_handler))
         .route("/api/market/v1/protocols", get(market_protocols_handler))
@@ -1032,5 +1037,74 @@ async fn market_badge_svg_handler(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
     );
+    resp
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ClassifyPreviewRequest {
+    harness: Option<String>,
+    client_name: Option<String>,
+    website_url: Option<String>,
+    extension_id: Option<String>,
+    user_agent: Option<String>,
+    env_marker: Option<String>,
+    tools_used: Option<Vec<String>>,
+    provider: Option<String>,
+    api_host: Option<String>,
+    model: Option<String>,
+}
+
+/// Public, stateless dry-run preview of the 10-tier harness & 7-tier provider auto-classifiers
+/// used by the `/harnesses` workbench without exposing authenticated `/mcp` mutations.
+async fn market_classify_preview_handler(Json(req): Json<ClassifyPreviewRequest>) -> Response {
+    let tools = req.tools_used.unwrap_or_default();
+    let tool_refs: Vec<&str> = tools.iter().map(String::as_str).take(32).collect();
+    let classification = classify_harness(&HarnessClassificationSignals {
+        explicit_arg: req.harness.as_deref(),
+        explicit_header: None,
+        extension_id: req.extension_id.as_deref(),
+        mcp_client_name: req.client_name.as_deref(),
+        mcp_client_title: None,
+        mcp_client_description: None,
+        mcp_client_website_url: req.website_url.as_deref(),
+        mcp_client_version: None,
+        mcp_capability_keys: &[],
+        x_client_name: None,
+        user_agent: req.user_agent.as_deref(),
+        sec_ch_ua: None,
+        sec_ch_ua_platform: None,
+        x_stainless_os: None,
+        x_stainless_arch: None,
+        origin_or_referer: None,
+        x_title: None,
+        env_marker: req.env_marker.as_deref(),
+        runtime_version: None,
+        tool_names: &tool_refs,
+    });
+    let raw_model = req.model.as_deref().unwrap_or("claude-sonnet-4.5");
+    let provider_classification = classify_provider_and_model(&ProviderClassificationSignals {
+        harness_id: &classification.harness_id,
+        explicit_provider: req.provider.as_deref(),
+        api_host: req.api_host.as_deref(),
+        provider_header_hint: None,
+        raw_model,
+    });
+    let inferred_billing_kind = infer_billing_kind(
+        &provider_classification.provider_id,
+        BillingKind::Unknown,
+        None,
+    );
+    let mut resp = (
+        StatusCode::OK,
+        Json(json!({
+            "schema": "meowacc.market.classify_preview/v1",
+            "classification": classification,
+            "provider_classification": provider_classification,
+            "inferred_billing_kind": inferred_billing_kind
+        })),
+    )
+        .into_response();
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
 }

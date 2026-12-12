@@ -142,6 +142,17 @@ export function AccountTokensClient() {
               </div>
 
               <div className="acct-scope-list" role="group" aria-label="Token scopes">
+                <button
+                  type="button"
+                  className="acct-scope-chip acct-scope-chip--on"
+                  title="Select recommended least-privilege scopes for /mcp harness syncing"
+                  onClick={() => {
+                    setTokScopes(['mcp:connect', 'mcp:read', 'telemetry:ingest']);
+                    if (!tokLabel.trim()) setTokLabel('MCP Harness Sync');
+                  }}
+                >
+                  ⚡ Preset: MCP Harness Sync
+                </button>
                 {TOKEN_SCOPE_CATALOG.map((sc) => {
                   const on = tokScopes.includes(sc.id);
                   return (

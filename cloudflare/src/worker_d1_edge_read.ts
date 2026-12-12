@@ -59,6 +59,11 @@ interface GlxbShardRow {
   sha256: string;
   state_version: number;
   updated_at_ms: number;
+  shard_kind?: string | null;
+  category_slug?: string | null;
+  format_version?: number | null;
+  min_timestamp_ms?: number | null;
+  max_timestamp_ms?: number | null;
 }
 
 export function edgeEtagMatches(ifNoneMatch: string | null, etag: string): boolean {
@@ -91,7 +96,7 @@ export async function tryEdgeReadGlxbShardsFromD1(
         .first<ScheduleStateRow>(),
       db
         .prepare(
-          "SELECT revision, route, shard_id, schema_id, file_name, record_count, byte_size, raw_byte_size, compressed, compression_ratio, sha256, state_version, updated_at_ms FROM ranking_glxb_shards WHERE revision = (SELECT MAX(revision) FROM ranking_glxb_shards) ORDER BY route ASC, shard_id ASC"
+          "SELECT revision, route, shard_id, schema_id, file_name, record_count, byte_size, raw_byte_size, compressed, compression_ratio, sha256, state_version, updated_at_ms, shard_kind, category_slug, format_version, min_timestamp_ms, max_timestamp_ms FROM ranking_glxb_shards WHERE revision = (SELECT MAX(revision) FROM ranking_glxb_shards) ORDER BY route ASC, shard_id ASC"
         )
         .all<GlxbShardRow>(),
     ]);
@@ -143,6 +148,11 @@ export async function tryEdgeReadGlxbShardsFromD1(
           sha256: r.sha256,
           state_version: r.state_version,
           updated_at_ms: r.updated_at_ms,
+          shard_kind: r.shard_kind ?? "curated",
+          category_slug: r.category_slug ?? null,
+          format_version: r.format_version ?? 2,
+          min_timestamp_ms: r.min_timestamp_ms ?? null,
+          max_timestamp_ms: r.max_timestamp_ms ?? null,
         })),
       },
       {
@@ -326,6 +336,31 @@ export async function syncPublishedRevisionToD1(
         rec.snapshot_sha256 ?? ""
       )
       .run();
+
+    const nowMs = Date.now();
+    const publishedAt = rec.published_at_ms ?? nowMs;
+    await db
+      .prepare(
+        `INSERT INTO telemetry_sync_runs (
+          run_id, source_channel, trigger_source, started_at_ms, finished_at_ms, elapsed_ms,
+          records_accepted, shards_sealed, revision, state_version, status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'ok')
+        ON CONFLICT(run_id) DO NOTHING`
+      )
+      .bind(
+        `cron-rev-${rec.revision}-${publishedAt}`,
+        "cron_publish",
+        rec.trigger_source ?? "cron",
+        publishedAt,
+        nowMs,
+        Math.max(0, nowMs - publishedAt),
+        rec.observed_turns ?? 0,
+        rec.newly_sealed_shards ?? 0,
+        rec.revision,
+        rec.revision
+      )
+      .run()
+      .catch(() => {});
   } catch {
     // Non-fatal: container WAL + D1 mirror dead-letter journal remains authoritative.
   }

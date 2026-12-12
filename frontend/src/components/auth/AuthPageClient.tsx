@@ -244,6 +244,7 @@ export function AuthPageClient() {
   const onboardingNextUrl = (() => {
     const q = new URLSearchParams({ plan: tier, interval: billingInterval });
     if (promoCode) q.set('promo', promoCode);
+    if (returnTo && returnTo !== '/account') q.set('return_to', returnTo);
     return `${ONBOARDING_ROUTES.plan}?${q.toString()}`;
   })();
 
@@ -270,6 +271,7 @@ export function AuthPageClient() {
   const signupEmailSuggestion = suggestEmailCorrection(signupEmail);
   const deviceCode = extractDeviceCode(returnTo);
   const isDeviceFlow = returnTo.startsWith('/auth/device');
+  const isMcpFlow = returnTo.startsWith('/auth/mcp') || returnTo.startsWith('/harnesses');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -355,16 +357,20 @@ export function AuthPageClient() {
   };
 
   const editorialHeading = isDeviceFlow
-    ? 'Sign in to authorize your Mac.'
-    : tab === 'signup'
-      ? 'Create your MEOW/ACC account.'
-      : 'Welcome back to your desk.';
+    ? 'Sign in to authorize your device.'
+    : isMcpFlow
+      ? 'Sign in to connect your MCP harness.'
+      : tab === 'signup'
+        ? 'Create your MEOW/ACC account.'
+        : 'Welcome back to your desk.';
 
   const editorialLead = isDeviceFlow
-    ? 'Sign in once and we will send you straight back to HEAV3NS-CODE device approval with your verification code ready.'
-    : tab === 'signup'
-      ? 'Start free on Solo Maker or set up a team workspace for Studio and Enterprise. No credit card required to create your account.'
-      : 'Manage your live Velocity Rankings, team seats, and quarterly OPEX accounting packets from one workspace.';
+    ? 'Sign in once and we will send you straight back to device approval with your verification code ready.'
+    : isMcpFlow
+      ? 'Sign in or create an account with an active Solo ($0), Studio, or Enterprise tier — we will return you straight to your MCP harness authorization.'
+      : tab === 'signup'
+        ? 'Start free on Solo Maker or set up a team workspace for Studio and Enterprise. No credit card required to create your account.'
+        : 'Manage your live Velocity Rankings, team seats, and quarterly OPEX accounting packets from one workspace.';
 
   return (
     <section className="auth-split" aria-label="Account authentication">

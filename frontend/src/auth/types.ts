@@ -44,6 +44,8 @@ export interface WorkspaceSummary {
   cost_center_code: string;
   seat_limit: number;
   active: boolean;
+  tier_subscribed?: boolean;
+  subscription_status?: string;
 }
 
 export interface SessionSummary {
@@ -128,6 +130,21 @@ export const TOKEN_SCOPE_CATALOG: Array<{
   description: string;
 }> = [
   {
+    id: 'mcp:connect',
+    label: 'MCP Connect & Sync',
+    description: 'Authenticate Streamable HTTP /mcp harness sessions and sync zero-PII verified coding turns.',
+  },
+  {
+    id: 'mcp:read',
+    label: 'MCP Read Queries',
+    description: 'Query live harness, model tokenomics, and ecosystem rankings tools over /mcp.',
+  },
+  {
+    id: 'telemetry:ingest',
+    label: 'Telemetry Ingest',
+    description: 'Submit verified structural coding turn batches via HTTP or MCP with workspace attribution.',
+  },
+  {
     id: 'rankings:pro',
     label: 'Pro Desk Rankings',
     description: 'Unlock 24h/7d live tape, full cost frontier, and weekly drift alerts inside the terminal.',
@@ -188,6 +205,9 @@ export const DEMO_AUTH_STATE: {
     active_org_id: 'org_preview_studio',
     role: 'owner',
     permissions: [
+      'mcp:connect',
+      'mcp:read',
+      'telemetry:ingest',
       'rankings:pro',
       'ops:read',
       'ops:write',
@@ -204,6 +224,8 @@ export const DEMO_AUTH_STATE: {
         cost_center_code: 'GL-6420-AI',
         seat_limit: 15,
         active: true,
+        tier_subscribed: true,
+        subscription_status: 'active',
       },
       {
         org_id: 'org_preview_fwd',
@@ -212,6 +234,8 @@ export const DEMO_AUTH_STATE: {
         cost_center_code: 'GL-9010-FWD',
         seat_limit: 250,
         active: false,
+        tier_subscribed: true,
+        subscription_status: 'active',
       },
     ],
     session_id: 'sess_preview_local',

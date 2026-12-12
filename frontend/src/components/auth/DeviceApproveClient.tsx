@@ -81,12 +81,12 @@ export function DeviceApproveClient() {
       <div className="auth-editorial">
         <div className="auth-editorial__head">
           <h1>
-            Link <span className="auth-nowrap">HEAV3NS-CODE</span> to your team &amp; plan.
+            Link your <span className="auth-nowrap">MCP Harness</span> or desktop app to your plan.
           </h1>
           <p className="auth-editorial__lead">
-            Authorizing this Mac binds a least-privilege seat token to your MEOW/ACC workspace so
-            every verified run attributes accurately to your team&apos;s OPEX, budget caps, and
-            Velocity Rankings.
+            Authorizing this device binds a least-privilege, tier-attached seat token to your
+            MEOW/ACC workspace for HEAV3NS-CODE, CLI agents, and Streamable HTTP <code>/mcp</code>{' '}
+            telemetry sync.
           </p>
         </div>
 
@@ -141,7 +141,7 @@ export function DeviceApproveClient() {
 
       <div className="auth-card">
         <div className="auth-card__title-row">
-          <h2 className="auth-card__title">Authorize this Mac</h2>
+          <h2 className="auth-card__title">Authorize device / MCP CLI</h2>
         </div>
 
         {approvedInfo ? (
@@ -184,6 +184,23 @@ export function DeviceApproveClient() {
               className="auth-submit"
             >
               Sign In with Email →
+            </Link>
+          </div>
+        ) : auth.session.tier_subscribed === false ? (
+          <div className="auth-form">
+            <div className="auth-banner auth-banner--error" role="status">
+              <strong>Active Tier Required:</strong> Your workspace does not have an active plan
+              attached yet. Attach <strong>Solo Maker ($0/mo)</strong>, <strong>Studio</strong>, or{' '}
+              <strong>Enterprise</strong> first — we will bring you straight back to approve code{' '}
+              <code>{userCode || 'MEOW-XXXXXX'}</code>.
+            </div>
+            <Link
+              href={`/onboarding/plan?return_to=${encodeURIComponent(
+                userCode ? `/auth/device?code=${userCode}` : '/auth/device',
+              )}`}
+              className="auth-submit"
+            >
+              Attach Tier (Solo $0 / Studio / Enterprise) →
             </Link>
           </div>
         ) : (

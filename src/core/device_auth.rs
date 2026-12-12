@@ -314,6 +314,15 @@ impl StudioService {
         }
 
         let org = self.ledger().get_org(&target_org_id)?;
+        let (tier_subscribed, subscription_status, _, _) =
+            self.resolve_onboarding_flags(&org.org_id, org.tier);
+        if !tier_subscribed {
+            return Err(StudioError::Forbidden(format!(
+                "active_tier_required: workspace '{}' has subscription status '{}' — attach a Solo, Studio, or Enterprise tier at https://meowacc.com/onboarding/plan before authorizing a device or MCP harness",
+                org.name,
+                subscription_status.as_str()
+            )));
+        }
         let seat = self.resolve_or_provision_seat_for_user(&org.org_id, &user, requested_handle)?;
         if seat.status == SeatStatus::Suspended {
             return Err(StudioError::Forbidden(
@@ -335,6 +344,8 @@ impl StudioService {
         let bearer_token = random_session_token("meow_tok_");
         let token_hash = sha256_hex(bearer_token.as_bytes());
         let scopes = vec![
+            "mcp:connect".to_string(),
+            "mcp:read".to_string(),
             "telemetry:ingest".to_string(),
             "entitlement:read".to_string(),
             "rankings:pro".to_string(),

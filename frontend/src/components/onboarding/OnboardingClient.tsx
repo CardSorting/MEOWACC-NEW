@@ -10,6 +10,7 @@ import { syncCheckoutSession } from '@/billing/client';
 import type { BillingInterval } from '@/billing/types';
 import { OnboardingLivePreview } from '@/components/onboarding/OnboardingLivePreview';
 import { TierSelectionPanel } from '@/components/onboarding/TierSelectionPanel';
+import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
 import {
   clearOnboardingDraft,
   completeOnboarding,
@@ -45,6 +46,7 @@ export function OnboardingClient({
   const [initialPlan, setInitialPlan] = useState<string>('studio');
   const [initialInterval, setInitialInterval] = useState<BillingInterval>('annual');
   const [initialPromo, setInitialPromo] = useState<string>('');
+  const [postTierReturnTo, setPostTierReturnTo] = useState<string>('');
 
   // Stage 3 workspace setup form state
   const [archetypeId, setArchetypeId] = useState<string>('product_studio');
@@ -71,6 +73,15 @@ export function OnboardingClient({
     const qPromo = (params.get('promo') ?? params.get('coupon') ?? draft?.promoCode ?? '')
       .trim()
       .toUpperCase();
+    const rawReturnTo =
+      params.get('return_to')?.trim() ||
+      window.sessionStorage.getItem('meowacc.onboarding.return_to') ||
+      '';
+    const safeReturnTo = rawReturnTo ? sanitizeAuthReturnTo(rawReturnTo, '') : '';
+    if (safeReturnTo) {
+      window.sessionStorage.setItem('meowacc.onboarding.return_to', safeReturnTo);
+      setPostTierReturnTo(safeReturnTo);
+    }
 
     setInitialPlan(qPlan);
     setInitialInterval(qInterval);
@@ -109,6 +120,21 @@ export function OnboardingClient({
         if (!active) return;
         setSyncingCheckout(false);
         setForcePlanStep(false);
+        const savedReturn =
+          params.get('return_to')?.trim() ||
+          window.sessionStorage.getItem('meowacc.onboarding.return_to') ||
+          '';
+        const resumeTarget = savedReturn ? sanitizeAuthReturnTo(savedReturn, '') : '';
+        if (
+          resumeTarget &&
+          (resumeTarget.startsWith('/auth/mcp') ||
+            resumeTarget.startsWith('/auth/device') ||
+            resumeTarget.startsWith('/harnesses'))
+        ) {
+          window.sessionStorage.removeItem('meowacc.onboarding.return_to');
+          router.replace(resumeTarget);
+          return;
+        }
         setBanner({
           kind: 'success',
           text: 'Tier activated! Finish your workspace FinOps & HEAV3NS-CODE setup below.',
@@ -149,9 +175,10 @@ export function OnboardingClient({
       if (initialPlan) q.set('plan', initialPlan);
       if (initialInterval) q.set('interval', initialInterval);
       if (initialPromo) q.set('promo', initialPromo);
+      if (postTierReturnTo) q.set('return_to', postTierReturnTo);
       router.replace(`/auth?${q.toString()}`);
     }
-  }, [auth.mode, auth.session.authenticated, initialPlan, initialInterval, initialPromo, router]);
+  }, [auth.mode, auth.session.authenticated, initialPlan, initialInterval, initialPromo, postTierReturnTo, router]);
 
   // Persist Stage 3 draft as user edits
   useEffect(() => {
@@ -309,12 +336,28 @@ export function OnboardingClient({
             </div>
           )}
 
+          {postTierReturnTo &&
+            (postTierReturnTo.startsWith('/auth/mcp') ||
+              postTierReturnTo.startsWith('/auth/device') ||
+              postTierReturnTo.startsWith('/harnesses')) && (
+              <div className="bill-banner bill-banner--info" role="status">
+                <span>
+                  Attach a workspace tier below (Solo $0, Studio, or Enterprise) — we will take you
+                  straight back to finish connecting your MCP coding harness.
+                </span>
+              </div>
+            )}
+
           {activeStep === 2 ? (
             <TierSelectionPanel
               initialPlan={initialPlan}
               initialInterval={initialInterval}
               initialPromoCode={initialPromo}
-              checkoutReturnPath={ONBOARDING_ROUTES.plan}
+              checkoutReturnPath={
+                postTierReturnTo
+                  ? `${ONBOARDING_ROUTES.plan}?return_to=${encodeURIComponent(postTierReturnTo)}`
+                  : ONBOARDING_ROUTES.plan
+              }
               checkoutCanceled={checkoutCanceled}
               onActivated={async () => {
                 setCheckoutCanceled(false);
@@ -325,6 +368,18 @@ export function OnboardingClient({
                   setStatusData(st);
                 } catch {
                   // ignore
+                }
+                if (
+                  postTierReturnTo &&
+                  (postTierReturnTo.startsWith('/auth/mcp') ||
+                    postTierReturnTo.startsWith('/auth/device') ||
+                    postTierReturnTo.startsWith('/harnesses'))
+                ) {
+                  if (typeof window !== 'undefined') {
+                    window.sessionStorage.removeItem('meowacc.onboarding.return_to');
+                  }
+                  router.replace(postTierReturnTo);
+                  return;
                 }
                 router.replace(ONBOARDING_ROUTES.workspace);
               }}
