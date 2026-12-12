@@ -2,8 +2,10 @@
 //! Pure 6-pillar telemetry domain model, Zero-PII privacy firewall, and GLXB v1/v2/v3 shard codec.
 
 pub mod codec;
+pub mod curated;
 pub mod entitlement;
 pub mod privacy;
+pub mod providers;
 pub mod types;
 
 pub use self::codec::{
@@ -11,11 +13,13 @@ pub use self::codec::{
     encode_jsonb_shard, encode_telemetry_shard_v3, inspect_glxb_header, shard_index_for_id,
     shard_key_for_partition, time_bucket_for_ms, GlxbHeader, FLAG_KEY_INTERNED, GLXB_V3_HEADER_LEN,
 };
+pub use self::curated::*;
 pub use self::entitlement::{
     clamp_window_for_tier, redact_economics_for_public_tape, redact_ranking_for_public_tape,
     redact_trends_for_public_tape, DataTier, EntitlementInfo, PublicLatencySummary,
     PublicModelRankingEntry, PublicModelRunEconomics, PublicOrgEconomicsResponse,
     PublicTelemetryTrendsResponse,
 };
-pub use self::privacy::validate_zero_pii_event;
+pub use self::privacy::{is_placeholder_provider_or_model, validate_zero_pii_event};
+pub use self::providers::*;
 pub use self::types::*;

@@ -1,86 +1,77 @@
 // [LAYER: UI]
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/Icon';
-import { useTelemetryRankings } from '@/rankings/useTelemetryRankings';
-import type { RankingLens, RankingWindow } from '@/rankings/types';
+import { useCuratedOverview } from '@/rankings/useCuratedRankings';
+import { RankingsShell } from './RankingsShell';
 import { WaterfallRace } from './WaterfallRace';
-import { RankingLedger } from './RankingLedger';
-import { OrgCostAnalyzer } from './OrgCostAnalyzer';
-import { VelocityChronicle } from './VelocityChronicle';
-import { WorkdayComparator } from './WorkdayComparator';
-import { MetricGuide } from './MetricGuide';
-import { DeskAccess } from './DeskAccess';
+import { MarketShareBoard } from './MarketShareBoard';
+import { formatTokenCount } from './TokenCompositionBar';
 
-const VALID_LENSES: RankingLens[] = [
-  'zenith',
-  'tokens',
-  'ship_rate',
-  'latency',
-  'kv_cache',
-  'friction',
-  'efficiency',
-];
-const VALID_WINDOWS: RankingWindow[] = ['24h', '7d', '30d', 'all'];
+const LEGACY_HASH_ROUTES: Record<string, string> = {
+  '#economics': '/rankings/economics',
+  '#ledger': '/rankings/models',
+  '#chronicle': '/rankings/drift',
+  '#desk-access': '/rankings/desk',
+  '#methodology': '/rankings/compare',
+};
+
+function fmtSec(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+}
 
 export function RankingsPageClient() {
-  const [lens, setLens] = useState<RankingLens>('zenith');
-  const [windowVal, setWindowVal] = useState<RankingWindow>('all');
-  const [hydratedUrl, setHydratedUrl] = useState(false);
+  const router = useRouter();
 
-  // Hydrate lens/window from shareable URL query params on mount.
+  // Preserve backward compatibility for legacy bookmarks like https://meowacc.com/rankings#economics
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const qLens = params.get('lens') as RankingLens | null;
-    const qWin = params.get('window') as RankingWindow | null;
-    if (qLens && VALID_LENSES.includes(qLens)) setLens(qLens);
-    if (qWin && VALID_WINDOWS.includes(qWin)) setWindowVal(qWin);
-    setHydratedUrl(true);
-  }, []);
-
-  // Keep URL query params cleanly synced for shareable views.
-  useEffect(() => {
-    if (!hydratedUrl || typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    if (lens === 'zenith') url.searchParams.delete('lens');
-    else url.searchParams.set('lens', lens);
-    if (windowVal === 'all') url.searchParams.delete('window');
-    else url.searchParams.set('window', windowVal);
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [lens, windowVal, hydratedUrl]);
+    const target = LEGACY_HASH_ROUTES[window.location.hash.toLowerCase()];
+    if (target) {
+      router.replace(target);
+    }
+  }, [router]);
 
   const {
-    activeMode,
+    hasLiveData,
+    usingPublishedSnapshot,
     activeTier,
     serverEnforced,
-    hasLiveTurns,
-    sseConnected,
-    rankings,
-    summary,
-    championTurn,
-    tokenMillTurn,
-    trends,
-    economics,
-    watchlist,
-    portfolios,
-    deskKey,
-    deskFeedback,
-    replaying,
+    data,
+    schedule,
+    routeCounts,
+    syncing,
     feedback,
-    setPreferredMode,
     setPreviewTier,
-    applyDeskKey,
-    toggleWatch,
-    savePortfolio,
-    removePortfolio,
-    replayTurn,
-  } = useTelemetryRankings(lens, windowVal);
+    syncHeav3ns,
+    reload,
+  } = useCuratedOverview();
+
+  const champion = data.champion_turn;
+  const tokenMill = data.token_mill_turn;
+  const raceMode = hasLiveData ? 'live' : 'lab-replay';
+  const pulse = data.fleet_pulse;
 
   return (
     <main id="main">
+      <RankingsShell
+        current="overview"
+        schemaId="meowacc.rankings.overview/v1"
+        schedule={schedule}
+        usingPublishedSnapshot={usingPublishedSnapshot}
+        hasLiveData={hasLiveData}
+        tier={activeTier}
+        serverEnforced={serverEnforced}
+        routeCounts={routeCounts}
+        syncing={syncing}
+        onTierPreviewChange={setPreviewTier}
+        onSyncHeav3ns={() => void syncHeav3ns(reload)}
+        onRefreshNow={() => void reload()}
+      />
+
       <section className="rankings-hero" aria-labelledby="rankings-title">
         <div className="rankings-hero__inner">
           <div className="rankings-hero__copy">
@@ -88,169 +79,204 @@ export function RankingsPageClient() {
               Token volume rewards <span className="rankings-hero__pink">thrashing.</span>
             </h1>
             <p className="rankings-hero__lede">
-              A raw token leaderboard crowns a 9-round failing loop #1. MEOW/ACC ranks coding models
-              by what actually ships: end-to-end turn speed, verified diffs, prompt-cache reuse, and
-              low developer friction.
+              A raw token leaderboard rewards loops that burn tokens without shipping. MEOW/ACC
+              curates real <code>HEAV3NS-MICRO</code> turn telemetry on a scheduled cadence—ranking
+              real models by verified diffs, wall-clock speed, prompt-cache reuse, and true shipped
+              cost.
             </p>
             <div className="rankings-hero__actions">
-              <a href="#ledger" className="btn btn--pink">
-                Flip the leaderboard <Icon name="arrow-right" />
-              </a>
-              <a href="#economics" className="btn btn--ghost-plum">
-                Org cost desk
-              </a>
+              <Link href="/rankings/models" className="btn btn--pink">
+                Open Model Leaderboard <Icon name="arrow-right" />
+              </Link>
+              <Link href="/rankings/economics" className="btn btn--ghost-plum">
+                Run Economics
+              </Link>
             </div>
             <p className="rankings-hero__provenance">
               <span
-                className={`prov-dot ${activeMode === 'live' ? 'prov-dot--live' : 'prov-dot--lab'}`}
+                className={`prov-dot ${hasLiveData ? 'prov-dot--live' : 'prov-dot--lab'}`}
                 aria-hidden="true"
               />
-              {activeMode === 'live'
-                ? `Live verified rankings (${summary.total_turns} turns observed${sseConnected ? ' · streaming' : ''}) · ${activeTier === 'pro_desk' ? 'Pro Desk' : 'Public Tape'}.`
-                : `Lab Replay · Synthetic cohort (${activeTier === 'pro_desk' ? 'Pro Desk Preview' : 'Public Tape · Free'}).`}
+              {hasLiveData
+                ? `Live Scheduled Index · Rev #${schedule.revision} · ${schedule.observed_turns.toLocaleString()} real HEAV3NS-MICRO turns.`
+                : `HEAV3NS-MICRO GLXB v2 Shards · Rev #${schedule.revision} · ${schedule.observed_turns.toLocaleString()} real turns across ${schedule.observed_models} models.`}
             </p>
-          </div>
-
-          <WaterfallRace champion={championTurn} tokenMill={tokenMillTurn} mode={activeMode} />
-        </div>
-      </section>
-
-      <RankingLedger
-        rankings={rankings}
-        lens={lens}
-        window={windowVal}
-        onLensChange={setLens}
-        onWindowChange={setWindowVal}
-        mode={activeMode}
-        tier={activeTier}
-        serverEnforced={serverEnforced}
-        onTierPreviewChange={setPreviewTier}
-      />
-
-      <OrgCostAnalyzer
-        economics={economics}
-        tier={activeTier}
-        serverEnforced={serverEnforced}
-        watchlist={watchlist}
-        portfolios={portfolios}
-        onToggleWatch={toggleWatch}
-        onSavePortfolio={savePortfolio}
-        onTierPreviewChange={setPreviewTier}
-      />
-
-      <VelocityChronicle
-        trends={trends}
-        mode={activeMode}
-        tier={activeTier}
-        serverEnforced={serverEnforced}
-        onTierPreviewChange={setPreviewTier}
-      />
-
-      <WorkdayComparator rankings={rankings} />
-
-      <MetricGuide rankings={rankings} />
-
-      <DeskAccess
-        tier={activeTier}
-        serverEnforced={serverEnforced}
-        deskKey={deskKey}
-        deskFeedback={deskFeedback}
-        watchlist={watchlist}
-        portfolios={portfolios}
-        onTierPreviewChange={setPreviewTier}
-        onApplyDeskKey={applyDeskKey}
-        onRemovePortfolio={removePortfolio}
-      />
-
-      <section id="methodology" className="methodology-section" aria-labelledby="methodology-title">
-        <div className="section-inner">
-          <div className="methodology-head">
-            <div>
-              <h2 id="methodology-title" className="studio-h2">
-                Why you can trust this board.
-              </h2>
-              <p className="studio-sub">
-                A ranking is only worth coming back to when its rules are simple, its billing is
-                honest, and it never touches your private code.
+            {feedback && (
+              <p className={`replay-feedback replay-feedback--${feedback.tone}`} role="status">
+                {feedback.message}
               </p>
-            </div>
-            {hasLiveTurns && (
-              <div className="mode-switch" role="group" aria-label="Dataset mode">
-                <button
-                  type="button"
-                  className={activeMode === 'live' ? 'is-active' : ''}
-                  onClick={() => setPreferredMode('live')}
-                >
-                  Live ({summary.total_turns})
-                </button>
-                <button
-                  type="button"
-                  className={activeMode === 'lab-replay' ? 'is-active' : ''}
-                  onClick={() => setPreferredMode('lab-replay')}
-                >
-                  Lab Replay
-                </button>
-              </div>
             )}
           </div>
 
-          <ol className="principles-list">
-            <li>
-              <h3>Zero source code. Zero prompts.</h3>
-              <p>
-                Only aggregate turn timings, token counts, diff line counts, and pass/fail outcomes
-                are measured. File paths, prompts, commands, and secrets are never collected.
-              </p>
-            </li>
-            <li>
-              <h3>Honest cost accounting.</h3>
-              <p>
-                Metered API spend, local zero-cost models, subscriptions, and unpriced models are
-                tracked separately—so a subscription or unknown model is never mislabelled as{' '}
-                <code>$0.00</code>.
-              </p>
-            </li>
-            <li>
-              <h3>Confidence-weighted ranks.</h3>
-              <p>
-                Small samples are shrunk toward neutral until enough verified turns accumulate,
-                preventing a single lucky run from outranking a proven workhorse.
-              </p>
-            </li>
-          </ol>
+          {champion && tokenMill && (
+            <WaterfallRace champion={champion} tokenMill={tokenMill} mode={raceMode} />
+          )}
+        </div>
+      </section>
 
-          <div className="replay-strip">
-            <div className="replay-strip__copy">
-              <strong>Try it on a live sample:</strong> Inject a verified 2.4s turn or a 9-round
-              failing loop to watch the board recalculate in real time.
+      {data.market_share && <MarketShareBoard marketShare={data.market_share} />}
+
+      <section className="rk-pulse-section" aria-labelledby="rk-directory-title">
+        <div className="section-inner">
+          <dl className="rk-pulse-strip" aria-label="Fleet 6-pillar pulse">
+            <div className="rk-pulse-cell">
+              <dt>Verified Ship Rate</dt>
+              <dd>{Math.round(pulse.verified_ship_rate * 100)}%</dd>
+              <span>
+                {pulse.completed_turns.toLocaleString()} / {pulse.total_turns.toLocaleString()} turns
+                shipped
+              </span>
             </div>
-            <div className="replay-strip__actions">
-              <button
-                type="button"
-                className="btn btn--pink replay-btn"
-                disabled={replaying}
-                onClick={() => void replayTurn('verified')}
-              >
-                <Icon name="activity" size={16} />
-                <span>Add verified turn</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost-plum replay-btn"
-                disabled={replaying}
-                onClick={() => void replayTurn('token_mill')}
-              >
-                <Icon name="flip" size={16} />
-                <span>Add token-mill turn</span>
-              </button>
+            <div className="rk-pulse-cell">
+              <dt>Median Turn / p95</dt>
+              <dd>{fmtSec(pulse.median_turn_ms)}</dd>
+              <span>{fmtSec(pulse.p95_turn_ms)} p95 across real receipts</span>
+            </div>
+            <div className="rk-pulse-cell">
+              <dt>Token Usage &amp; Cache</dt>
+              <dd>
+                {formatTokenCount(
+                  (pulse.total_prompt_tokens ?? 0) + (pulse.total_completion_tokens ?? 0),
+                )}{' '}
+                tok
+              </dd>
+              <span>
+                {Math.round(pulse.kv_cache_hit_rate * 100)}% cached (
+                {formatTokenCount(pulse.total_cached_prompt_tokens ?? 0)} saved) ·{' '}
+                {Math.round((pulse.exact_token_metering_rate ?? 0) * 100)}% exact
+              </span>
+            </div>
+            <div className="rk-pulse-cell">
+              <dt>Verified Diff Volume</dt>
+              <dd>{pulse.total_verified_lines_changed.toLocaleString()} lines</dd>
+              <span>{Math.round(pulse.sandboxed_command_rate * 100)}% sandboxed commands</span>
+            </div>
+          </dl>
+
+          <div className="methodology-head" style={{ marginBottom: 20 }}>
+            <div>
+              <h2 id="rk-directory-title" className="studio-h2">
+                Six curated rankings views. Real HEAV3NS-MICRO telemetry.
+              </h2>
+              <p className="studio-sub">
+                Each surface owns a dedicated route and versioned schema derived from real{' '}
+                <code>heav3ns.telemetry/v2</code> receipts and refreshed automatically every{' '}
+                <code>{Math.max(1, Math.round(schedule.cadence_seconds / 60))}m</code>.
+              </p>
             </div>
           </div>
 
-          {feedback && (
-            <p className={`replay-feedback replay-feedback--${feedback.tone}`} role="status">
-              {feedback.message}
-            </p>
-          )}
+          <div className="rk-directory-list">
+            <Link href="/rankings/models" className="rk-dir-link">
+              <div>
+                <div className="rk-dir-link__top">
+                  <h3>Model Velocity Leaderboard</h3>
+                  <code className="rk-dir-link__schema">meowacc.rankings.models/v1</code>
+                </div>
+                <p>
+                  Flip between Verified Velocity, Trending Now, and Raw Token Volume across real
+                  providers and coding workflow categories.
+                </p>
+              </div>
+              <div className="rk-dir-link__foot">
+                <span>Inspect rankings →</span>
+                <span className="rk-dir-link__stat">
+                  {routeCounts.tracked_models} real models
+                </span>
+              </div>
+            </Link>
+
+            <Link href="/rankings/economics" className="rk-dir-link">
+              <div>
+                <div className="rk-dir-link__top">
+                  <h3>Run Economics &amp; Failure Waste Tax</h3>
+                  <code className="rk-dir-link__schema">meowacc.rankings.economics/v1</code>
+                </div>
+                <p>
+                  Plot the Cost vs. Velocity Efficient Frontier, audit honest billing splits
+                  (metered vs. local zero-cost vs. subscription), and simulate blended org routing.
+                </p>
+              </div>
+              <div className="rk-dir-link__foot">
+                <span>Open economics desk →</span>
+                <span className="rk-dir-link__stat">
+                  {routeCounts.efficiency_leaders} leaders · {routeCounts.spend_traps} traps
+                </span>
+              </div>
+            </Link>
+
+            <Link href="/rankings/telemetry" className="rk-dir-link">
+              <div>
+                <div className="rk-dir-link__top">
+                  <h3>HEAV3NS-MICRO Runtime &amp; DAG Telemetry</h3>
+                  <code className="rk-dir-link__schema">meowacc.rankings.telemetry/v1</code>
+                </div>
+                <p>
+                  Observe live latency waterfalls (LLM wait, tool exec, CAS checkpoints), MEOW DAG
+                  parallelism, approval posture mix, CAS safety, and GLXB v3 codec health.
+                </p>
+              </div>
+              <div className="rk-dir-link__foot">
+                <span>Inspect runtime signals →</span>
+                <span className="rk-dir-link__stat">
+                  {schedule.observed_turns.toLocaleString()} turns
+                </span>
+              </div>
+            </Link>
+
+            <Link href="/rankings/drift" className="rk-dir-link">
+              <div>
+                <div className="rk-dir-link__top">
+                  <h3>Drift Watch &amp; Regression Chronicle</h3>
+                  <code className="rk-dir-link__schema">meowacc.rankings.drift/v1</code>
+                </div>
+                <p>
+                  Track multi-period velocity vs. token divergence, catch overnight cache cliffs and
+                  p50 latency regressions, and audit every scheduled publication revision.
+                </p>
+              </div>
+              <div className="rk-dir-link__foot">
+                <span>Inspect drift alerts →</span>
+                <span className="rk-dir-link__stat">{routeCounts.active_alerts} active alerts</span>
+              </div>
+            </Link>
+
+            <Link href="/rankings/compare" className="rk-dir-link">
+              <div>
+                <div className="rk-dir-link__top">
+                  <h3>Workday Translator &amp; Methodology Lab</h3>
+                  <code className="rk-dir-link__schema">meowacc.rankings.compare/v1</code>
+                </div>
+                <p>
+                  Compare any two real models across a 40-turn workday, stress-test prompt-cache
+                  cost cliffs, re-weight our scoring formula, and verify the Zero-PII boundary.
+                </p>
+              </div>
+              <div className="rk-dir-link__foot">
+                <span>Open comparison lab →</span>
+                <span className="rk-dir-link__stat">40-turn workday model</span>
+              </div>
+            </Link>
+
+            <Link href="/rankings/desk" className="rk-dir-link">
+              <div>
+                <div className="rk-dir-link__top">
+                  <h3>Pro Desk Access &amp; Terminal Vault</h3>
+                  <code className="rk-dir-link__schema">meowacc.rankings.schedule/v1</code>
+                </div>
+                <p>
+                  Verify a contributor or org Desk Key, review your pinned model watchlist and saved
+                  org routing scenarios, and inspect the Give-to-Get telemetry schedule.
+                </p>
+              </div>
+              <div className="rk-dir-link__foot">
+                <span>Manage desk access →</span>
+                <span className="rk-dir-link__stat">
+                  {activeTier === 'pro_desk' ? 'Pro Desk Active' : 'Public Tape'}
+                </span>
+              </div>
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -260,16 +286,17 @@ export function RankingsPageClient() {
             <div>
               <h2 className="provenance__title">Built for developers who care what ships.</h2>
               <p>
-                Explore <strong>MA-001 · HEAV3NS-CODE</strong>—our native macOS workspace with
-                inline approvals, automatic checkpoints, and verifiable builds.
+                Explore <strong>MA-001 · HEAV3NS-CODE</strong>—our native macOS workspace powered by{' '}
+                <strong>HEAV3NS-MICRO</strong> with inline approvals, automatic CAS checkpoints, and
+                zero-PII telemetry.
               </p>
             </div>
             <div className="rankings-close__actions">
               <Link href="/code" className="btn btn--pink">
                 Explore MA-001 <Icon name="arrow-right" />
               </Link>
-              <Link href="/" className="btn btn--ghost-plum">
-                Back to Studio
+              <Link href="/ops" className="btn btn--ghost-plum">
+                Org Intelligence Ops
               </Link>
             </div>
           </div>

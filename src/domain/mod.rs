@@ -14,8 +14,8 @@ pub use self::auth::*;
 pub use self::billing::*;
 pub use self::errors::StudioError;
 pub use self::interfaces::{
-    IObjectStore, IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats,
-    ReleaseBoxFuture,
+    D1GlxbShardCatalogRecord, D1PersistenceStats, IObjectStore, IRateLimitCoordinator,
+    IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats, ReleaseBoxFuture,
 };
 pub use self::orgs::*;
 pub use self::telemetry::*;

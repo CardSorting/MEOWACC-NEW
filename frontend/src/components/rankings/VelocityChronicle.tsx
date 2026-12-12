@@ -2,9 +2,9 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Icon } from '@/components/Icon';
-import type { DataTier, TelemetryTrendsResponse } from '@/rankings/types';
-import type { DataSourceMode } from '@/rankings/useTelemetryRankings';
+import type { DataSourceMode, DataTier, TelemetryTrendsResponse } from '@/rankings/types';
 
 type ChartMode = 'divergence' | 'discipline';
 
@@ -164,9 +164,9 @@ export function VelocityChronicle({
                       Preview Pro Desk
                     </button>
                   ) : (
-                    <a href="#desk-access" className="tier-action-link">
+                    <Link href="/rankings/desk" className="tier-action-link">
                       Unlock Desk →
-                    </a>
+                    </Link>
                   )}
                 </div>
               )}

@@ -24,18 +24,46 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::core::StudioService;
 use crate::domain::{
     clamp_window_for_tier, redact_economics_for_public_tape, redact_ranking_for_public_tape,
-    redact_trends_for_public_tape, DataTier, EntitlementInfo, RankingWindow, RankingsQuery,
-    TelemetryEvent, TelemetryQuery, TELEMETRY_SCHEMA_V2,
+    redact_trends_for_public_tape, CuratedModelsQuery, DataTier, EntitlementInfo, RankingWindow,
+    RankingsQuery, TelemetryEvent, TelemetryQuery, RANKINGS_COMPARE_SCHEMA_V1,
+    RANKINGS_DRIFT_SCHEMA_V1, RANKINGS_ECONOMICS_SCHEMA_V1, RANKINGS_MODELS_SCHEMA_V1,
+    RANKINGS_OVERVIEW_SCHEMA_V1, RANKINGS_PROVIDERS_SCHEMA_V1, RANKINGS_SCHEDULE_SCHEMA_V1,
+    RANKINGS_TELEMETRY_SCHEMA_V1, TELEMETRY_SCHEMA_V2,
 };
+use crate::infrastructure::{resolve_heav3ns_workspaces_dir, sync_heav3ns_receipts_from_dir};
 use crate::plumbing::constant_time_eq;
 use crate::ui::auth_cookies::extract_session_cookie;
 use crate::ui::http_helpers::map_error;
 
 const MAX_INGEST_BODY_BYTES: usize = 4 * 1024 * 1024;
 const TIER_HEADER: HeaderName = HeaderName::from_static("x-meowacc-tier");
+const SCHEMA_HEADER: HeaderName = HeaderName::from_static("x-meowacc-schema");
+const REVISION_HEADER: HeaderName = HeaderName::from_static("x-meowacc-revision");
+const PROVENANCE_HEADER: HeaderName = HeaderName::from_static("x-meowacc-provenance");
 
 pub fn telemetry_router() -> Router<StudioService> {
     Router::new()
+        // Dedicated curated rankings schemas & scheduled publication endpoints
+        .route("/api/rankings/schedule", get(rankings_schedule_handler))
+        .route("/api/rankings/publish", post(rankings_publish_handler))
+        .route(
+            "/api/rankings/sync-heav3ns",
+            post(rankings_sync_heav3ns_handler),
+        )
+        .route("/api/rankings/overview", get(rankings_overview_handler))
+        .route("/api/rankings/models", get(rankings_models_handler))
+        .route("/api/rankings/economics", get(rankings_economics_handler))
+        .route(
+            "/api/rankings/telemetry",
+            get(rankings_telemetry_view_handler),
+        )
+        .route("/api/rankings/drift", get(rankings_drift_handler))
+        .route("/api/rankings/compare", get(rankings_compare_handler))
+        .route("/api/rankings/providers", get(rankings_providers_handler))
+        .route("/api/rankings/shards", get(rankings_shards_handler))
+        .route("/api/rankings/d1-health", get(rankings_d1_health_handler))
+        .route("/api/rankings/d1-replay", post(rankings_d1_replay_handler))
+        // Streaming telemetry kernel endpoints (preserved for backward compatibility)
         .route("/api/telemetry/ingest", post(ingest_telemetry_handler))
         .route("/api/telemetry/stream", get(stream_telemetry_handler))
         .route("/api/telemetry/summary", get(summary_telemetry_handler))
@@ -88,6 +116,28 @@ fn with_tier_header(mut resp: Response, tier: DataTier) -> Response {
     resp
 }
 
+fn with_curated_headers(
+    mut resp: Response,
+    tier: DataTier,
+    schema: &'static str,
+    revision: u64,
+    provenance: &'static str,
+) -> Response {
+    resp = with_tier_header(resp, tier);
+    resp.headers_mut()
+        .insert(SCHEMA_HEADER, HeaderValue::from_static(schema));
+    if let Ok(rev) = HeaderValue::from_str(&revision.to_string()) {
+        resp.headers_mut().insert(REVISION_HEADER, rev);
+    }
+    resp.headers_mut()
+        .insert(PROVENANCE_HEADER, HeaderValue::from_static(provenance));
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=15, stale-while-revalidate=60"),
+    );
+    resp
+}
+
 fn pro_desk_required_response(feature: &str) -> Response {
     with_tier_header(
         (
@@ -97,7 +147,7 @@ fn pro_desk_required_response(feature: &str) -> Response {
                 "tier": DataTier::PublicTape,
                 "feature": feature,
                 "message": format!("{feature} requires MEOW/ACC Pro Desk access. Pass X-MEOWACC-Desk-Key or Authorization: Bearer <key>."),
-                "upgrade_path": "/rankings#desk-access"
+                "upgrade_path": "/rankings/desk"
             })),
         )
             .into_response(),
@@ -516,6 +566,331 @@ async fn restore_telemetry_handler(
     }
     match service.telemetry().restore_from_r2_manifest() {
         Ok(restored) => (StatusCode::OK, Json(json!({ "restored": restored }))).into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PublishTriggerBody {
+    trigger: Option<String>,
+}
+
+async fn rankings_schedule_handler(State(service): State<StudioService>) -> Response {
+    let meta = service.telemetry().schedule_metadata();
+    let history = service.telemetry().publication_history(12);
+    let rev = meta.revision;
+    let prov = meta.provenance.as_str();
+    let mut resp = (
+        StatusCode::OK,
+        Json(json!({
+            "schema": RANKINGS_SCHEDULE_SCHEMA_V1,
+            "schedule": meta,
+            "history": history
+        })),
+    )
+        .into_response();
+    resp.headers_mut().insert(
+        SCHEMA_HEADER,
+        HeaderValue::from_static(RANKINGS_SCHEDULE_SCHEMA_V1),
+    );
+    if let Ok(r) = HeaderValue::from_str(&rev.to_string()) {
+        resp.headers_mut().insert(REVISION_HEADER, r);
+    }
+    resp.headers_mut()
+        .insert(PROVENANCE_HEADER, HeaderValue::from_static(prov));
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=15, stale-while-revalidate=60"),
+    );
+    resp
+}
+
+async fn rankings_publish_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    body: Option<Json<PublishTriggerBody>>,
+) -> Response {
+    if let Err(resp) = require_operator_if_configured(&headers) {
+        return resp;
+    }
+    let trigger = body
+        .and_then(|Json(b)| b.trigger)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "manual_publish".to_string());
+    match service.telemetry().publish_curated_snapshot(&trigger) {
+        Ok(record) => {
+            let schedule = service.telemetry().schedule_metadata();
+            let mut resp = (
+                StatusCode::OK,
+                Json(json!({
+                    "schema": RANKINGS_SCHEDULE_SCHEMA_V1,
+                    "published": record,
+                    "schedule": schedule
+                })),
+            )
+                .into_response();
+            resp.headers_mut().insert(
+                SCHEMA_HEADER,
+                HeaderValue::from_static(RANKINGS_SCHEDULE_SCHEMA_V1),
+            );
+            resp
+        }
+        Err(e) => map_error(e),
+    }
+}
+
+async fn rankings_sync_heav3ns_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_operator_if_configured(&headers) {
+        return resp;
+    }
+    let Some(ws_dir) = resolve_heav3ns_workspaces_dir() else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "heav3ns_workspaces_not_found",
+                "message": "Set MEOWACC_HEAV3NS_WORKSPACES_DIR or run on a host with ~/.heav3ns/workspaces"
+            })),
+        )
+            .into_response();
+    };
+    let report = match sync_heav3ns_receipts_from_dir(&ws_dir, service.telemetry()) {
+        Ok(r) => r,
+        Err(e) => return map_error(e),
+    };
+    let published = match service
+        .telemetry()
+        .publish_curated_snapshot("heav3ns_micro_sync")
+    {
+        Ok(p) => p,
+        Err(e) => return map_error(e),
+    };
+    let schedule = service.telemetry().schedule_metadata();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "schema": RANKINGS_SCHEDULE_SCHEMA_V1,
+            "sync": report,
+            "published": published,
+            "schedule": schedule
+        })),
+    )
+        .into_response()
+}
+
+async fn rankings_overview_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(tq): Query<TierQuery>,
+) -> Response {
+    let key = extract_desk_key(&headers);
+    let (tier, enforced) = service.resolve_data_tier(key.as_deref(), tq.tier.as_deref());
+    let payload = service.telemetry().curated_overview(tier, enforced);
+    let rev = payload.schedule.revision;
+    let prov = payload.schedule.provenance.as_str();
+    with_curated_headers(
+        (StatusCode::OK, Json(payload)).into_response(),
+        tier,
+        RANKINGS_OVERVIEW_SCHEMA_V1,
+        rev,
+        prov,
+    )
+}
+
+async fn rankings_models_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<CuratedModelsQuery>,
+) -> Response {
+    let key = extract_desk_key(&headers);
+    let (tier, enforced) = service.resolve_data_tier(key.as_deref(), q.tier.as_deref());
+    let payload = service.telemetry().curated_models(&q, tier, enforced);
+    let rev = payload.schedule.revision;
+    let prov = payload.schedule.provenance.as_str();
+    with_curated_headers(
+        (StatusCode::OK, Json(payload)).into_response(),
+        tier,
+        RANKINGS_MODELS_SCHEMA_V1,
+        rev,
+        prov,
+    )
+}
+
+async fn rankings_economics_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(tq): Query<TierQuery>,
+) -> Response {
+    let key = extract_desk_key(&headers);
+    let (tier, _) = service.resolve_data_tier(key.as_deref(), tq.tier.as_deref());
+    let payload = service.telemetry().curated_economics(tier);
+    let rev = payload.schedule.revision;
+    let prov = payload.schedule.provenance.as_str();
+    with_curated_headers(
+        (StatusCode::OK, Json(payload)).into_response(),
+        tier,
+        RANKINGS_ECONOMICS_SCHEMA_V1,
+        rev,
+        prov,
+    )
+}
+
+async fn rankings_telemetry_view_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(tq): Query<TierQuery>,
+) -> Response {
+    let key = extract_desk_key(&headers);
+    let (tier, _) = service.resolve_data_tier(key.as_deref(), tq.tier.as_deref());
+    let payload = service.telemetry().curated_telemetry(tier);
+    let rev = payload.schedule.revision;
+    let prov = payload.schedule.provenance.as_str();
+    with_curated_headers(
+        (StatusCode::OK, Json(payload)).into_response(),
+        tier,
+        RANKINGS_TELEMETRY_SCHEMA_V1,
+        rev,
+        prov,
+    )
+}
+
+async fn rankings_drift_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(tq): Query<TierQuery>,
+) -> Response {
+    let key = extract_desk_key(&headers);
+    let (tier, _) = service.resolve_data_tier(key.as_deref(), tq.tier.as_deref());
+    let payload = service.telemetry().curated_drift(tier);
+    let rev = payload.schedule.revision;
+    let prov = payload.schedule.provenance.as_str();
+    with_curated_headers(
+        (StatusCode::OK, Json(payload)).into_response(),
+        tier,
+        RANKINGS_DRIFT_SCHEMA_V1,
+        rev,
+        prov,
+    )
+}
+
+async fn rankings_compare_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(tq): Query<TierQuery>,
+) -> Response {
+    let key = extract_desk_key(&headers);
+    let (tier, enforced) = service.resolve_data_tier(key.as_deref(), tq.tier.as_deref());
+    let payload = service.telemetry().curated_compare(tier, enforced);
+    let rev = payload.schedule.revision;
+    let prov = payload.schedule.provenance.as_str();
+    with_curated_headers(
+        (StatusCode::OK, Json(payload)).into_response(),
+        tier,
+        RANKINGS_COMPARE_SCHEMA_V1,
+        rev,
+        prov,
+    )
+}
+
+async fn rankings_providers_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(tq): Query<TierQuery>,
+) -> Response {
+    let key = extract_desk_key(&headers);
+    let (tier, _) = service.resolve_data_tier(key.as_deref(), tq.tier.as_deref());
+    let payload = service.telemetry().curated_providers();
+    let rev = payload.schedule.revision;
+    let prov = payload.schedule.provenance.as_str();
+    with_curated_headers(
+        (StatusCode::OK, Json(payload)).into_response(),
+        tier,
+        RANKINGS_PROVIDERS_SCHEMA_V1,
+        rev,
+        prov,
+    )
+}
+
+async fn rankings_shards_handler(State(service): State<StudioService>) -> Response {
+    let shards = service.telemetry().glxb_shard_catalog();
+    let stats = service.telemetry().d1_persistence_stats();
+    let schedule = service.telemetry().schedule_metadata();
+    let total_compressed: usize = shards.iter().map(|s| s.byte_size).sum();
+    let total_raw: usize = shards.iter().map(|s| s.raw_byte_size).sum();
+    let ratio = if total_compressed > 0 {
+        total_raw as f64 / total_compressed as f64
+    } else {
+        1.0
+    };
+    let mut resp = (
+        StatusCode::OK,
+        Json(json!({
+            "schema": crate::core::CURATED_SHARDED_JSONB_SCHEMA_V1,
+            "source": "container_d1_ledger",
+            "revision": schedule.revision,
+            "state_version": stats.state_version,
+            "bundle_sha256": schedule.snapshot_sha256,
+            "total_compressed_bytes": total_compressed,
+            "total_raw_bytes": total_raw,
+            "compression_ratio": (ratio * 1000.0).round() / 1000.0,
+            "shards": shards,
+        })),
+    )
+        .into_response();
+    resp.headers_mut().insert(
+        SCHEMA_HEADER,
+        HeaderValue::from_static(crate::core::CURATED_SHARDED_JSONB_SCHEMA_V1),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=30, must-revalidate"),
+    );
+    resp
+}
+
+async fn rankings_d1_health_handler(State(service): State<StudioService>) -> Response {
+    let stats = service.telemetry().d1_persistence_stats();
+    let catalog_count = service.telemetry().glxb_shard_catalog().len();
+    let status = if stats.unresolved_mirror_count > 0 {
+        "degraded_unresolved"
+    } else if stats.d1_mirror_lag > 0 {
+        "lagging"
+    } else {
+        "healthy"
+    };
+    (
+        StatusCode::OK,
+        Json(json!({
+            "schema": "meowacc.d1.health/v1",
+            "status": status,
+            "glxb_catalog_entries": catalog_count,
+            "persistence": stats,
+        })),
+    )
+        .into_response()
+}
+
+async fn rankings_d1_replay_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_operator_if_configured(&headers) {
+        return resp;
+    }
+    match service.telemetry().replay_unresolved_d1_mirrors().await {
+        Ok(replayed) => {
+            let stats = service.telemetry().d1_persistence_stats();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "replayed_batches": replayed,
+                    "persistence": stats,
+                })),
+            )
+                .into_response()
+        }
         Err(e) => map_error(e),
     }
 }

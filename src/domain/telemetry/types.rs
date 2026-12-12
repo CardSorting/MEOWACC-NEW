@@ -18,7 +18,7 @@ pub enum TurnOutcome {
     RolledBack,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnKind {
     Interactive,
@@ -26,6 +26,28 @@ pub enum TurnKind {
     Inspect,
     Repair,
     PodSwarm,
+}
+
+impl TurnKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Interactive => "interactive",
+            Self::Autonomous => "autonomous",
+            Self::Inspect => "inspect",
+            Self::Repair => "repair",
+            Self::PodSwarm => "pod_swarm",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Interactive => "Interactive Coding",
+            Self::Autonomous => "Autonomous Agent",
+            Self::Inspect => "Codebase Inspect",
+            Self::Repair => "CI & Test Repair",
+            Self::PodSwarm => "Pod Swarm",
+        }
+    }
 }
 
 impl Default for TurnKind {
@@ -408,6 +430,7 @@ pub struct ScoreBreakdown {
 pub enum RankingSortBy {
     #[default]
     Zenith,
+    Trending,
     Tokens,
     ShipRate,
     Latency,
@@ -513,6 +536,42 @@ pub struct ModelRankingEntry {
     pub archetype: String,
     pub dominant_bottleneck: BottleneckKind,
     pub take_home: String,
+    #[serde(default)]
+    pub verified_ship_share: f64,
+    #[serde(default)]
+    pub raw_token_share: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trend_score_delta: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_display_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_monogram: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_color: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_tier: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model_display_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model_role: String,
+    #[serde(default)]
+    pub is_catalog_model: bool,
+    #[serde(default)]
+    pub total_uncached_prompt_tokens: u64,
+    #[serde(default)]
+    pub total_reasoning_tokens: u64,
+    #[serde(default)]
+    pub avg_prompt_tokens_per_turn: f64,
+    #[serde(default)]
+    pub avg_cached_tokens_per_turn: f64,
+    #[serde(default)]
+    pub avg_completion_tokens_per_turn: f64,
+    #[serde(default)]
+    pub input_output_token_ratio: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_per_verified_ship: Option<f64>,
+    #[serde(default)]
+    pub exact_token_metering_rate: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -667,6 +726,8 @@ pub struct StorageCodecTelemetry {
     pub r2_cache_hits: u64,
     pub r2_cache_misses: u64,
     pub r2_cache_evictions: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d1_persistence: Option<crate::domain::D1PersistenceStats>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

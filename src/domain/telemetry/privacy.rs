@@ -35,6 +35,37 @@ const FORBIDDEN_PATH_PATTERNS: &[&str] = &[
     "\\\\",
 ];
 
+const FORBIDDEN_PLACEHOLDER_PROVIDERS: &[&str] = &[
+    "synthetic-lab",
+    "scripted",
+    "test",
+    "mock",
+    "demo",
+    "placeholder",
+];
+
+const FORBIDDEN_PLACEHOLDER_MODEL_PREFIXES: &[&str] = &[
+    "token-mill",
+    "prefix-drifter",
+    "flight-test-",
+    "dummy-",
+    "fake-",
+];
+
+pub fn is_placeholder_provider_or_model(provider: &str, model: &str) -> bool {
+    let p = provider.trim().to_ascii_lowercase();
+    let m = model.trim().to_ascii_lowercase();
+    if FORBIDDEN_PLACEHOLDER_PROVIDERS.contains(&p.as_str()) {
+        return true;
+    }
+    if m.is_empty() || m == "test" || m == "m" || m == "mock" {
+        return true;
+    }
+    FORBIDDEN_PLACEHOLDER_MODEL_PREFIXES
+        .iter()
+        .any(|prefix| m.starts_with(prefix))
+}
+
 fn validate_structural_token(field: &str, value: &str, required: bool) -> Result<(), StudioError> {
     let trimmed = value.trim();
     if required && trimmed.is_empty() {
@@ -104,6 +135,12 @@ pub fn validate_zero_pii_event(event: &TelemetryEvent) -> Result<(), StudioError
     validate_structural_token("turnId", &event.turn_id, true)?;
     validate_structural_token("provider", &event.provider, true)?;
     validate_structural_token("model", &event.model, true)?;
+    if is_placeholder_provider_or_model(&event.provider, &event.model) {
+        return Err(StudioError::BadRequest(format!(
+            "placeholder_provider_rejected: '{}/{}' is a synthetic or test fixture and cannot enter live rankings",
+            event.provider, event.model
+        )));
+    }
     validate_structural_token("runtimeVersion", &event.runtime_version, false)?;
     validate_structural_token("appVersion", &event.app_version, false)?;
     validate_structural_token("arch", &event.arch, false)?;

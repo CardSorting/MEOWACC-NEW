@@ -1,5 +1,11 @@
 // [LAYER: INFRASTRUCTURE]
 // Cloudflare Worker + Durable Objects + D1 + R2 + KV + Container Gateway for MEOW/ACC Studio
+import {
+  type D1DatabaseLike,
+  syncPublishedRevisionToD1,
+  tryEdgeReadGlxbShardsFromD1,
+  tryEdgeReadScheduleFromD1,
+} from "./worker_d1_edge_read";
 
 export interface Env {
   ASSETS: {
@@ -11,6 +17,12 @@ export interface Env {
   SINGLE_FLIGHT?: DurableObjectNamespaceLike;
   MEOWACC_CONTAINER?: DurableObjectNamespaceLike;
   CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_D1_DATABASE_ID?: string;
+  MEOWACC_D1_DATABASE_ID?: string;
+  CLOUDFLARE_D1_API_TOKEN?: string;
+  CLOUDFLARE_API_TOKEN?: string;
+  MEOWACC_WAL_COMPACTION_THRESHOLD?: string;
+  MEOWACC_D1_MIRROR_QUEUE_CAP?: string;
   MEOWACC_UPSTREAM_MANIFEST_URL?: string;
   MEOWACC_HEAV3NS_CODE_MANIFEST_URL?: string;
   MEOWACC_CORS_ORIGINS?: string;
@@ -29,6 +41,7 @@ export interface Env {
   GOOGLE_REDIRECT_URI?: string;
   MEOWACC_PRO_API_KEY?: string;
   MEOWACC_R2_CACHE_MB?: string;
+  MEOWACC_RANKINGS_CADENCE_SECS?: string;
   MEOWACC_STRICT_STRIPE_BILLING?: string;
   MEOWACC_REQUIRE_STRIPE_BILLING?: string;
   STRIPE_SECRET_KEY?: string;
@@ -52,9 +65,6 @@ export interface Env {
   LOCAL_CONTAINER_URL?: string;
 }
 
-interface D1DatabaseLike {
-  prepare(sql: string): { first<T = unknown>(): Promise<T | null> };
-}
 interface R2BucketLike {
   get(key: string): Promise<unknown>;
 }
@@ -85,6 +95,12 @@ const MANIFEST_PATH = "/api/releases/heav3ns-code/latest.json";
 
 const CONTAINER_FORWARDED_ENV_KEYS = [
   "CLOUDFLARE_ACCOUNT_ID",
+  "CLOUDFLARE_D1_DATABASE_ID",
+  "MEOWACC_D1_DATABASE_ID",
+  "CLOUDFLARE_D1_API_TOKEN",
+  "CLOUDFLARE_API_TOKEN",
+  "MEOWACC_WAL_COMPACTION_THRESHOLD",
+  "MEOWACC_D1_MIRROR_QUEUE_CAP",
   "MEOWACC_UPSTREAM_MANIFEST_URL",
   "MEOWACC_HEAV3NS_CODE_MANIFEST_URL",
   "MEOWACC_CORS_ORIGINS",
@@ -103,6 +119,7 @@ const CONTAINER_FORWARDED_ENV_KEYS = [
   "GOOGLE_REDIRECT_URI",
   "MEOWACC_PRO_API_KEY",
   "MEOWACC_R2_CACHE_MB",
+  "MEOWACC_RANKINGS_CADENCE_SECS",
   "MEOWACC_STRICT_STRIPE_BILLING",
   "MEOWACC_REQUIRE_STRIPE_BILLING",
   "STRIPE_SECRET_KEY",
@@ -433,8 +450,11 @@ export default {
       (request.method === "GET" || request.method === "HEAD")
     ) {
       resp = await handleManifestRequest(request, env);
-    } else if (url.pathname.startsWith("/api/")) {
-      if (env.MEOWACC_CONTAINER) {
+    } else if (url.pathname === "/api/rankings/shards" && (request.method === "GET" || request.method === "HEAD")) {
+      const edgeResp = await tryEdgeReadGlxbShardsFromD1(request, env.DB);
+      if (edgeResp) {
+        resp = edgeResp;
+      } else if (env.MEOWACC_CONTAINER) {
         const id = env.MEOWACC_CONTAINER.idFromName("primary");
         const stub = env.MEOWACC_CONTAINER.get(id);
         resp = await stub.fetch(request);
@@ -444,11 +464,93 @@ export default {
           { status: 503, headers: { "cache-control": "no-store" } }
         );
       }
+    } else if (url.pathname.startsWith("/api/")) {
+      if (env.MEOWACC_CONTAINER) {
+        const id = env.MEOWACC_CONTAINER.idFromName("primary");
+        const stub = env.MEOWACC_CONTAINER.get(id);
+        resp = await stub.fetch(request);
+        if (
+          resp.status >= 500 &&
+          url.pathname === "/api/rankings/schedule" &&
+          request.method === "GET"
+        ) {
+          const d1Fallback = await tryEdgeReadScheduleFromD1(request, env.DB);
+          if (d1Fallback) resp = d1Fallback;
+        }
+      } else if (url.pathname === "/api/rankings/schedule" && request.method === "GET") {
+        const d1Fallback = await tryEdgeReadScheduleFromD1(request, env.DB);
+        resp =
+          d1Fallback ??
+          Response.json(
+            { error: "backend_container_not_configured", path: url.pathname },
+            { status: 503, headers: { "cache-control": "no-store" } }
+          );
+      } else {
+        resp = Response.json(
+          { error: "backend_container_not_configured", path: url.pathname },
+          { status: 503, headers: { "cache-control": "no-store" } }
+        );
+      }
     } else {
       resp = await env.ASSETS.fetch(request);
+      if (resp.ok && (url.pathname.endsWith(".jsonb") || url.pathname.endsWith(".glxb"))) {
+        const hdrs = new Headers(resp.headers);
+        hdrs.set("content-type", "application/octet-stream");
+        hdrs.set("cache-control", "public, max-age=60, must-revalidate");
+        resp = new Response(resp.body, {
+          status: resp.status,
+          statusText: resp.statusText,
+          headers: hdrs,
+        });
+      }
     }
 
     return attachSecurityHeaders(resp, reqId, Date.now() - startMs, allowOrigin);
+  },
+
+  async scheduled(
+    controller: { cron: string; scheduledTime: number },
+    env: Env,
+    ctx?: { waitUntil(promise: Promise<unknown>): void }
+  ): Promise<void> {
+    const run = (async () => {
+      if (!env.MEOWACC_CONTAINER) {
+        return;
+      }
+      const id = env.MEOWACC_CONTAINER.idFromName("primary");
+      const stub = env.MEOWACC_CONTAINER.get(id);
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        "x-request-id": `cron-${controller.scheduledTime}`,
+      };
+      if (env.MEOWACC_INTERNAL_SECRET) {
+        headers["x-meowacc-internal-secret"] = env.MEOWACC_INTERNAL_SECRET;
+      }
+      const baseOrigin = env.MEOWACC_PUBLIC_ORIGIN ?? "https://meowacc.com";
+      const resp = await stub.fetch(
+        new Request(`${baseOrigin.replace(/\/+$/, "")}/api/rankings/publish`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ trigger: `cron:${controller.cron}` }),
+        })
+      );
+      if (resp.ok) {
+        const payload = await resp.text().catch(() => "");
+        if (payload) {
+          await syncPublishedRevisionToD1(env.DB, payload);
+          if (env.MANIFEST_CACHE) {
+            await env.MANIFEST_CACHE.put("rankings:schedule:latest", payload, {
+              expirationTtl: 1800,
+            }).catch(() => {});
+          }
+        }
+      }
+    })();
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(run);
+    } else {
+      await run;
+    }
   },
 };
 

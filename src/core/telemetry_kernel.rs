@@ -11,7 +11,7 @@
 //! - O(1) 40-byte header-only shard pruning on time-window queries
 //! - Online cold shard compaction (`CompressionProfile::Balanced`) and verified DR restore.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -21,14 +21,18 @@ use tokio::sync::broadcast;
 use crate::domain::{
     decode_jsonb_shard, encode_telemetry_shard_v3, inspect_glxb_header, shard_index_for_id,
     shard_key_for_partition, time_bucket_for_ms, validate_zero_pii_event, BillingKind,
-    CompactionSummary, IObjectStore, IReleaseLedger, IngestBatchReport, PrefixStabilityKind,
-    StorageCodecTelemetry, StudioError, TelemetryEvent, TelemetryQuery, TelemetryQueryResult,
-    TelemetryShardDescriptor, TelemetryShardManifest, TelemetrySummary, ToolRollupEntry,
-    TurnOutcome, FLAG_KEY_INTERNED, TELEMETRY_SCHEMA_V2,
+    CompactionSummary, CuratedPublicationRecord, CuratedScheduleMetadata, DataProvenance,
+    FreshnessStatus, Heav3nsSyncDiagnostics, IObjectStore, IReleaseLedger, IngestBatchReport,
+    PostureKind, PrefixStabilityKind, RankingProviderFactory, StorageCodecTelemetry, StudioError,
+    TelemetryEvent, TelemetryQuery, TelemetryQueryResult, TelemetryShardDescriptor,
+    TelemetryShardManifest, TelemetrySummary, ToolRollupEntry, TurnKind, TurnOutcome,
+    DEFAULT_RANKINGS_CADENCE_SECS, DEFAULT_RANKINGS_CRON, FLAG_KEY_INTERNED,
+    RANKINGS_SCHEDULE_SCHEMA_V1, TELEMETRY_SCHEMA_V2,
 };
 use crate::plumbing::{sha256_hex, CompressionProfile, HdrHistogram, SharedState};
 
 pub const TELEMETRY_MANIFEST_R2_KEY: &str = "telemetry/shards/manifest.json";
+pub const CURATED_PUBLICATION_R2_KEY: &str = "telemetry/curated/latest.json";
 const TELEMETRY_MANIFEST_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy)]
@@ -37,15 +41,24 @@ pub struct TelemetryKernelConfig {
     pub max_records_per_shard: usize,
     pub max_hot_events: usize,
     pub dedup_capacity: usize,
+    pub cadence_seconds: u64,
+    pub auto_restore_from_r2: bool,
 }
 
 impl Default for TelemetryKernelConfig {
     fn default() -> Self {
+        let cadence_seconds = std::env::var("MEOWACC_RANKINGS_CADENCE_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(|s| s.clamp(60, 86_400))
+            .unwrap_or(DEFAULT_RANKINGS_CADENCE_SECS);
         Self {
             shard_count: 16,
             max_records_per_shard: 256,
             max_hot_events: 4_096,
             dedup_capacity: 65_536,
+            cadence_seconds,
+            auto_restore_from_r2: true,
         }
     }
 }
@@ -83,6 +96,14 @@ impl DeduplicationRing {
 }
 
 #[derive(Debug, Default)]
+pub(crate) struct CategoryAccum {
+    pub(crate) turns: u64,
+    pub(crate) verified_shipped_turns: u64,
+    pub(crate) turn_latency: HdrHistogram,
+    pub(crate) model_shipped: HashMap<String, u64>,
+}
+
+#[derive(Debug, Default)]
 pub(crate) struct ToolAccum {
     calls: u64,
     successes: u64,
@@ -112,6 +133,8 @@ pub(crate) struct ModelAccum {
     pub(crate) total_prompt_tokens: u64,
     pub(crate) total_cached_prompt_tokens: u64,
     pub(crate) total_completion_tokens: u64,
+    pub(crate) total_reasoning_tokens: u64,
+    pub(crate) exact_token_turns: u64,
     pub(crate) prefix_checked_turns: u64,
     pub(crate) prefix_stable_turns: u64,
     pub(crate) prefix_drift_turns: u64,
@@ -138,14 +161,28 @@ pub(crate) struct LiveTelemetryRollups {
     pub(crate) total_prompt_tokens: u64,
     pub(crate) total_cached_prompt_tokens: u64,
     pub(crate) total_completion_tokens: u64,
+    pub(crate) total_reasoning_tokens: u64,
+    pub(crate) exact_token_turns: u64,
     pub(crate) prefix_checked_turns: u64,
     pub(crate) prefix_stable_turns: u64,
     pub(crate) total_tools_run: u64,
+    pub(crate) total_parallel_tool_rounds: u64,
+    pub(crate) total_max_parallel_tools: u64,
     pub(crate) total_coalesced_reads: u64,
+    pub(crate) total_retries: u64,
     pub(crate) total_subprocesses_avoided: u64,
     pub(crate) roundtrip_hits: u64,
     pub(crate) roundtrip_origin_loads: u64,
     pub(crate) total_stale_file_saves: u64,
+    pub(crate) approvals_requested: u64,
+    pub(crate) approvals_granted: u64,
+    pub(crate) approvals_denied: u64,
+    pub(crate) total_lane_rejections: u64,
+    pub(crate) posture_ask: u64,
+    pub(crate) posture_accept_edits: u64,
+    pub(crate) posture_auto: u64,
+    pub(crate) last_ingest_at_ms: Option<u64>,
+    pub(crate) arches: BTreeSet<String>,
     pub(crate) total_verified_files_changed: u64,
     pub(crate) total_verified_lines_changed: u64,
     pub(crate) total_commands_run: u64,
@@ -154,6 +191,7 @@ pub(crate) struct LiveTelemetryRollups {
     pub(crate) ci_gate_passed: u64,
     pub(crate) per_model: HashMap<(String, String), ModelAccum>,
     pub(crate) per_tool: HashMap<String, ToolAccum>,
+    pub(crate) per_category: BTreeMap<TurnKind, CategoryAccum>,
 }
 
 impl LiveTelemetryRollups {
@@ -184,6 +222,12 @@ impl LiveTelemetryRollups {
         self.total_completion_tokens = self
             .total_completion_tokens
             .saturating_add(ev.tokens.completion_tokens);
+        self.total_reasoning_tokens = self
+            .total_reasoning_tokens
+            .saturating_add(ev.tokens.reasoning_tokens);
+        if ev.tokens.tokens_exact {
+            self.exact_token_turns = self.exact_token_turns.saturating_add(1);
+        }
 
         self.prefix_checked_turns += 1;
         if matches!(
@@ -194,9 +238,16 @@ impl LiveTelemetryRollups {
         }
 
         self.total_tools_run = self.total_tools_run.saturating_add(ev.dag.tools_run as u64);
+        self.total_parallel_tool_rounds = self
+            .total_parallel_tool_rounds
+            .saturating_add(ev.dag.parallel_tool_rounds as u64);
+        self.total_max_parallel_tools = self
+            .total_max_parallel_tools
+            .saturating_add(ev.dag.max_parallel_tools as u64);
         self.total_coalesced_reads = self
             .total_coalesced_reads
             .saturating_add(ev.dag.coalesced_reads as u64);
+        self.total_retries = self.total_retries.saturating_add(ev.dag.retries as u64);
 
         let rt_hits = ev
             .ergonomics
@@ -215,6 +266,31 @@ impl LiveTelemetryRollups {
         self.total_stale_file_saves = self
             .total_stale_file_saves
             .saturating_add(ev.ergonomics.stale_file_saves as u64);
+        self.approvals_requested = self
+            .approvals_requested
+            .saturating_add(ev.ergonomics.approvals_requested as u64);
+        self.approvals_granted = self
+            .approvals_granted
+            .saturating_add(ev.ergonomics.approvals_granted as u64);
+        self.approvals_denied = self
+            .approvals_denied
+            .saturating_add(ev.ergonomics.approvals_denied as u64);
+        self.total_lane_rejections = self
+            .total_lane_rejections
+            .saturating_add(ev.ergonomics.lane_rejections);
+        match ev.ergonomics.posture {
+            PostureKind::Ask => self.posture_ask += 1,
+            PostureKind::AcceptEdits => self.posture_accept_edits += 1,
+            PostureKind::Auto => self.posture_auto += 1,
+        }
+        self.last_ingest_at_ms = Some(
+            self.last_ingest_at_ms
+                .map_or(ev.timestamp_ms, |prev| prev.max(ev.timestamp_ms)),
+        );
+        let arch = ev.arch.trim();
+        if !arch.is_empty() {
+            self.arches.insert(arch.to_ascii_lowercase());
+        }
 
         let changed_lines =
             (ev.safety.lines_added as u64).saturating_add(ev.safety.lines_removed as u64);
@@ -254,12 +330,21 @@ impl LiveTelemetryRollups {
             .entry((ev.provider.clone(), ev.model.clone()))
             .or_default();
         m.turns += 1;
+        let mut verified_shipped = false;
         if ev.execution.outcome == TurnOutcome::Completed {
             m.completed_turns += 1;
             let ci_ok = !ev.safety.ci_gate_ran || ev.safety.ci_gate_passed;
             if ci_ok && !ev.safety.cas_undo_invoked {
                 m.verified_shipped_turns += 1;
+                verified_shipped = true;
             }
+        }
+        let cat = self.per_category.entry(ev.execution.turn_kind).or_default();
+        cat.turns += 1;
+        cat.turn_latency.record(ev.execution.duration_ms);
+        if verified_shipped {
+            cat.verified_shipped_turns += 1;
+            *cat.model_shipped.entry(ev.model.clone()).or_insert(0) += 1;
         }
         if ev.safety.ci_gate_ran {
             m.ci_gate_ran += 1;
@@ -298,6 +383,12 @@ impl LiveTelemetryRollups {
         m.total_completion_tokens = m
             .total_completion_tokens
             .saturating_add(ev.tokens.completion_tokens);
+        m.total_reasoning_tokens = m
+            .total_reasoning_tokens
+            .saturating_add(ev.tokens.reasoning_tokens);
+        if ev.tokens.tokens_exact {
+            m.exact_token_turns = m.exact_token_turns.saturating_add(1);
+        }
         m.prefix_checked_turns += 1;
         match ev.tokens.prefix_status {
             PrefixStabilityKind::PinnedInitial | PrefixStabilityKind::Stable => {
@@ -341,12 +432,14 @@ impl LiveTelemetryRollups {
 
 #[derive(Clone)]
 pub struct TelemetryKernel {
-    ledger: Arc<dyn IReleaseLedger>,
+    pub(crate) ledger: Arc<dyn IReleaseLedger>,
     r2: Arc<dyn IObjectStore>,
     config: TelemetryKernelConfig,
+    provider_factory: Arc<RankingProviderFactory>,
     hot_partitions: SharedState<BTreeMap<(String, usize), Vec<TelemetryEvent>>>,
     dedup: SharedState<DeduplicationRing>,
     pub(crate) rollups: SharedState<LiveTelemetryRollups>,
+    last_sync_diagnostics: SharedState<Option<Heav3nsSyncDiagnostics>>,
     next_seq: Arc<AtomicU64>,
     stream_tx: broadcast::Sender<TelemetryEvent>,
 }
@@ -360,15 +453,18 @@ impl TelemetryKernel {
         config.shard_count = config.shard_count.clamp(1, 1024);
         config.max_records_per_shard = config.max_records_per_shard.max(1);
         config.max_hot_events = config.max_hot_events.max(config.max_records_per_shard);
+        config.cadence_seconds = config.cadence_seconds.clamp(60, 86_400);
 
         let (stream_tx, _) = broadcast::channel(1024);
         let kernel = Self {
             ledger,
             r2,
             config,
+            provider_factory: Arc::new(RankingProviderFactory::new()),
             hot_partitions: SharedState::new(BTreeMap::new()),
             dedup: SharedState::new(DeduplicationRing::new(config.dedup_capacity)),
             rollups: SharedState::new(LiveTelemetryRollups::default()),
+            last_sync_diagnostics: SharedState::new(None),
             next_seq: Arc::new(AtomicU64::new(1)),
             stream_tx,
         };
@@ -376,29 +472,212 @@ impl TelemetryKernel {
         kernel
     }
 
+    /// Canonical `RankingProviderFactory` managing all registered providers & model descriptors.
+    pub fn provider_factory(&self) -> &RankingProviderFactory {
+        &self.provider_factory
+    }
+
+    /// Records the latest `HEAV3NS-MICRO` sync diagnostics for `/api/rankings/schedule` & `/telemetry`.
+    pub fn record_sync_diagnostics(&self, diag: Heav3nsSyncDiagnostics) {
+        *self.last_sync_diagnostics.write() = Some(diag);
+    }
+
+    /// Returns the latest recorded `HEAV3NS-MICRO` sync diagnostics snapshot.
+    pub fn sync_diagnostics(&self) -> Option<Heav3nsSyncDiagnostics> {
+        self.last_sync_diagnostics.read().clone()
+    }
+
     fn hydrate_from_sealed_shards(&self) {
         let shards = self.ledger.list_telemetry_shards();
-        let mut max_seq = 0u64;
-        for desc in shards {
-            if desc.seq > max_seq {
-                max_seq = desc.seq;
+        if shards.is_empty() {
+            if self.config.auto_restore_from_r2 {
+                // Cold-start DR recovery: if the local D1 ledger starts empty (e.g. fresh container),
+                // automatically hydrate from R2 manifest when available so live rankings never revert to empty.
+                let _ = self.restore_from_r2_manifest();
             }
-            if let Ok(Some(bytes)) = self.r2.get_bytes(&desc.r2_key) {
-                if sha256_hex(&bytes) != desc.sha256 {
-                    continue;
+        } else {
+            let mut max_seq = 0u64;
+            for desc in shards {
+                if desc.seq > max_seq {
+                    max_seq = desc.seq;
                 }
-                if let Ok(events) = decode_jsonb_shard::<TelemetryEvent>(&bytes) {
-                    let mut dedup = self.dedup.write();
-                    let mut rollups = self.rollups.write();
-                    for ev in events {
-                        if dedup.insert_if_new(&ev.event_id) {
-                            rollups.record(&ev);
+                if let Ok(Some(bytes)) = self.r2.get_bytes(&desc.r2_key) {
+                    if sha256_hex(&bytes) != desc.sha256 {
+                        continue;
+                    }
+                    if let Ok(events) = decode_jsonb_shard::<TelemetryEvent>(&bytes) {
+                        let mut dedup = self.dedup.write();
+                        let mut rollups = self.rollups.write();
+                        for ev in events {
+                            if dedup.insert_if_new(&ev.event_id) {
+                                rollups.record(&ev);
+                            }
                         }
                     }
                 }
             }
+            self.next_seq.store(max_seq + 1, Ordering::Relaxed);
         }
-        self.next_seq.store(max_seq + 1, Ordering::Relaxed);
+
+        if self.ledger.latest_curated_publication().is_none() {
+            if let Ok(Some(bytes)) = self.r2.get_bytes(CURATED_PUBLICATION_R2_KEY) {
+                if let Ok(pub_rec) = serde_json::from_slice::<CuratedPublicationRecord>(&bytes) {
+                    let _ = self.ledger.save_curated_publication(pub_rec);
+                }
+            }
+        }
+    }
+
+    pub fn cadence_seconds(&self) -> u64 {
+        self.config.cadence_seconds
+    }
+
+    /// Executes a deterministic scheduled publication pass:
+    /// 1. Seals any hot buffered `HEAV3NS-MICRO` turns into compressed GLXB v3 R2 shards.
+    /// 2. Compacts fragmented shards when multiple shards exist in the same partition.
+    /// 3. Computes a deterministic SHA-256 digest of the published ranking summary and
+    ///    persists a versioned `CuratedPublicationRecord` to both D1Ledger and R2.
+    pub fn publish_curated_snapshot(
+        &self,
+        trigger: &str,
+    ) -> Result<CuratedPublicationRecord, StudioError> {
+        let sealed = self.flush_all()?;
+        let compacted = self.compact_shards()?;
+        let now_ms = Utc::now().timestamp_millis().max(0) as u64;
+        let cadence_seconds = self.config.cadence_seconds;
+        let next_refresh_at_ms = now_ms.saturating_add(cadence_seconds.saturating_mul(1_000));
+
+        let prev_rev = self
+            .ledger
+            .latest_curated_publication()
+            .map(|p| p.revision)
+            .unwrap_or(0);
+        let revision = prev_rev.saturating_add(1);
+
+        let (observed_turns, observed_models) = {
+            let r = self.rollups.read();
+            (r.total_turns, r.per_model.len())
+        };
+        let sealed_shards = self.ledger.list_telemetry_shards().len();
+        let digest_input = format!(
+            "rev={revision}|turns={observed_turns}|models={observed_models}|shards={sealed_shards}|ts={now_ms}"
+        );
+        let snapshot_sha256 = sha256_hex(digest_input.as_bytes());
+
+        let record = CuratedPublicationRecord {
+            revision,
+            published_at_ms: now_ms,
+            next_refresh_at_ms,
+            cadence_seconds,
+            trigger_source: trigger.trim().to_string(),
+            observed_turns,
+            observed_models,
+            sealed_shards,
+            newly_sealed_shards: sealed.len(),
+            shards_compacted: compacted.shards_merged,
+            snapshot_sha256,
+        };
+
+        self.ledger.save_curated_publication(record.clone())?;
+        if let Ok(bytes) = serde_json::to_vec_pretty(&record) {
+            let _ = self.r2.put_bytes(CURATED_PUBLICATION_R2_KEY, &bytes);
+        }
+        Ok(record)
+    }
+
+    pub fn publication_history(&self, limit: usize) -> Vec<CuratedPublicationRecord> {
+        self.ledger.list_curated_publications(limit.clamp(1, 64))
+    }
+
+    pub fn schedule_metadata(&self) -> CuratedScheduleMetadata {
+        let now_ms = Utc::now().timestamp_millis().max(0) as u64;
+        let cadence_seconds = self.config.cadence_seconds;
+        let cadence_ms = cadence_seconds.saturating_mul(1_000);
+        let latest = self.ledger.latest_curated_publication();
+        let (observed_turns, observed_models, last_ingest_at_ms) = {
+            let r = self.rollups.read();
+            (r.total_turns, r.per_model.len(), r.last_ingest_at_ms)
+        };
+        let hot_unsealed_turns: usize = self.hot_partitions.read().values().map(Vec::len).sum();
+        let sealed_shards = self.ledger.list_telemetry_shards().len();
+
+        let (
+            revision,
+            published_at_ms,
+            next_refresh_at_ms,
+            freshness,
+            trigger_source,
+            snapshot_sha256,
+        ) = match latest {
+            Some(pub_rec) => {
+                let age_ms = now_ms.saturating_sub(pub_rec.published_at_ms);
+                // Allow a 25% grace buffer before declaring stale during scheduled tick jitter.
+                let stale_after_ms = cadence_ms.saturating_add(cadence_ms / 4);
+                let freshness = if age_ms <= stale_after_ms {
+                    FreshnessStatus::Fresh
+                } else {
+                    FreshnessStatus::Stale
+                };
+                let next_ms = if pub_rec.next_refresh_at_ms > now_ms {
+                    pub_rec.next_refresh_at_ms
+                } else {
+                    now_ms.saturating_add(cadence_ms)
+                };
+                (
+                    pub_rec.revision,
+                    Some(pub_rec.published_at_ms),
+                    next_ms,
+                    freshness,
+                    pub_rec.trigger_source,
+                    Some(pub_rec.snapshot_sha256),
+                )
+            }
+            None => (
+                0,
+                None,
+                now_ms.saturating_add(cadence_ms),
+                FreshnessStatus::PendingFirstPublish,
+                "scheduled_pending".to_string(),
+                None,
+            ),
+        };
+
+        let provenance = if observed_turns == 0 {
+            DataProvenance::AwaitingTelemetry
+        } else if published_at_ms.is_some() && hot_unsealed_turns == 0 {
+            DataProvenance::LiveScheduled
+        } else {
+            DataProvenance::LiveStreaming
+        };
+
+        let cron_expression = if cadence_seconds == DEFAULT_RANKINGS_CADENCE_SECS {
+            DEFAULT_RANKINGS_CRON.to_string()
+        } else if cadence_seconds % 60 == 0 && cadence_seconds < 3600 {
+            format!("*/{} * * * *", cadence_seconds / 60)
+        } else {
+            format!("every {cadence_seconds}s")
+        };
+
+        CuratedScheduleMetadata {
+            schema: RANKINGS_SCHEDULE_SCHEMA_V1.to_string(),
+            source_telemetry_schema: TELEMETRY_SCHEMA_V2.to_string(),
+            source_runtime: "HEAV3NS-MICRO".to_string(),
+            cadence_seconds,
+            cron_expression,
+            revision,
+            published_at_ms,
+            next_refresh_at_ms,
+            freshness,
+            provenance,
+            observed_turns,
+            observed_models,
+            sealed_shards,
+            hot_unsealed_turns,
+            last_ingest_at_ms,
+            trigger_source,
+            snapshot_sha256,
+            sync_diagnostics: self.sync_diagnostics(),
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<TelemetryEvent> {
@@ -408,11 +687,16 @@ impl TelemetryKernel {
     pub fn ingest_batch(&self, events: Vec<TelemetryEvent>) -> IngestBatchReport {
         let mut report = IngestBatchReport::default();
 
-        // Phase 1: Pure CPU zero-lock privacy & schema validation across the entire batch.
+        // Phase 1: Pure CPU zero-lock privacy, schema validation & factory canonicalization.
         let mut validated = Vec::with_capacity(events.len());
-        for ev in events {
+        for mut ev in events {
             match validate_zero_pii_event(&ev) {
-                Ok(()) => validated.push(ev),
+                Ok(()) => {
+                    let resolved = self.provider_factory.resolve_model(&ev.provider, &ev.model);
+                    ev.provider = resolved.provider_id;
+                    ev.model = resolved.model_id;
+                    validated.push(ev);
+                }
                 Err(err) => {
                     let msg = err.to_string();
                     if matches!(err, StudioError::Forbidden(_)) {
@@ -881,8 +1165,29 @@ impl TelemetryKernel {
                 r2_cache_hits: cache.hits,
                 r2_cache_misses: cache.misses,
                 r2_cache_evictions: cache.evictions,
+                d1_persistence: Some(self.ledger.persistence_stats()),
             },
         }
+    }
+
+    pub fn d1_persistence_stats(&self) -> crate::domain::D1PersistenceStats {
+        self.ledger.persistence_stats()
+    }
+
+    pub fn glxb_shard_catalog(&self) -> Vec<crate::domain::D1GlxbShardCatalogRecord> {
+        self.ledger.list_glxb_shard_catalog()
+    }
+
+    pub async fn replay_unresolved_d1_mirrors(&self) -> Result<usize, StudioError> {
+        self.ledger.replay_unresolved_d1_mirrors().await
+    }
+
+    pub async fn hydrate_from_remote_d1(&self) -> Result<usize, StudioError> {
+        let count = self.ledger.hydrate_from_remote_d1().await?;
+        if count > 0 {
+            self.hydrate_from_sealed_shards();
+        }
+        Ok(count)
     }
 }
 

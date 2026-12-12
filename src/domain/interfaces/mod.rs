@@ -1,6 +1,7 @@
 // [LAYER: DOMAIN]
 //! Formal Contractual Sovereignty traits (`I<ClassName>`) for infrastructure adapters.
 
+use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -10,7 +11,7 @@ use crate::domain::billing::{
 };
 use crate::domain::errors::StudioError;
 use crate::domain::orgs::{OrgAccount, OrgAuditEntry, TeamSeat};
-use crate::domain::telemetry::TelemetryShardDescriptor;
+use crate::domain::telemetry::{CuratedPublicationRecord, TelemetryShardDescriptor};
 use crate::domain::types::{
     CatalogEntry, RateLimitDecision, ReleaseAuditEvent, ReleaseManifestRecord,
 };
@@ -28,6 +29,53 @@ pub struct ObjectCacheStats {
     pub evictions: u64,
 }
 
+/// Granular D1 WAL durability, snapshot compaction, and Cloudflare D1 mirror health metrics
+/// (exact `GALXAI-NEW-main` `PersistenceStats` pattern).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct D1PersistenceStats {
+    pub durability_mode: String,
+    pub state_version: u64,
+    pub authoritative_seq: u64,
+    pub mirrored_seq: u64,
+    pub d1_mirror_lag: u64,
+    pub wal_records: u64,
+    pub wal_bytes: u64,
+    pub compactions: u64,
+    pub active_generation: u64,
+    pub replayed_records: u64,
+    pub truncated_torn_tail_bytes: u64,
+    pub d1_mirror_queue_depth: usize,
+    pub d1_mirror_queue_cap: usize,
+    pub d1_mirror_rejected_queue_full: u64,
+    pub d1_mirror_retries: u64,
+    pub d1_mirror_failures: u64,
+    pub unresolved_mirror_count: usize,
+    pub oldest_unresolved_seq: Option<u64>,
+    pub replay_count: u64,
+    pub last_successful_replay_ms: u64,
+    pub last_failed_replay_ms: u64,
+    pub mirror_recovery_status: String,
+    pub last_commit_ms: u64,
+}
+
+/// Persistent D1 catalog entry for an exported `GLXB` v2 `.jsonb` curated or event shard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct D1GlxbShardCatalogRecord {
+    pub revision: u64,
+    pub route: String,
+    pub shard_id: usize,
+    pub schema_id: String,
+    pub file_name: String,
+    pub record_count: usize,
+    pub byte_size: usize,
+    pub raw_byte_size: usize,
+    pub compressed: bool,
+    pub compression_ratio: f64,
+    pub sha256: String,
+    pub state_version: u64,
+    pub updated_at_ms: u64,
+}
+
 /// Formal contract for the D1 / local durable studio ledger (releases + telemetry shard catalog).
 pub trait IReleaseLedger: Send + Sync {
     fn upsert_catalog_entry(&self, entry: CatalogEntry) -> Result<(), StudioError>;
@@ -39,10 +87,14 @@ pub trait IReleaseLedger: Send + Sync {
     fn record_audit_event(&self, event: ReleaseAuditEvent) -> Result<(), StudioError>;
     fn list_audit_events(&self, slug: &str, limit: usize) -> Vec<ReleaseAuditEvent>;
 
-    // Telemetry shard catalog persistence
+    // Telemetry shard catalog & curated ranking publication schedule persistence
     fn save_telemetry_shard(&self, desc: TelemetryShardDescriptor) -> Result<(), StudioError>;
     fn list_telemetry_shards(&self) -> Vec<TelemetryShardDescriptor>;
     fn delete_telemetry_shard(&self, r2_key: &str) -> Result<bool, StudioError>;
+    fn save_curated_publication(&self, record: CuratedPublicationRecord)
+        -> Result<(), StudioError>;
+    fn latest_curated_publication(&self) -> Option<CuratedPublicationRecord>;
+    fn list_curated_publications(&self, limit: usize) -> Vec<CuratedPublicationRecord>;
 
     // Organization accounts & team seat persistence
     fn save_org(&self, org: OrgAccount) -> Result<(), StudioError>;
@@ -93,6 +145,30 @@ pub trait IReleaseLedger: Send + Sync {
         limit: usize,
     ) -> Vec<BillingWebhookEventRecord>;
 
+    // GLXB v2 sharded bundle catalog & D1 WAL/mirror durability hooks (GALXAI-NEW-main pattern)
+    fn save_glxb_shard_catalog(
+        &self,
+        _records: Vec<D1GlxbShardCatalogRecord>,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn list_glxb_shard_catalog(&self) -> Vec<D1GlxbShardCatalogRecord> {
+        Vec::new()
+    }
+    fn persistence_stats(&self) -> D1PersistenceStats {
+        D1PersistenceStats {
+            durability_mode: "memory".to_string(),
+            mirror_recovery_status: "disabled".to_string(),
+            ..Default::default()
+        }
+    }
+    fn replay_unresolved_d1_mirrors(&self) -> ReleaseBoxFuture<'_, usize> {
+        Box::pin(async { Ok(0) })
+    }
+    fn hydrate_from_remote_d1(&self) -> ReleaseBoxFuture<'_, usize> {
+        Box::pin(async { Ok(0) })
+    }
+
     fn ping(&self) -> Result<(), StudioError>;
 }
 
@@ -107,6 +183,30 @@ pub trait IObjectStore: Send + Sync {
     fn object_count(&self) -> usize;
     fn total_bytes(&self) -> usize;
     fn cache_stats(&self) -> ObjectCacheStats;
+    // GLXB v2 sharded bundle catalog & D1 WAL/mirror durability hooks (GALXAI-NEW-main pattern)
+    fn save_glxb_shard_catalog(
+        &self,
+        _records: Vec<D1GlxbShardCatalogRecord>,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn list_glxb_shard_catalog(&self) -> Vec<D1GlxbShardCatalogRecord> {
+        Vec::new()
+    }
+    fn persistence_stats(&self) -> D1PersistenceStats {
+        D1PersistenceStats {
+            durability_mode: "memory".to_string(),
+            mirror_recovery_status: "disabled".to_string(),
+            ..Default::default()
+        }
+    }
+    fn replay_unresolved_d1_mirrors(&self) -> ReleaseBoxFuture<'_, usize> {
+        Box::pin(async { Ok(0) })
+    }
+    fn hydrate_from_remote_d1(&self) -> ReleaseBoxFuture<'_, usize> {
+        Box::pin(async { Ok(0) })
+    }
+
     fn ping(&self) -> Result<(), StudioError>;
 }
 

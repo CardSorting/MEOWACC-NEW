@@ -107,7 +107,7 @@ async fn serve_file_response(
     let content_type = detect_content_type(path);
     let cache_control = if rel.starts_with("_next/static/") || rel.starts_with("fonts/") {
         "public, max-age=31536000, immutable"
-    } else if content_type.starts_with("text/html") {
+    } else if rel.starts_with("rankings/shards/") || content_type.starts_with("text/html") {
         "public, max-age=60, must-revalidate"
     } else {
         "public, max-age=3600"
@@ -151,6 +151,7 @@ fn detect_content_type(path: &Path) -> &'static str {
         "xml" => "application/xml; charset=utf-8",
         "txt" => "text/plain; charset=utf-8",
         "ico" => "image/x-icon",
+        "jsonb" | "glxb" => "application/octet-stream",
         _ => "application/octet-stream",
     }
 }

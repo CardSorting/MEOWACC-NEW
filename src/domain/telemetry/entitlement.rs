@@ -117,6 +117,40 @@ pub struct PublicModelRankingEntry {
     pub workday_40_turns: WorkdayProjection,
     pub archetype: String,
     pub take_home: String,
+    #[serde(default)]
+    pub verified_ship_share: f64,
+    #[serde(default)]
+    pub raw_token_share: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trend_score_delta: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_display_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_monogram: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_color: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_tier: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model_display_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model_role: String,
+    #[serde(default)]
+    pub is_catalog_model: bool,
+    #[serde(default)]
+    pub total_cached_prompt_tokens: u64,
+    #[serde(default)]
+    pub total_uncached_prompt_tokens: u64,
+    #[serde(default)]
+    pub total_reasoning_tokens: u64,
+    #[serde(default)]
+    pub avg_total_tokens_per_turn: f64,
+    #[serde(default)]
+    pub input_output_token_ratio: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_per_verified_ship: Option<f64>,
+    #[serde(default)]
+    pub exact_token_metering_rate: f64,
     pub pro_fields_redacted: bool,
 }
 
@@ -198,6 +232,23 @@ pub fn redact_ranking_for_public_tape(row: &ModelRankingEntry) -> PublicModelRan
         },
         archetype: row.archetype.clone(),
         take_home: row.take_home.clone(),
+        verified_ship_share: row.verified_ship_share,
+        raw_token_share: row.raw_token_share,
+        trend_score_delta: row.trend_score_delta,
+        provider_display_name: row.provider_display_name.clone(),
+        provider_monogram: row.provider_monogram.clone(),
+        provider_color: row.provider_color.clone(),
+        provider_tier: row.provider_tier.clone(),
+        model_display_name: row.model_display_name.clone(),
+        model_role: row.model_role.clone(),
+        is_catalog_model: row.is_catalog_model,
+        total_cached_prompt_tokens: row.total_cached_prompt_tokens,
+        total_uncached_prompt_tokens: row.total_uncached_prompt_tokens,
+        total_reasoning_tokens: row.total_reasoning_tokens,
+        avg_total_tokens_per_turn: row.avg_total_tokens_per_turn,
+        input_output_token_ratio: row.input_output_token_ratio,
+        tokens_per_verified_ship: row.tokens_per_verified_ship,
+        exact_token_metering_rate: row.exact_token_metering_rate,
         pro_fields_redacted: true,
     }
 }

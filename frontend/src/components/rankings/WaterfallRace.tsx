@@ -3,39 +3,8 @@
 
 import { useEffect, useState } from 'react';
 import { Icon } from '@/components/Icon';
-import {
-  SYNTHETIC_HERO_SCENARIOS,
-  type HeroScenarioKey,
-  type TurnStorySnapshot,
-} from '@/rankings/types';
-import type { DataSourceMode } from '@/rankings/useTelemetryRankings';
-
-type StageKey = 'llm' | 'tools' | 'cas' | 'approval';
-
-const STAGE_EXPLAINERS: Record<StageKey, { label: string; detail: string }> = {
-  llm: {
-    label: 'Model Wait',
-    detail:
-      'Time spent waiting on prompt prefill and token generation. Breaking prompt cache forces full re-prefill on every round, multiplying wall-clock latency.',
-  },
-  tools: {
-    label: 'Tool Execution',
-    detail:
-      'File reads, searches, edits, and test commands. Running non-conflicting reads in parallel and avoiding duplicate lookups cuts tool wait dramatically.',
-  },
-  cas: {
-    label: 'Safety Checkpoints',
-    detail:
-      'Automatic before-and-after workspace snapshots (~85 ms) that make every edit inspectable and one-click reversible.',
-  },
-  approval: {
-    label: 'Approval Wait',
-    detail:
-      'Time paused awaiting human confirmation on sensitive actions. Clear permission defaults keep safe edits moving while protecting destructive commands.',
-  },
-};
-
-const SCENARIO_ORDER: HeroScenarioKey[] = ['bugfix', 'refactor', 'testloop'];
+import { rankingProviderFactory } from '@/rankings/factory';
+import type { DataSourceMode, TurnStorySnapshot } from '@/rankings/types';
 
 function fmtSec(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
@@ -47,6 +16,27 @@ function fmtTokens(n: number): string {
   return String(n);
 }
 
+type StageKey = 'llm' | 'tools' | 'cas' | 'approval';
+
+const STAGE_EXPLAINERS: Record<StageKey, { label: string; desc: string }> = {
+  llm: {
+    label: 'Model Wait',
+    desc: 'Time spent waiting on the model provider. High prompt-cache reuse and fewer retry rounds shrink this immediately.',
+  },
+  tools: {
+    label: 'Local Tools',
+    desc: 'File reads, edits, searches, and tests. Parallel fan-out and deduplicated reads keep tool execution crisp.',
+  },
+  cas: {
+    label: 'Checkpoints',
+    desc: 'Automatic content-addressed workspace snapshots before edits so every turn is safely undoable in milliseconds.',
+  },
+  approval: {
+    label: 'Approvals',
+    desc: 'Time paused waiting for human confirmation on shell commands or risky mutations.',
+  },
+};
+
 interface WaterfallRaceProps {
   champion: TurnStorySnapshot;
   tokenMill: TurnStorySnapshot;
@@ -54,13 +44,7 @@ interface WaterfallRaceProps {
 }
 
 export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps) {
-  const [scenarioKey, setScenarioKey] = useState<HeroScenarioKey>('bugfix');
-  const scenario = SYNTHETIC_HERO_SCENARIOS[scenarioKey];
-  const showingLivePair = mode === 'live' && scenarioKey === 'bugfix';
-  const activeChampion = showingLivePair ? champion : scenario.champion;
-  const activeMill = showingLivePair ? tokenMill : scenario.tokenMill;
-
-  const maxMs = Math.max(activeChampion.duration_ms, activeMill.duration_ms, 1000);
+  const maxMs = Math.max(champion.duration_ms, tokenMill.duration_ms, 1000);
   const [cursorMs, setCursorMs] = useState(maxMs);
   const [playing, setPlaying] = useState(false);
   const [activeStage, setActiveStage] = useState<StageKey>('llm');
@@ -68,7 +52,7 @@ export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps)
   useEffect(() => {
     setCursorMs(maxMs);
     setPlaying(false);
-  }, [maxMs, scenarioKey]);
+  }, [maxMs]);
 
   useEffect(() => {
     if (!playing) return;
@@ -111,67 +95,77 @@ export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps)
     const casPct = (turn.cas_ms / denom) * totalPct;
     const appPct = (turn.approval_wait_ms / denom) * totalPct;
     const finished = cursorMs >= turn.duration_ms;
+    const resolved = rankingProviderFactory.resolveModel(turn.provider, turn.model);
 
     return (
       <div className={`race-track race-track--${kind}`}>
         <div className="race-track__head">
           <div>
             <div className="race-track__title">
-              <span>{heading}</span>
-              <code className="race-track__model">{turn.model}</code>
+              <span
+                className="rk-prov-mono rk-prov-mono--xs"
+                style={{
+                  backgroundColor: resolved.providerAccent.bg,
+                  borderColor: resolved.providerAccent.border,
+                  color: resolved.providerAccent.text,
+                }}
+                aria-hidden="true"
+              >
+                {resolved.providerMonogram}
+              </span>
+              <span>
+                {heading} · {resolved.modelLabel}
+              </span>
+              <code className="race-track__model">
+                {turn.provider}/{turn.model}
+              </code>
             </div>
             <p className="race-track__sub">{tokenRankNote}</p>
           </div>
           <div className="race-track__outcome">
             <span className={`race-pill race-pill--${kind === 'champion' ? 'ship' : 'fail'}`}>
-              {finished
-                ? kind === 'champion'
+              {!finished
+                ? `Running · ${fmtSec(visibleMs)}`
+                : kind === 'champion'
                   ? `Shipped +${turn.lines_added}/-${turn.lines_removed} in ${fmtSec(turn.duration_ms)}`
-                  : `Rolled back · 0 shipped at ${fmtSec(turn.duration_ms)}`
-                : `Running · ${fmtSec(visibleMs)}`}
+                  : `${turn.outcome.replace('_', ' ')} · ${fmtTokens(turn.total_tokens)} tok in ${fmtSec(turn.duration_ms)}`}
             </span>
           </div>
         </div>
 
-        <div
-          className="race-bar"
-          role="img"
-          aria-label={`${heading} latency waterfall (${fmtSec(turn.duration_ms)})`}
-        >
-          <button
-            type="button"
+        <div className="race-bar" role="presentation">
+          <span
             className={`race-seg race-seg--llm ${activeStage === 'llm' ? 'is-active' : ''}`}
-            style={{ width: `${Math.max(llmPct, visibleMs > 0 ? 1.5 : 0)}%` }}
+            style={{ width: `${Math.max(llmPct, totalPct > 0 ? 1.5 : 0)}%` }}
+            onMouseEnter={() => setActiveStage('llm')}
             onClick={() => setActiveStage('llm')}
             title={`Model Wait: ${fmtSec(turn.llm_wait_ms)}`}
-            aria-label={`Inspect Model Wait (${fmtSec(turn.llm_wait_ms)})`}
           />
-          <button
-            type="button"
-            className={`race-seg race-seg--tools ${activeStage === 'tools' ? 'is-active' : ''}`}
-            style={{ width: `${Math.max(toolPct, visibleMs > 0 && turn.tool_exec_ms > 0 ? 1.2 : 0)}%` }}
-            onClick={() => setActiveStage('tools')}
-            title={`Tool Exec: ${fmtSec(turn.tool_exec_ms)}`}
-            aria-label={`Inspect Tool Execution (${fmtSec(turn.tool_exec_ms)})`}
-          />
-          {turn.cas_ms > 0 && (
-            <button
-              type="button"
-              className={`race-seg race-seg--cas ${activeStage === 'cas' ? 'is-active' : ''}`}
-              style={{ width: `${Math.max(casPct, visibleMs > 0 ? 0.9 : 0)}%` }}
-              onClick={() => setActiveStage('cas')}
-              title={`Safety Checkpoint: ${fmtSec(turn.cas_ms)}`}
-              aria-label={`Inspect Safety Checkpoint (${fmtSec(turn.cas_ms)})`}
+          {toolPct > 0 && (
+            <span
+              className={`race-seg race-seg--tools ${activeStage === 'tools' ? 'is-active' : ''}`}
+              style={{ width: `${toolPct}%` }}
+              onMouseEnter={() => setActiveStage('tools')}
+              onClick={() => setActiveStage('tools')}
+              title={`Local Tools: ${fmtSec(turn.tool_exec_ms)}`}
             />
           )}
-          {turn.approval_wait_ms > 0 && (
-            <button
-              type="button"
+          {casPct > 0 && (
+            <span
+              className={`race-seg race-seg--cas ${activeStage === 'cas' ? 'is-active' : ''}`}
+              style={{ width: `${Math.max(casPct, 0.8)}%` }}
+              onMouseEnter={() => setActiveStage('cas')}
+              onClick={() => setActiveStage('cas')}
+              title={`Checkpoints: ${fmtSec(turn.cas_ms)}`}
+            />
+          )}
+          {appPct > 0 && (
+            <span
               className={`race-seg race-seg--approval ${activeStage === 'approval' ? 'is-active' : ''}`}
-              style={{ width: `${Math.max(appPct, visibleMs > 0 ? 0.9 : 0)}%` }}
+              style={{ width: `${appPct}%` }}
+              onMouseEnter={() => setActiveStage('approval')}
               onClick={() => setActiveStage('approval')}
-              title={`Approval Wait: ${fmtSec(turn.approval_wait_ms)}`}
-              aria-label={`Inspect Approval Wait (${fmtSec(turn.approval_wait_ms)})`}
+              title={`Approvals: ${fmtSec(turn.approval_wait_ms)}`}
             />
           )}
         </div>
@@ -183,22 +177,32 @@ export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps)
           </div>
           <div>
             <dt>Prompt Cache</dt>
-            <dd>{Math.round(turn.kv_cache_hit_rate * 100)}% ({turn.prefix_status})</dd>
+            <dd>
+              {Math.round(turn.kv_cache_hit_rate * 100)}% ({turn.prefix_status})
+            </dd>
           </div>
           <div>
             <dt>Rounds</dt>
-            <dd>{turn.llm_rounds}× · {turn.retries} retries</dd>
+            <dd>
+              {turn.llm_rounds}× · {turn.retries} retries
+            </dd>
           </div>
           <div>
             <dt>Parallel Tools</dt>
-            <dd>{turn.max_parallel_tools}× wide · {turn.coalesced_reads} deduped</dd>
+            <dd>
+              {turn.max_parallel_tools}× wide · {turn.coalesced_reads} deduped
+            </dd>
           </div>
           <div>
             <dt>Honest Cost</dt>
             <dd>
               {turn.billing_kind === 'metered' && turn.estimated_usd != null
-                ? `$${turn.estimated_usd.toFixed(3)}`
-                : turn.billing_kind}
+                ? `$${turn.estimated_usd.toFixed(4)}`
+                : turn.billing_kind === 'local_no_bill'
+                  ? '$0.00 (local)'
+                  : turn.billing_kind === 'subscription'
+                    ? 'subscription'
+                    : 'unpriced'}
             </dd>
           </div>
         </dl>
@@ -206,18 +210,18 @@ export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps)
     );
   };
 
-  const speedup = (activeMill.duration_ms / Math.max(activeChampion.duration_ms, 1)).toFixed(1);
-  const tokenRatio = (activeMill.total_tokens / Math.max(activeChampion.total_tokens, 1)).toFixed(1);
+  const speedup = (tokenMill.duration_ms / Math.max(champion.duration_ms, 1)).toFixed(1);
+  const tokenRatio = (tokenMill.total_tokens / Math.max(champion.total_tokens, 1)).toFixed(1);
 
   return (
-    <section className="ink-plate race-plate" aria-label="Interactive turn waterfall race">
+    <section className="ink-plate race-plate" aria-label="Real HEAV3NS-MICRO turn waterfall contrast">
       <div className="race-plate__top">
         <div>
-          <h2 className="race-plate__heading">{scenario.headline}</h2>
+          <h2 className="race-plate__heading">Fastest Verified Ship vs. Heaviest Turn.</h2>
           <p className="race-plate__sub">
-            {showingLivePair
-              ? 'Live contrast measured directly from incoming verified turns.'
-              : `${scenario.taskSummary} (Lab Replay · Synthetic contrast)`}
+            {mode === 'live'
+              ? 'Measured directly from live HEAV3NS-MICRO workspace turn receipts.'
+              : 'Measured directly from the published HEAV3NS-MICRO telemetry snapshot.'}
           </p>
         </div>
         <div className="race-controls">
@@ -228,27 +232,12 @@ export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps)
         </div>
       </div>
 
-      <div className="race-scenarios" role="tablist" aria-label="Developer workflow scenario">
-        {SCENARIO_ORDER.map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={scenarioKey === key}
-            className={`race-scenario-btn ${scenarioKey === key ? 'is-active' : ''}`}
-            onClick={() => setScenarioKey(key)}
-          >
-            {SYNTHETIC_HERO_SCENARIOS[key].label}
-          </button>
-        ))}
-      </div>
-
       <div className="race-scrubber">
-        <label htmlFor="race-time" className="race-scrubber__label">
+        <label htmlFor="waterfall-scrub" className="race-scrubber__label">
           Wall clock <code>{fmtSec(cursorMs)}</code> / <code>{fmtSec(maxMs)}</code>
         </label>
         <input
-          id="race-time"
+          id="waterfall-scrub"
           type="range"
           min={0}
           max={maxMs}
@@ -264,21 +253,21 @@ export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps)
 
       <div className="race-tracks">
         {renderTrack(
-          activeChampion,
+          champion,
           'champion',
-          'Verified Velocity Turn',
-          `Buried on token charts (${fmtTokens(activeChampion.total_tokens)} tokens) · ${speedup}× faster wall clock`,
+          'Verified Ship Turn',
+          `Real HEAV3NS-MICRO turn (${fmtTokens(champion.total_tokens)} tokens) · ${speedup}× faster wall clock`,
         )}
         {renderTrack(
-          activeMill,
+          tokenMill,
           'mill',
-          'The Token Mill Turn',
-          `Crowned #1 on raw token volume (${tokenRatio}× more tokens burned) · CI failed & undone`,
+          'Heaviest Token Turn',
+          `Burned ${tokenRatio}× more tokens (${fmtTokens(tokenMill.total_tokens)}) across ${tokenMill.llm_rounds} rounds`,
         )}
       </div>
 
       <div className="race-legend">
-        <div className="race-legend__pills" role="tablist" aria-label="Waterfall stages">
+        <div className="race-legend__pills" role="tablist" aria-label="Waterfall latency stages">
           {(Object.keys(STAGE_EXPLAINERS) as StageKey[]).map((key) => (
             <button
               key={key}
@@ -289,11 +278,14 @@ export function WaterfallRace({ champion, tokenMill, mode }: WaterfallRaceProps)
               onClick={() => setActiveStage(key)}
             >
               <span className="legend-dot" aria-hidden="true" />
-              {STAGE_EXPLAINERS[key].label}
+              <span>{STAGE_EXPLAINERS[key].label}</span>
             </button>
           ))}
         </div>
-        <p className="race-legend__explain">{STAGE_EXPLAINERS[activeStage].detail}</p>
+        <p className="race-legend__explain" role="status">
+          <strong>{STAGE_EXPLAINERS[activeStage].label}:</strong>{' '}
+          {STAGE_EXPLAINERS[activeStage].desc}
+        </p>
       </div>
     </section>
   );

@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ModelRankingEntry } from '@/rankings/types';
 
 function projectWorkday(row: ModelRankingEntry, turnsPerDay: number) {
@@ -28,6 +28,21 @@ export function WorkdayComparator({ rankings }: { rankings: ModelRankingEntry[] 
   const [leftIdx, setLeftIdx] = useState(0);
   const [rightIdx, setRightIdx] = useState(Math.max(rankings.length - 1, 0));
   const [turnsPerDay, setTurnsPerDay] = useState(40);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || rankings.length < 2) return;
+    const params = new URLSearchParams(window.location.search);
+    const modelA = params.get('a')?.toLowerCase();
+    const modelB = params.get('b')?.toLowerCase();
+    if (modelA) {
+      const idxA = rankings.findIndex((r) => r.model.toLowerCase() === modelA);
+      if (idxA >= 0) setLeftIdx(idxA);
+    }
+    if (modelB) {
+      const idxB = rankings.findIndex((r) => r.model.toLowerCase() === modelB);
+      if (idxB >= 0) setRightIdx(idxB);
+    }
+  }, [rankings]);
 
   if (rankings.length < 2) return null;
 

@@ -4,6 +4,7 @@ import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
 import { RankingsPageClient } from '@/components/rankings/RankingsPageClient';
 import './rankings.css';
+import './rankings-shell.css';
 
 export const metadata: Metadata = {
   title: 'Rankings — Verified Engineering Velocity | MEOW/ACC',

@@ -14,29 +14,41 @@ fn is_placeholder_secret(raw: &str) -> bool {
         )
 }
 
-fn env_nonempty(keys: &[&str]) -> Option<String> {
+fn env_nonempty_with(keys: &[&str], lookup: &impl Fn(&str) -> Option<String>) -> Option<String> {
     keys.iter()
-        .filter_map(|k| std::env::var(k).ok())
+        .filter_map(|k| lookup(k))
         .map(|v| v.trim().to_string())
         .find(|v| !v.is_empty())
 }
 
 pub fn validate_production_rollout_env(local: bool, use_mock: bool) -> Result<(), String> {
+    validate_production_rollout_with(local, use_mock, |k| std::env::var(k).ok())
+}
+
+fn validate_production_rollout_with(
+    local: bool,
+    use_mock: bool,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<(), String> {
     if local || use_mock {
         return Ok(());
     }
 
-    let stripe_secret = env_nonempty(&["STRIPE_SECRET_KEY", "MEOWACC_STRIPE_SECRET_KEY"]);
+    let stripe_secret =
+        env_nonempty_with(&["STRIPE_SECRET_KEY", "MEOWACC_STRIPE_SECRET_KEY"], &lookup);
     let is_live_stripe = stripe_secret
         .as_deref()
         .is_some_and(|s| s.starts_with("sk_live_") || s.starts_with("rk_live_"));
 
     if is_live_stripe {
-        let pk = env_nonempty(&["STRIPE_PUBLISHABLE_KEY", "MEOWACC_STRIPE_PUBLISHABLE_KEY"])
-            .ok_or_else(|| {
-                "STRIPE_PUBLISHABLE_KEY (pk_live_...) is required when sk_live_ is configured"
-                    .to_string()
-            })?;
+        let pk = env_nonempty_with(
+            &["STRIPE_PUBLISHABLE_KEY", "MEOWACC_STRIPE_PUBLISHABLE_KEY"],
+            &lookup,
+        )
+        .ok_or_else(|| {
+            "STRIPE_PUBLISHABLE_KEY (pk_live_...) is required when sk_live_ is configured"
+                .to_string()
+        })?;
         if !pk.starts_with("pk_live_") {
             return Err(
                 "STRIPE_PUBLISHABLE_KEY must start with pk_live_ when sk_live_ is configured"
@@ -44,17 +56,23 @@ pub fn validate_production_rollout_env(local: bool, use_mock: bool) -> Result<()
             );
         }
 
-        if env_nonempty(&["STRIPE_WEBHOOK_SECRET", "MEOWACC_STRIPE_WEBHOOK_SECRET"]).is_none() {
+        if env_nonempty_with(
+            &["STRIPE_WEBHOOK_SECRET", "MEOWACC_STRIPE_WEBHOOK_SECRET"],
+            &lookup,
+        )
+        .is_none()
+        {
             return Err(
                 "STRIPE_WEBHOOK_SECRET (or MEOWACC_STRIPE_WEBHOOK_SECRET) is required when sk_live_ is configured"
                     .to_string(),
             );
         }
 
-        let internal = env_nonempty(&["MEOWACC_INTERNAL_SECRET"]).ok_or_else(|| {
-            "MEOWACC_INTERNAL_SECRET (>= 16 chars) is required when sk_live_ is configured"
-                .to_string()
-        })?;
+        let internal =
+            env_nonempty_with(&["MEOWACC_INTERNAL_SECRET"], &lookup).ok_or_else(|| {
+                "MEOWACC_INTERNAL_SECRET (>= 16 chars) is required when sk_live_ is configured"
+                    .to_string()
+            })?;
         if is_placeholder_secret(&internal) {
             return Err(
                 "MEOWACC_INTERNAL_SECRET must not be a sample/placeholder secret (>= 16 chars) in live Stripe mode"
@@ -68,67 +86,59 @@ pub fn validate_production_rollout_env(local: bool, use_mock: bool) -> Result<()
 
 #[cfg(test)]
 mod tests {
-    use super::validate_production_rollout_env;
+    use std::collections::HashMap;
 
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    use super::validate_production_rollout_with;
 
     #[test]
     fn live_stripe_requires_pk_live_webhook_and_strong_internal_secret() {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let prev_sk = std::env::var("STRIPE_SECRET_KEY").ok();
-        let prev_pk = std::env::var("STRIPE_PUBLISHABLE_KEY").ok();
-        let prev_wh = std::env::var("STRIPE_WEBHOOK_SECRET").ok();
-        let prev_int = std::env::var("MEOWACC_INTERNAL_SECRET").ok();
-
-        std::env::set_var("STRIPE_SECRET_KEY", "sk_live_dummy_rollout_check");
-        std::env::set_var("STRIPE_PUBLISHABLE_KEY", "pk_test_mismatched");
-        std::env::set_var("STRIPE_WEBHOOK_SECRET", "whsec_dummy_live_secret");
-        std::env::set_var(
+        let mut env = HashMap::<&str, String>::new();
+        env.insert(
+            "STRIPE_SECRET_KEY",
+            "sk_live_dummy_rollout_check".to_string(),
+        );
+        env.insert("STRIPE_PUBLISHABLE_KEY", "pk_test_mismatched".to_string());
+        env.insert(
+            "STRIPE_WEBHOOK_SECRET",
+            "whsec_dummy_live_secret".to_string(),
+        );
+        env.insert(
             "MEOWACC_INTERNAL_SECRET",
-            "prod-meowacc-internal-secret-999",
+            "prod-meowacc-internal-secret-999".to_string(),
         );
 
-        let pk_err = validate_production_rollout_env(false, false)
+        let pk_err = validate_production_rollout_with(false, false, |k| env.get(k).cloned())
             .expect_err("sk_live_ + pk_test_ must fail closed");
         assert!(pk_err.contains("pk_live_"));
 
-        std::env::set_var("STRIPE_PUBLISHABLE_KEY", "pk_live_dummy_rollout_check");
-        std::env::remove_var("STRIPE_WEBHOOK_SECRET");
-        let wh_err = validate_production_rollout_env(false, false)
+        env.insert(
+            "STRIPE_PUBLISHABLE_KEY",
+            "pk_live_dummy_rollout_check".to_string(),
+        );
+        env.remove("STRIPE_WEBHOOK_SECRET");
+        let wh_err = validate_production_rollout_with(false, false, |k| env.get(k).cloned())
             .expect_err("sk_live_ without STRIPE_WEBHOOK_SECRET must fail closed");
         assert!(wh_err.contains("STRIPE_WEBHOOK_SECRET"));
 
-        std::env::set_var("STRIPE_WEBHOOK_SECRET", "whsec_dummy_live_secret");
-        std::env::set_var("MEOWACC_INTERNAL_SECRET", "short");
-        let int_err = validate_production_rollout_env(false, false)
+        env.insert(
+            "STRIPE_WEBHOOK_SECRET",
+            "whsec_dummy_live_secret".to_string(),
+        );
+        env.insert("MEOWACC_INTERNAL_SECRET", "short".to_string());
+        let int_err = validate_production_rollout_with(false, false, |k| env.get(k).cloned())
             .expect_err("short MEOWACC_INTERNAL_SECRET must fail closed");
         assert!(int_err.contains("MEOWACC_INTERNAL_SECRET"));
 
-        std::env::set_var(
+        env.insert(
             "MEOWACC_INTERNAL_SECRET",
-            "prod-meowacc-internal-secret-999",
+            "prod-meowacc-internal-secret-999".to_string(),
         );
-        validate_production_rollout_env(false, false).expect("valid live Stripe config must pass");
+        validate_production_rollout_with(false, false, |k| env.get(k).cloned())
+            .expect("valid live Stripe config must pass");
 
         // Local mode always passes
-        std::env::remove_var("STRIPE_WEBHOOK_SECRET");
-        validate_production_rollout_env(true, false).expect("local mode allows dev defaults");
-
-        match prev_sk {
-            Some(v) => std::env::set_var("STRIPE_SECRET_KEY", v),
-            None => std::env::remove_var("STRIPE_SECRET_KEY"),
-        }
-        match prev_pk {
-            Some(v) => std::env::set_var("STRIPE_PUBLISHABLE_KEY", v),
-            None => std::env::remove_var("STRIPE_PUBLISHABLE_KEY"),
-        }
-        match prev_wh {
-            Some(v) => std::env::set_var("STRIPE_WEBHOOK_SECRET", v),
-            None => std::env::remove_var("STRIPE_WEBHOOK_SECRET"),
-        }
-        match prev_int {
-            Some(v) => std::env::set_var("MEOWACC_INTERNAL_SECRET", v),
-            None => std::env::remove_var("MEOWACC_INTERNAL_SECRET"),
-        }
+        env.remove("STRIPE_WEBHOOK_SECRET");
+        validate_production_rollout_with(true, false, |k| env.get(k).cloned())
+            .expect("local mode allows dev defaults");
     }
 }

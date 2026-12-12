@@ -4,8 +4,21 @@
  * Wire schema mirrors `src/domain/telemetry/types.rs` (`heav3ns.telemetry/v2`).
  */
 
+export type DataSourceMode = 'live' | 'lab-replay';
+
+export interface ReplayFeedback {
+  tone: 'ok' | 'blocked' | 'offline';
+  message: string;
+}
+
+export interface DeskFeedback {
+  tone: 'ok' | 'warn' | 'info';
+  message: string;
+}
+
 export type RankingLens =
   | 'zenith'
+  | 'trending'
   | 'tokens'
   | 'ship_rate'
   | 'latency'
@@ -110,6 +123,24 @@ export interface ModelRankingEntry {
   archetype: string;
   dominant_bottleneck: BottleneckKind;
   take_home: string;
+  verified_ship_share?: number;
+  raw_token_share?: number;
+  trend_score_delta?: number | null;
+  provider_display_name?: string;
+  provider_monogram?: string;
+  provider_color?: string;
+  provider_tier?: string;
+  model_display_name?: string;
+  model_role?: string;
+  is_catalog_model?: boolean;
+  total_uncached_prompt_tokens?: number;
+  total_reasoning_tokens?: number;
+  avg_prompt_tokens_per_turn?: number;
+  avg_cached_tokens_per_turn?: number;
+  avg_completion_tokens_per_turn?: number;
+  input_output_token_ratio?: number;
+  tokens_per_verified_ship?: number | null;
+  exact_token_metering_rate?: number;
 }
 
 export interface TurnStorySnapshot {
@@ -142,6 +173,32 @@ export interface TurnStorySnapshot {
   billing_kind: 'metered' | 'local_no_bill' | 'subscription' | 'unknown';
 }
 
+export interface D1PersistenceStats {
+  durability_mode: string;
+  state_version: number;
+  authoritative_seq: number;
+  mirrored_seq: number;
+  d1_mirror_lag: number;
+  wal_records: number;
+  wal_bytes: number;
+  compactions: number;
+  active_generation: number;
+  replayed_records: number;
+  truncated_torn_tail_bytes: number;
+  d1_mirror_queue_depth: number;
+  d1_mirror_queue_cap: number;
+  d1_mirror_rejected_queue_full: number;
+  d1_mirror_retries: number;
+  d1_mirror_failures: number;
+  unresolved_mirror_count: number;
+  oldest_unresolved_seq: number | null;
+  replay_count: number;
+  last_successful_replay_ms: number;
+  last_failed_replay_ms: number;
+  mirror_recovery_status: string;
+  last_commit_ms: number;
+}
+
 export interface StorageCodecTelemetry {
   hot_buffered_events: number;
   sealed_shard_count: number;
@@ -154,6 +211,7 @@ export interface StorageCodecTelemetry {
   r2_cache_hits: number;
   r2_cache_misses: number;
   r2_cache_evictions: number;
+  d1_persistence?: D1PersistenceStats | null;
 }
 
 export interface TelemetrySummary {
@@ -284,18 +342,6 @@ export interface SavedOrgPortfolio {
   savedAt: string;
 }
 
-export {
-  SYNTHETIC_HERO_SCENARIOS,
-  SYNTHETIC_LAB_ECONOMICS,
-  SYNTHETIC_LAB_RANKINGS,
-  SYNTHETIC_LAB_STORIES,
-  SYNTHETIC_LAB_SUMMARY,
-  SYNTHETIC_LAB_TRENDS,
-  getSyntheticRankingsForWindow,
-  type HeroScenario,
-  type HeroScenarioKey,
-} from './labFixtures';
-
 export function sortRankingsClient(
   rows: ModelRankingEntry[],
   lens: RankingLens,
@@ -304,6 +350,12 @@ export function sortRankingsClient(
   switch (lens) {
     case 'zenith':
       return copy.sort((a, b) => a.rank_zenith - b.rank_zenith);
+    case 'trending':
+      return copy.sort(
+        (a, b) =>
+          (b.trend_score_delta ?? 0) - (a.trend_score_delta ?? 0) ||
+          a.rank_zenith - b.rank_zenith,
+      );
     case 'tokens':
       return copy.sort((a, b) => a.rank_tokens - b.rank_tokens);
     case 'ship_rate':
@@ -333,14 +385,14 @@ export function sortRankingsClient(
   }
 }
 
-export function buildReplayTurnPayload(kind: 'verified' | 'token_mill' | 'privacy_test') {
+export function buildReplayTurnPayload(kind: 'verified' | 'heavy_retry' | 'privacy_test') {
   const now = Date.now();
   const suffix = Math.random().toString(16).slice(2, 8);
   if (kind === 'privacy_test') {
     return {
       schema: 'heav3ns.telemetry/v2',
-      eventId: `lab-leak-${suffix}`,
-      turnId: `turn-leak-${suffix}`,
+      eventId: `privacy-probe-${suffix}`,
+      turnId: `turn-probe-${suffix}`,
       frameIndex: 1,
       timestampMs: now,
       provider: 'openai',
@@ -350,54 +402,54 @@ export function buildReplayTurnPayload(kind: 'verified' | 'token_mill' | 'privac
       execution: { outcome: 'completed', turnKind: 'interactive', durationMs: 1200 },
     };
   }
-  if (kind === 'token_mill') {
+  if (kind === 'heavy_retry') {
     return {
       schema: 'heav3ns.telemetry/v2',
-      eventId: `live-mill-${now}-${suffix}`,
-      turnId: `turn-mill-${suffix}`,
+      eventId: `live-retry-${now}-${suffix}`,
+      turnId: `turn-retry-${suffix}`,
       frameIndex: 1,
       timestampMs: now,
-      provider: 'synthetic-lab',
-      model: 'token-mill-9x-loop',
-      runtimeVersion: '1.1.2',
-      appVersion: '16.4.9',
-      arch: 'arm64',
+      provider: 'openai',
+      model: 'gpt-6.3-astra',
+      runtimeVersion: 'heav3ns-micro',
+      appVersion: 'heav3ns-code',
+      arch: 'aarch64',
       osFamily: 'macos',
-      clientInstallHash: 'lab-replay-host',
-      sessionHash: 'lab-session',
+      clientInstallHash: 'heav3ns-local-fleet',
+      sessionHash: 'heav3ns-session',
       privacyClass: 'structural_only',
       execution: {
-        outcome: 'rolled_back',
-        turnKind: 'interactive',
+        outcome: 'failed',
+        turnKind: 'repair',
         durationMs: 28400,
-        ttftMs: 3100,
-        llmRounds: 9,
+        ttftMs: 1900,
+        llmRounds: 7,
         llmWaitMs: 21400,
         toolExecMs: 5600,
         casMs: 110,
         approvalWaitMs: 920,
       },
       dag: {
-        toolsRun: 12,
+        toolsRun: 10,
         parallelToolRounds: 0,
         maxParallelTools: 1,
         coalescedReads: 0,
-        serializedEdges: 11,
-        retries: 4,
+        serializedEdges: 9,
+        retries: 3,
         toolSummaries: [
           {
             name: 'view_file',
-            calls: 7,
-            successes: 7,
+            calls: 5,
+            successes: 5,
             denied: 0,
-            truncated: 2,
-            totalDurationMs: 420,
-            maxDurationMs: 90,
+            truncated: 1,
+            totalDurationMs: 280,
+            maxDurationMs: 80,
           },
           {
             name: 'run_command',
             calls: 5,
-            successes: 1,
+            successes: 2,
             denied: 1,
             truncated: 1,
             totalDurationMs: 5180,
@@ -406,13 +458,13 @@ export function buildReplayTurnPayload(kind: 'verified' | 'token_mill' | 'privac
         ],
       },
       tokens: {
-        promptTokens: 95000,
-        cachedPromptTokens: 4750,
-        completionTokens: 4200,
-        reasoningTokens: 1800,
+        promptTokens: 78000,
+        cachedPromptTokens: 6200,
+        completionTokens: 3100,
+        reasoningTokens: 1200,
         tokensExact: true,
         billingKind: 'metered',
-        estimatedUsd: 0.42,
+        estimatedUsd: 0.38,
         prefixStatus: 'drift',
         compactionTriggered: false,
         compactionInputTokens: 0,
@@ -420,8 +472,8 @@ export function buildReplayTurnPayload(kind: 'verified' | 'token_mill' | 'privac
       },
       ergonomics: {
         posture: 'ask',
-        approvalsRequested: 3,
-        approvalsGranted: 2,
+        approvalsRequested: 2,
+        approvalsGranted: 1,
         approvalsDenied: 1,
         staleFileSaves: 0,
         readBeforeWriteGuards: 1,
@@ -431,8 +483,8 @@ export function buildReplayTurnPayload(kind: 'verified' | 'token_mill' | 'privac
         negativeCacheHits: 0,
         singleFlightCoalesced: 0,
         subprocessesAvoided: 0,
-        originLoads: 11,
-        laneRejections: 2,
+        originLoads: 9,
+        laneRejections: 1,
         activePods: 1,
       },
       safety: {
@@ -446,7 +498,7 @@ export function buildReplayTurnPayload(kind: 'verified' | 'token_mill' | 'privac
         commandsFailed: 2,
         ciGateRan: true,
         ciGatePassed: false,
-        ciGateBlockingCount: 3,
+        ciGateBlockingCount: 2,
         ciGateDurationMs: 620,
       },
     };
@@ -458,13 +510,13 @@ export function buildReplayTurnPayload(kind: 'verified' | 'token_mill' | 'privac
     frameIndex: 1,
     timestampMs: now,
     provider: 'anthropic',
-    model: 'claude-sonnet-4',
-    runtimeVersion: '1.1.2',
-    appVersion: '16.4.9',
-    arch: 'arm64',
+    model: 'claude-sonnet-5.5',
+    runtimeVersion: 'heav3ns-micro',
+    appVersion: 'heav3ns-code',
+    arch: 'aarch64',
     osFamily: 'macos',
-    clientInstallHash: 'lab-replay-host',
-    sessionHash: 'lab-session',
+    clientInstallHash: 'heav3ns-local-fleet',
+    sessionHash: 'heav3ns-session',
     privacyClass: 'structural_only',
     execution: {
       outcome: 'completed',

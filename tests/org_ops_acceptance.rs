@@ -38,6 +38,7 @@ fn build_studio(dir: &std::path::Path) -> StudioService {
             max_records_per_shard: 8,
             max_hot_events: 32,
             dedup_capacity: 10_000,
+            ..TelemetryKernelConfig::default()
         },
     )
     .with_pro_desk_key("platform-master-key")

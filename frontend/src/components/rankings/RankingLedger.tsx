@@ -1,10 +1,18 @@
 // [LAYER: UI]
 'use client';
 
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Icon } from '@/components/Icon';
-import type { DataTier, ModelRankingEntry, RankingLens, RankingWindow } from '@/rankings/types';
-import type { DataSourceMode } from '@/rankings/useTelemetryRankings';
+import { rankingProviderFactory } from '@/rankings/factory';
+import { TokenCompositionBar } from './TokenCompositionBar';
+import type {
+  DataSourceMode,
+  DataTier,
+  ModelRankingEntry,
+  RankingLens,
+  RankingWindow,
+} from '@/rankings/types';
 
 const WINDOW_OPTIONS: { id: RankingWindow; label: string; proOnly?: boolean }[] = [
   { id: '24h', label: '24h', proOnly: true },
@@ -15,6 +23,7 @@ const WINDOW_OPTIONS: { id: RankingWindow; label: string; proOnly?: boolean }[] 
 
 const LENS_OPTIONS: { id: RankingLens; label: string; hint: string; proOnly?: boolean }[] = [
   { id: 'zenith', label: 'Verified Velocity', hint: 'MEOW/ACC composite score weighted by sample confidence' },
+  { id: 'trending', label: 'Trending Now', hint: 'Biggest positive period-over-period velocity movers' },
   { id: 'tokens', label: 'Raw Token Volume', hint: 'Industry-default total tokens burned' },
   { id: 'ship_rate', label: 'Verified Ship %', hint: 'Completed, non-rolled-back, check-passing turns' },
   { id: 'latency', label: 'p50 Turn Speed', hint: 'Median end-to-end wall clock' },
@@ -51,6 +60,9 @@ interface RankingLedgerProps {
   tier: DataTier;
   serverEnforced: boolean;
   onTierPreviewChange: (tier: DataTier) => void;
+  watchlist?: string[];
+  onToggleWatch?: (model: string) => void;
+  compact?: boolean;
 }
 
 export function RankingLedger({
@@ -63,11 +75,27 @@ export function RankingLedger({
   tier,
   serverEnforced,
   onTierPreviewChange,
+  watchlist = [],
+  onToggleWatch,
+  compact = false,
 }: RankingLedgerProps) {
   const [expandedKey, setExpandedKey] = useState<string | null>(
     rankings[0] ? `${rankings[0].provider}:${rankings[0].model}` : null,
   );
   const [gateNotice, setGateNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (rankings.length === 0) {
+      setExpandedKey(null);
+      return;
+    }
+    if (
+      expandedKey &&
+      !rankings.some((r) => `${r.provider}:${r.model}` === expandedKey)
+    ) {
+      setExpandedKey(`${rankings[0].provider}:${rankings[0].model}`);
+    }
+  }, [rankings, expandedKey]);
 
   const isProDesk = tier === 'pro_desk';
   const isTokenMillView = lens === 'tokens';
@@ -96,20 +124,81 @@ export function RankingLedger({
   };
 
   return (
-    <section id="ledger" className="ledger-section" aria-labelledby="ledger-title">
+    <section
+      id="ledger"
+      className={`ledger-section ${compact ? 'ledger-section--compact' : ''}`}
+      aria-labelledby={compact ? undefined : 'ledger-title'}
+      aria-label={compact ? 'Model velocity leaderboard' : undefined}
+    >
       <div className="section-inner">
-        <div className="ledger-head">
-          <div>
-            <h2 id="ledger-title" className="studio-h2">
-              Flip the lens. Watch the ranking invert.
-            </h2>
-            <p className="studio-sub">
-              Every row is the exact same set of turns. Switch between{' '}
-              <strong>Verified Velocity</strong> and <strong>Raw Token Volume</strong> to see how token
-              leaderboards reward loops that fail CI and waste developer time.
-            </p>
+        {!compact ? (
+          <div className="ledger-head">
+            <div>
+              <h2 id="ledger-title" className="studio-h2">
+                Flip the lens. Watch the ranking invert.
+              </h2>
+              <p className="studio-sub">
+                Every row is the exact same set of turns. Switch between{' '}
+                <strong>Verified Velocity</strong> and <strong>Raw Token Volume</strong> to see how token
+                leaderboards reward loops that fail CI and waste developer time.
+              </p>
+            </div>
+            <div className="ledger-head__controls">
+              <div className="window-switch" role="group" aria-label="Time window">
+                {WINDOW_OPTIONS.map((w) => {
+                  const locked = Boolean(w.proOnly && !isProDesk);
+                  const isActive =
+                    activeWindow === w.id ||
+                    (!isProDesk && (activeWindow === '24h' || activeWindow === '7d') && w.id === '30d');
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      className={`${isActive ? 'is-active' : ''} ${locked ? 'is-locked' : ''}`}
+                      onClick={() => handleWindowClick(w)}
+                      aria-pressed={isActive}
+                      title={locked ? `${w.label} intraday tape requires Pro Desk` : `View ${w.label} window`}
+                    >
+                      {locked && <Icon name="lock" size={11} />}
+                      <span>{w.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {!serverEnforced && (
+                <div className="tier-switch" role="group" aria-label="Tape access tier">
+                  <button
+                    type="button"
+                    className={!isProDesk ? 'is-active' : ''}
+                    onClick={() => {
+                      setGateNotice(null);
+                      onTierPreviewChange('public_tape');
+                    }}
+                  >
+                    Public Tape
+                  </button>
+                  <button
+                    type="button"
+                    className={isProDesk ? 'is-active is-pro' : ''}
+                    onClick={() => {
+                      setGateNotice(null);
+                      onTierPreviewChange('pro_desk');
+                    }}
+                  >
+                    Pro Desk
+                  </button>
+                </div>
+              )}
+
+              <span className={`source-tag source-tag--${mode === 'live' ? 'live' : 'lab'}`}>
+                <span className="source-tag__dot" aria-hidden="true" />
+                {mode === 'live' ? 'Live telemetry' : 'Lab replay · Synthetic'}
+              </span>
+            </div>
           </div>
-          <div className="ledger-head__controls">
+        ) : (
+          <div className="rk-compact-bar">
             <div className="window-switch" role="group" aria-label="Time window">
               {WINDOW_OPTIONS.map((w) => {
                 const locked = Boolean(w.proOnly && !isProDesk);
@@ -131,38 +220,11 @@ export function RankingLedger({
                 );
               })}
             </div>
-
-            {!serverEnforced && (
-              <div className="tier-switch" role="group" aria-label="Tape access tier">
-                <button
-                  type="button"
-                  className={!isProDesk ? 'is-active' : ''}
-                  onClick={() => {
-                    setGateNotice(null);
-                    onTierPreviewChange('public_tape');
-                  }}
-                >
-                  Public Tape
-                </button>
-                <button
-                  type="button"
-                  className={isProDesk ? 'is-active is-pro' : ''}
-                  onClick={() => {
-                    setGateNotice(null);
-                    onTierPreviewChange('pro_desk');
-                  }}
-                >
-                  Pro Desk
-                </button>
-              </div>
-            )}
-
-            <span className={`source-tag source-tag--${mode === 'live' ? 'live' : 'lab'}`}>
-              <span className="source-tag__dot" aria-hidden="true" />
-              {mode === 'live' ? 'Live telemetry' : 'Lab replay · Synthetic'}
+            <span className="rk-compact-hint">
+              Click any model row to inspect 5-pillar score attribution, tail latency, or pin to watchlist.
             </span>
           </div>
-        </div>
+        )}
 
         <div className="lens-bar" role="group" aria-label="Ranking lenses">
           <div className="lens-primary">
@@ -180,6 +242,18 @@ export function RankingLedger({
             </button>
             <button
               type="button"
+              className={`lens-flip-btn ${lens === 'trending' ? 'is-active' : ''}`}
+              onClick={() => {
+                setGateNotice(null);
+                onLensChange('trending');
+              }}
+              aria-pressed={lens === 'trending'}
+            >
+              <Icon name="activity" size={16} />
+              <span>Trending Now</span>
+            </button>
+            <button
+              type="button"
               className={`lens-flip-btn lens-flip-btn--mill ${lens === 'tokens' ? 'is-active' : ''}`}
               onClick={() => {
                 setGateNotice(null);
@@ -188,12 +262,12 @@ export function RankingLedger({
               aria-pressed={lens === 'tokens'}
             >
               <Icon name="flip" size={16} />
-              <span>Raw Token Volume (Token-Mill View)</span>
+              <span>Raw Token Volume</span>
             </button>
           </div>
 
           <div className="lens-secondary">
-            {LENS_OPTIONS.slice(2).map((opt) => {
+            {LENS_OPTIONS.slice(3).map((opt) => {
               const locked = Boolean(opt.proOnly && !isProDesk);
               return (
                 <button
@@ -228,9 +302,9 @@ export function RankingLedger({
                   Preview Pro Desk
                 </button>
               )}
-              <a href="#desk-access" className="tier-action-link">
+              <Link href="/rankings/desk" className="tier-action-link">
                 Desk access →
-              </a>
+              </Link>
             </div>
           </div>
         )}
@@ -269,7 +343,7 @@ export function RankingLedger({
                 </th>
                 <th scope="col" className="num">Verified Ship</th>
                 <th scope="col" className="num">p50 Turn</th>
-                <th scope="col" className="num">Prompt Cache</th>
+                <th scope="col" className="num">Token Mix &amp; Cache</th>
                 <th scope="col" className="num">
                   Tokens / Line {!isProDesk && <span className="col-pro-tag">Pro</span>}
                 </th>
@@ -285,6 +359,7 @@ export function RankingLedger({
                 const totalTokens = row.total_prompt_tokens + row.total_completion_tokens;
                 const delta = row.rank_delta_vs_tokens;
                 const displayRank = idx + 1;
+                const resolved = rankingProviderFactory.resolveModel(row.provider, row.model);
 
                 return (
                   <Fragment key={key}>
@@ -317,9 +392,44 @@ export function RankingLedger({
                             setExpandedKey(isOpen ? null : key);
                           }}
                         >
-                          <span className="row-model">{row.model}</span>
+                          <span className="row-model">
+                            <span
+                              className="rk-prov-mono rk-prov-mono--xs"
+                              style={{
+                                backgroundColor: '#0d101c',
+                                borderColor: resolved.providerAccent.colorHex,
+                                color: resolved.providerAccent.text,
+                              }}
+                              title={resolved.providerDisplayName}
+                              aria-hidden="true"
+                            >
+                              {row.provider_monogram || resolved.providerMonogram}
+                            </span>
+                            <span className="rk-model-name">
+                              {row.model_display_name || resolved.modelLabel}
+                            </span>
+                            {(row.model_role || resolved.modelRole) && (
+                              <span className="rk-model-role">
+                                {row.model_role || resolved.modelRole}
+                              </span>
+                            )}
+                            {watchlist.includes(row.model) && (
+                              <span className="rk-watched-badge">Pinned</span>
+                            )}
+                            {row.trend_score_delta != null && Math.abs(row.trend_score_delta) >= 0.5 && (
+                              <span
+                                className={`rk-trend-pill ${row.trend_score_delta > 0 ? 'rk-trend-pill--up' : 'rk-trend-pill--down'}`}
+                              >
+                                {row.trend_score_delta > 0
+                                  ? `+${row.trend_score_delta.toFixed(1)} pts`
+                                  : `${row.trend_score_delta.toFixed(1)} pts`}
+                              </span>
+                            )}
+                          </span>
                           <span className="row-meta">
-                            <span>{row.provider}</span>
+                            <code className="rk-model-slug">
+                              {row.provider}/{row.model}
+                            </code>
                             <span aria-hidden="true">·</span>
                             <span
                               className={`archetype archetype--${row.archetype.toLowerCase().includes('thrasher') || row.archetype.toLowerCase().includes('buster') ? 'warn' : 'good'}`}
@@ -329,6 +439,11 @@ export function RankingLedger({
                             <span aria-hidden="true">·</span>
                             <span className="conf-label">
                               {row.turns} turns ({row.confidence_tier})
+                              {(isTokenMillView ? row.raw_token_share : row.verified_ship_share) != null &&
+                                (isTokenMillView
+                                  ? (row.raw_token_share ?? 0) > 0
+                                  : (row.verified_ship_share ?? 0) > 0) &&
+                                ` · ${(((isTokenMillView ? row.raw_token_share : row.verified_ship_share) ?? 0) * 100).toFixed(1)}% ${isTokenMillView ? 'token share' : 'ship share'}`}
                             </span>
                           </span>
                           <span className="row-mobile-stats">
@@ -367,7 +482,21 @@ export function RankingLedger({
                           />
                         </span>
                       </td>
-                      <td className="num mono-val">{Math.round(row.kv_cache_hit_rate * 100)}%</td>
+                      <td className="num mono-val">
+                        <TokenCompositionBar
+                          promptTokens={row.total_prompt_tokens}
+                          cachedPromptTokens={row.total_cached_prompt_tokens}
+                          completionTokens={row.total_completion_tokens}
+                          reasoningTokens={row.total_reasoning_tokens ?? 0}
+                          turns={row.turns}
+                          exactMeteringRate={row.exact_token_metering_rate}
+                          compact
+                          tone="light"
+                        />
+                        <span className="tok-cache-caption">
+                          {Math.round(row.kv_cache_hit_rate * 100)}% cached
+                        </span>
+                      </td>
                       <td className="num mono-val">
                         {isProDesk ? (
                           row.tokens_per_verified_line != null ? (
@@ -408,21 +537,71 @@ export function RankingLedger({
                                 <p className="drawer-takehome__label">Developer take-home</p>
                                 <p className="drawer-takehome__text">{row.take_home}</p>
                               </div>
-                              <div className="drawer-badges">
-                                <span className="drawer-chip">
-                                  Zenith #{row.rank_zenith} · Token Rank #{row.rank_tokens}
+                                <div className="drawer-badges">
+                                  <span className="drawer-chip">
+                                    Zenith #{row.rank_zenith} · Token Rank #{row.rank_tokens}
+                                  </span>
+                                  {isProDesk && (
+                                    <>
+                                      <span className="drawer-chip">
+                                        Billing: {billingSummary(row)}
+                                      </span>
+                                      <span className="drawer-chip">
+                                        Bottleneck: {row.dominant_bottleneck.replace('_', ' ')}
+                                      </span>
+                                    </>
+                                  )}
+                                  {onToggleWatch && (
+                                    <button
+                                      type="button"
+                                      className={`watch-pin-btn ${watchlist.includes(row.model) ? 'is-pinned' : ''}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onToggleWatch(row.model);
+                                      }}
+                                    >
+                                      {watchlist.includes(row.model)
+                                        ? 'Pinned to Watchlist'
+                                        : '+ Pin to Watchlist'}
+                                    </button>
+                                  )}
+                                  <Link
+                                    href={`/rankings/economics?model=${encodeURIComponent(row.model)}`}
+                                    className="drawer-chip rk-drawer-link"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    Inspect in Economics →
+                                  </Link>
+                                  <Link
+                                    href={`/rankings/compare?a=${encodeURIComponent(row.model)}`}
+                                    className="drawer-chip rk-drawer-link"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    Compare Workday →
+                                  </Link>
+                                </div>
+                            </div>
+
+                            <div className="rk-token-drawer">
+                              <div className="rk-token-drawer__head">
+                                <h3>Token Usage &amp; KV Prompt Cache Breakdown</h3>
+                                <span>
+                                  {Math.round(row.kv_cache_hit_rate * 100)}% prompt cache reuse ·{' '}
+                                  {row.exact_token_metering_rate != null
+                                    ? `${Math.round(row.exact_token_metering_rate * 100)}% provider-exact metering`
+                                    : `${row.turns} turns observed`}
                                 </span>
-                                {isProDesk && (
-                                  <>
-                                    <span className="drawer-chip">
-                                      Billing: {billingSummary(row)}
-                                    </span>
-                                    <span className="drawer-chip">
-                                      Bottleneck: {row.dominant_bottleneck.replace('_', ' ')}
-                                    </span>
-                                  </>
-                                )}
                               </div>
+                              <TokenCompositionBar
+                                promptTokens={row.total_prompt_tokens}
+                                cachedPromptTokens={row.total_cached_prompt_tokens}
+                                completionTokens={row.total_completion_tokens}
+                                reasoningTokens={row.total_reasoning_tokens ?? 0}
+                                turns={row.turns}
+                                tokensPerVerifiedShip={row.tokens_per_verified_ship ?? null}
+                                exactMeteringRate={row.exact_token_metering_rate}
+                                tone="dark"
+                              />
                             </div>
 
                             {isProDesk ? (
@@ -568,9 +747,9 @@ export function RankingLedger({
                                       Preview Pro Desk
                                     </button>
                                   )}
-                                  <a href="#desk-access" className="drawer-gate-link">
+                                  <Link href="/rankings/desk" className="drawer-gate-link">
                                     Compare tiers &amp; Desk Key →
-                                  </a>
+                                  </Link>
                                 </div>
                               </div>
                             )}

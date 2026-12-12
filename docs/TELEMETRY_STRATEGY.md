@@ -52,3 +52,25 @@ Rather than sorting by total tokens, `(provider, model)` rankings compute a tran
 | **Latency Percentiles** | Raw sorted `Vec<u64>` allocations or averages | Zero-dependency, fixed-1.4 KiB **Log-Linear `HdrHistogram`** (O(1) record, O(1) merge, exact p50/p90/p95/p99/max across 6+ orders of magnitude) |
 | **Storage Coherence** | Unbounded `HashMap` in Turn-1 `MEOWACC`, no `flock(2)`, no `.bak` rotation | Upgraded with `dreambees-alpha`'s `DiskFileLock` (`flock(2)`), `TempFileGuard`, `atomic_write_stream` + `fsync_dir`, lazy disk metadata indexing, and O(1) byte-bounded `IntrusiveLru` |
 | **Live Delivery** | Polling / offline batch only | Real-time **Server-Sent Events (`GET /api/telemetry/stream`)** backed by `tokio::sync::broadcast` with provider/model filters and lagged-subscriber recovery, plus binary `GLXB` ingest on `POST /api/telemetry/ingest` |
+
+---
+
+## 5. Curated Multi-Route Rankings Architecture & Scheduled Publication Cadence
+
+Rather than bundling every analysis into a single monolithic `/rankings` scroll page or silently falling back to synthetic fixtures, MEOW/ACC partitions rankings into **7 dedicated routes backed by 6 unique versioned schemas** materialized on a **15-minute UTC schedule (`*/15 * * * *`)**:
+
+| Route | Dedicated API & Schema | Curated Focus |
+|---|---|---|
+| `/rankings` | `GET /api/rankings/overview` (`meowacc.rankings.overview/v1`) | Executive fleet pulse, Hero Turn Waterfall Race, Top-3 podium, legacy `#economics` / `#ledger` hash redirects, and curated directory |
+| `/rankings/models` | `GET /api/rankings/models` (`meowacc.rankings.models/v1`) | Filterable multi-lens leaderboard (provider, arch, confidence tier, search, 7 lenses, inline 5-pillar attribution) |
+| `/rankings/economics` | `GET /api/rankings/economics` (`meowacc.rankings.economics/v1`) | Cost vs. Velocity Efficient Frontier, Failure Waste Tax, honest billing mix, and Org Budget & Blended Routing Simulator |
+| `/rankings/telemetry` | `GET /api/rankings/telemetry` (`meowacc.rankings.telemetry/v1`) | Direct 6-pillar `HEAV3NS-MICRO` runtime signals: HDR latency waterfalls, MEOW DAG tool reliability matrix, zero-warm ergonomics, CAS safety, and GLXB v3 codec health |
+| `/rankings/drift` | `GET /api/rankings/drift` (`meowacc.rankings.drift/v1`) | Chronological divergence trajectories, automated regression/breakout alerts, period movers, and scheduled publication revision log |
+| `/rankings/compare` | `GET /api/rankings/compare` (`meowacc.rankings.compare/v1`) | 40-turn Workday Translator (`?a=&b=`), Cost-per-100-Verified-Lines cliff calculator, Challenge-Our-Weights personas, and Zero-PII boundary proofs |
+| `/rankings/desk` | `GET /api/rankings/schedule` (`meowacc.rankings.schedule/v1`) | Public Tape vs. Pro Desk matrix, `X-MEOWACC-Desk-Key` verification, pinned watchlist, and saved terminal routing mixes |
+
+### Scheduled Publication Pipeline
+1. **Cloudflare Cron Trigger (`cloudflare/wrangler.toml` + `worker.ts::scheduled`)** fires every 15 minutes (`*/15 * * * *`) and invokes `POST /api/rankings/publish` on `MeowaccContainer` (complemented by the in-process Tokio background scheduler in `src/main.rs`).
+2. **`TelemetryKernel::publish_curated_snapshot`** seals hot partitions into compressed `GLXB` v3 R2 shards, compacts fragmented shards, computes a deterministic SHA-256 revision digest, and writes the immutable `CuratedPublicationRecord` to both D1 (`0006_curated_rankings_schedule.sql`) and R2 (`telemetry/curated/latest.json`).
+3. **Cold-Start Resilience**: On container cold boot with an empty local ledger, `TelemetryKernel` automatically hydrates sealed shards and the latest curated revision from R2 (`auto_restore_from_r2: true`).
+4. **Honest Provenance**: Every response carries `X-MEOWACC-Schema`, `X-MEOWACC-Revision`, `X-MEOWACC-Provenance` (`live_scheduled` | `live_streaming` | `awaiting_telemetry`), and `X-MEOWACC-Tier`. Synthetic Lab Cohorts are strictly opt-in and never presented as live production traffic.

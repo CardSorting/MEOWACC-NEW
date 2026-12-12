@@ -2,7 +2,7 @@
 version: 1
 slug: "frontend-app-rankings-page-tsx"
 primary_target: "frontend/app/rankings/page.tsx"
-related_targets: ["frontend/app/page.tsx"]
+related_targets: ["frontend/app/page.tsx", "frontend/app/rankings/models/page.tsx", "frontend/app/rankings/economics/page.tsx", "frontend/app/rankings/telemetry/page.tsx", "frontend/app/rankings/drift/page.tsx", "frontend/app/rankings/compare/page.tsx", "frontend/app/rankings/desk/page.tsx"]
 ---
 
 # Surface Brief: /rankings

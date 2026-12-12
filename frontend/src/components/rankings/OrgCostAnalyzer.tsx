@@ -1,7 +1,8 @@
 // [LAYER: UI]
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Icon } from '@/components/Icon';
 import type {
   DataTier,
@@ -56,16 +57,44 @@ export function OrgCostAnalyzer({
   const models = economics.models;
   const isProDesk = tier === 'pro_desk';
   const [tab, setTab] = useState<AnalyzerTab>('frontier');
-  const [selectedModel, setSelectedModel] = useState<string>(
-    models[0]?.model ?? 'claude-sonnet-4',
-  );
+  const [selectedModel, setSelectedModel] = useState<string>(models[0]?.model ?? '');
 
   // Org Budget & Blended Routing Simulator controls
   const [engineers, setEngineers] = useState(25);
   const [turnsPerDay, setTurnsPerDay] = useState(40);
-  const [baselineModelName, setBaselineModelName] = useState('prefix-drifter-v2');
+  const defaultBaseline =
+    models.find((m) => m.efficiency_quadrant === 'spend_trap' && m.cost_per_run_usd != null && m.cost_per_run_usd > 0)?.model ??
+    models.find((m) => m.cost_per_run_usd != null && m.cost_per_run_usd > 0)?.model ??
+    models[models.length - 1]?.model ??
+    '';
+  const [baselineModelName, setBaselineModelName] = useState(defaultBaseline);
   const [localOffloadPct, setLocalOffloadPct] = useState(40);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || models.length === 0) return;
+    const requested = new URLSearchParams(window.location.search).get('model')?.toLowerCase();
+    if (requested) {
+      const hit = models.find((m) => m.model.toLowerCase() === requested);
+      if (hit) {
+        setSelectedModel(hit.model);
+        return;
+      }
+    }
+    if (!models.some((m) => m.model === selectedModel)) {
+      setSelectedModel(models[0].model);
+    }
+  }, [models, selectedModel]);
+
+  useEffect(() => {
+    if (models.length > 0 && !models.some((m) => m.model === baselineModelName)) {
+      const nextBase =
+        models.find((m) => m.efficiency_quadrant === 'spend_trap' && m.cost_per_run_usd != null && m.cost_per_run_usd > 0)?.model ??
+        models.find((m) => m.cost_per_run_usd != null && m.cost_per_run_usd > 0)?.model ??
+        models[models.length - 1].model;
+      setBaselineModelName(nextBase);
+    }
+  }, [models, baselineModelName]);
 
   const activeModel: ModelRunEconomics | undefined =
     models.find((m) => m.model === selectedModel) ?? models[0];
@@ -612,9 +641,9 @@ export function OrgCostAnalyzer({
                       Preview Pro Desk
                     </button>
                   )}
-                  <a href="#desk-access" className="drawer-gate-link">
+                  <Link href="/rankings/desk" className="drawer-gate-link">
                     Desk Key access →
-                  </a>
+                  </Link>
                 </div>
               </div>
             )}
