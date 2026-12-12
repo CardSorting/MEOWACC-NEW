@@ -1,0 +1,413 @@
+// [LAYER: DOMAIN]
+//! Pure organization accounts, team seats, audit log, reconciliation guarantees, and
+//! quarterly/annual FinOps accounting contracts (0% I/O).
+
+use chrono::{DateTime, TimeZone, Utc};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountTier {
+    Solo,
+    Studio,
+    Enterprise,
+}
+
+impl AccountTier {
+    pub fn default_seat_limit(self) -> usize {
+        match self {
+            Self::Solo => 1,
+            Self::Studio => 15,
+            Self::Enterprise => 250,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Solo => "Solo Maker",
+            Self::Studio => "Small Studio",
+            Self::Enterprise => "Enterprise Forward Deployment",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeatRole {
+    Owner,
+    Finance,
+    Lead,
+    Engineer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeatStatus {
+    Active,
+    Invited,
+    Idle,
+    Suspended,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrgAccount {
+    pub org_id: String,
+    pub name: String,
+    pub tier: AccountTier,
+    pub cost_center_code: String,
+    pub accounting_category: String,
+    pub monthly_budget_usd: f64,
+    pub seat_limit: usize,
+    /// Constant-time verified SHA-256 digest of the org's Desk Key; never serialized in API responses.
+    #[serde(default, skip_serializing)]
+    pub desk_key_sha256: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Internal durable representation preserving `desk_key_sha256` on disk snapshots.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredOrgAccount {
+    pub org_id: String,
+    pub name: String,
+    pub tier: AccountTier,
+    pub cost_center_code: String,
+    pub accounting_category: String,
+    pub monthly_budget_usd: f64,
+    pub seat_limit: usize,
+    pub desk_key_sha256: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl From<OrgAccount> for StoredOrgAccount {
+    fn from(o: OrgAccount) -> Self {
+        Self {
+            org_id: o.org_id,
+            name: o.name,
+            tier: o.tier,
+            cost_center_code: o.cost_center_code,
+            accounting_category: o.accounting_category,
+            monthly_budget_usd: o.monthly_budget_usd,
+            seat_limit: o.seat_limit,
+            desk_key_sha256: o.desk_key_sha256,
+            created_at: o.created_at,
+        }
+    }
+}
+
+impl From<StoredOrgAccount> for OrgAccount {
+    fn from(s: StoredOrgAccount) -> Self {
+        Self {
+            org_id: s.org_id,
+            name: s.name,
+            tier: s.tier,
+            cost_center_code: s.cost_center_code,
+            accounting_category: s.accounting_category,
+            monthly_budget_usd: s.monthly_budget_usd,
+            seat_limit: s.seat_limit,
+            desk_key_sha256: s.desk_key_sha256,
+            created_at: s.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamSeat {
+    pub seat_id: String,
+    pub org_id: String,
+    pub display_handle: String,
+    pub role: SeatRole,
+    pub department: String,
+    pub status: SeatStatus,
+    pub monthly_budget_cap_usd: Option<f64>,
+    /// Salted non-PII install identifier linking telemetry turns to this seat.
+    pub install_hash: String,
+    pub created_at: DateTime<Utc>,
+    pub last_active_ms: Option<u64>,
+}
+
+/// Immutable governance audit log entry for seat provisioning, cap edits, reclamation, and key rotation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrgAuditEntry {
+    pub id: String,
+    pub org_id: String,
+    pub action: String,
+    pub actor: String,
+    pub detail: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateOrgRequest {
+    pub name: String,
+    #[serde(default = "default_studio_tier")]
+    pub tier: AccountTier,
+    #[serde(default)]
+    pub cost_center_code: Option<String>,
+    #[serde(default)]
+    pub accounting_category: Option<String>,
+    #[serde(default)]
+    pub monthly_budget_usd: Option<f64>,
+    #[serde(default)]
+    pub owner_handle: Option<String>,
+    #[serde(default)]
+    pub owner_department: Option<String>,
+}
+
+fn default_studio_tier() -> AccountTier {
+    AccountTier::Studio
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CreatedOrgResponse {
+    pub org: OrgAccount,
+    pub owner_seat: TeamSeat,
+    /// Returned exactly once at provisioning time; store securely.
+    pub desk_key: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RotatedKeyResponse {
+    pub org_id: String,
+    pub desk_key: String,
+    pub rotated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchReclaimResponse {
+    pub org_id: String,
+    pub reclaimed_count: usize,
+    pub reclaimed_handles: Vec<String>,
+    pub freed_monthly_cap_usd: f64,
+    pub reclaimed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateSeatRequest {
+    pub display_handle: String,
+    #[serde(default = "default_engineer_role")]
+    pub role: SeatRole,
+    #[serde(default)]
+    pub department: Option<String>,
+    #[serde(default)]
+    pub monthly_budget_cap_usd: Option<f64>,
+    #[serde(default)]
+    pub install_hash: Option<String>,
+}
+
+fn default_engineer_role() -> SeatRole {
+    SeatRole::Engineer
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateSeatRequest {
+    #[serde(default)]
+    pub role: Option<SeatRole>,
+    #[serde(default)]
+    pub department: Option<String>,
+    #[serde(default)]
+    pub status: Option<SeatStatus>,
+    #[serde(default)]
+    pub monthly_budget_cap_usd: Option<Option<f64>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateOrgFinopsRequest {
+    #[serde(default)]
+    pub monthly_budget_usd: Option<f64>,
+    #[serde(default)]
+    pub cost_center_code: Option<String>,
+    #[serde(default)]
+    pub accounting_category: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum AccountingPeriod {
+    Q1,
+    Q2,
+    Q3,
+    Q4,
+    FY,
+}
+
+impl AccountingPeriod {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "Q1" => Some(Self::Q1),
+            "Q2" => Some(Self::Q2),
+            "Q3" => Some(Self::Q3),
+            "Q4" => Some(Self::Q4),
+            "FY" | "YEAR" | "ANNUAL" => Some(Self::FY),
+            _ => None,
+        }
+    }
+
+    pub fn months_in_period(self) -> u32 {
+        match self {
+            Self::FY => 12,
+            _ => 3,
+        }
+    }
+
+    pub fn label(self, year: i32) -> String {
+        match self {
+            Self::Q1 => format!("Q1 {year}"),
+            Self::Q2 => format!("Q2 {year}"),
+            Self::Q3 => format!("Q3 {year}"),
+            Self::Q4 => format!("Q4 {year}"),
+            Self::FY => format!("FY {year}"),
+        }
+    }
+
+    /// Returns `(start_ms, end_ms, prior_start_ms, prior_end_ms)` in UTC milliseconds.
+    pub fn utc_bounds(self, year: i32) -> (u64, u64, u64, u64) {
+        let (start_m, end_y, end_m, prior_y, prior_sm) = match self {
+            Self::Q1 => (1, year, 4, year - 1, 10),
+            Self::Q2 => (4, year, 7, year, 1),
+            Self::Q3 => (7, year, 10, year, 4),
+            Self::Q4 => (10, year + 1, 1, year, 7),
+            Self::FY => (1, year + 1, 1, year - 1, 1),
+        };
+        let start = Utc
+            .with_ymd_and_hms(year, start_m, 1, 0, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+            .max(0) as u64;
+        let end = Utc
+            .with_ymd_and_hms(end_y, end_m, 1, 0, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+            .max(0) as u64;
+        let prior_start = Utc
+            .with_ymd_and_hms(prior_y, prior_sm, 1, 0, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+            .max(0) as u64;
+        (
+            start,
+            end.saturating_sub(1),
+            prior_start,
+            start.saturating_sub(1),
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderSpendLine {
+    pub provider: String,
+    pub billing_mode: String,
+    pub gl_classification: String,
+    pub turns: u64,
+    pub verified_shipped_turns: u64,
+    pub metered_usd: f64,
+    pub productive_usd: f64,
+    pub failure_waste_usd: f64,
+    pub total_tokens: u64,
+    pub cached_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DepartmentChargeback {
+    pub department: String,
+    pub cost_center_code: String,
+    pub seat_count: usize,
+    pub active_seats: usize,
+    pub turns: u64,
+    pub verified_ship_rate: f64,
+    pub metered_usd: f64,
+    pub failure_waste_usd: f64,
+    /// Exact measured wall-clock wait hours across all turns in this department (zero guesses).
+    pub measured_wait_hours: f64,
+    pub verified_lines_shipped: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeatUtilizationEntry {
+    pub seat_id: String,
+    pub display_handle: String,
+    pub role: SeatRole,
+    pub department: String,
+    pub status: SeatStatus,
+    pub turns: u64,
+    pub verified_ship_rate: f64,
+    pub metered_usd: f64,
+    pub monthly_budget_cap_usd: Option<f64>,
+    pub budget_utilization_pct: Option<f64>,
+    pub cap_breached: bool,
+    pub reclamation_recommended: bool,
+}
+
+/// Automated operational & FinOps governance alert raised from real statement invariants.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpsGuardrailAlert {
+    pub kind: String,
+    pub severity: String,
+    pub headline: String,
+    pub action: String,
+}
+
+/// Mathematical reconciliation & privacy proofs attached to every quarterly accounting statement.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountingGuarantees {
+    /// True iff provider sum, productive+waste sum, and seat sum all equal `total_metered_api_usd` within $0.0001.
+    pub ledger_balanced: bool,
+    pub provider_sum_delta_usd: f64,
+    pub seat_sum_delta_usd: f64,
+    /// Number of turns with `BillingKind::Unknown` that require price verification before close.
+    pub unpriced_turns_count: u64,
+    pub honest_billing_verified: bool,
+    /// Statistical confidence (`turns / (turns + 25)`) so small pilots are never mistaken for mature benchmarks.
+    pub sample_confidence_pct: f64,
+    /// Exact minutes saved per verified shipped edit required to break even on API OPEX at $100/hr loaded cost.
+    pub break_even_minutes_at_100_hr: Option<f64>,
+    pub privacy_attestation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuarterlyOpsStatement {
+    pub org_id: String,
+    pub org_name: String,
+    pub tier: AccountTier,
+    pub cost_center_code: String,
+    pub accounting_category: String,
+    pub period_label: String,
+    pub period_start_iso: String,
+    pub period_end_iso: String,
+    pub progress_status: String,
+    pub progress_headline: String,
+    pub turns_total: u64,
+    pub verified_shipped_turns: u64,
+    pub verified_ship_rate: f64,
+    pub prior_verified_ship_rate: Option<f64>,
+    pub ci_verified_pass_rate: Option<f64>,
+    pub median_p50_ms: u64,
+    /// Exact measured wall-clock wait hours across all turns in the period (zero assumed constants).
+    pub measured_wait_hours: f64,
+    pub verified_lines_shipped: u64,
+    pub total_metered_api_usd: f64,
+    pub productive_compute_usd: f64,
+    pub failure_waste_usd: f64,
+    pub failure_waste_pct: f64,
+    pub local_zero_cost_turns: u64,
+    pub subscription_turns: u64,
+    pub cost_per_verified_shipped_turn_usd: Option<f64>,
+    pub cost_per_100_verified_lines_usd: Option<f64>,
+    pub period_budget_usd: f64,
+    pub budget_utilization_pct: f64,
+    pub provisioned_seats: usize,
+    pub active_seats: usize,
+    pub idle_seats: usize,
+    pub suspended_seats: usize,
+    pub seat_utilization_rate: f64,
+    pub reclaimable_seats: usize,
+    pub guarantees: AccountingGuarantees,
+    pub guardrails: Vec<OpsGuardrailAlert>,
+    pub provider_lines: Vec<ProviderSpendLine>,
+    pub department_chargebacks: Vec<DepartmentChargeback>,
+    pub seat_ledger: Vec<SeatUtilizationEntry>,
+    /// Full-ledger canonical SHA-256 covering metadata, all provider lines, chargebacks, and seat ledger rows.
+    pub statement_sha256: String,
+}

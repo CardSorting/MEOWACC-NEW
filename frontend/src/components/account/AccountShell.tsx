@@ -1,0 +1,67 @@
+// [LAYER: UI]
+'use client';
+
+import Link from 'next/link';
+import type { AuthSessionState } from '@/auth/types';
+import { CommandPalette } from '@/components/ops/CommandPalette';
+
+export type AccountSection = 'workspaces' | 'tokens' | 'sessions' | 'settings';
+
+export function AccountShell({
+  current,
+  mode,
+  session,
+}: {
+  current: AccountSection;
+  mode: 'loading' | 'live' | 'preview';
+  session: AuthSessionState;
+}) {
+  const activeWs =
+    session.workspaces.find((w) => w.org_id === session.active_org_id) ??
+    session.workspaces[0] ??
+    null;
+
+  return (
+    <div className="ws-shell-bar">
+      <div className="ws-shell-bar__inner">
+        <div className="ws-context-row">
+          <div className="ws-context-left">
+            <span
+              className={`ws-context-dot ${mode === 'live' && session.authenticated ? 'ws-context-dot--live' : ''}`}
+              aria-hidden="true"
+            />
+            <span className="ws-context-name">
+              {session.account ? session.account.display_name : 'MEOW/ACC Account'}
+            </span>
+            <span className="ws-context-meta">
+              {activeWs ? `${activeWs.name} · ${activeWs.cost_center_code}` : 'Not signed in'} ·{' '}
+              {mode === 'live' ? 'LIVE SESSION' : 'STATIC PREVIEW'}
+            </span>
+          </div>
+
+          <div className="ws-context-right">
+            <CommandPalette />
+            <Link href="/ops" className="acct-action-btn" style={{ padding: '6px 12px', fontSize: 13 }}>
+              Intelligence Ops →
+            </Link>
+          </div>
+        </div>
+
+        <nav className="ws-subnav" aria-label="Account sections">
+          <Link href="/account" aria-current={current === 'workspaces' ? 'page' : undefined}>
+            Workspaces
+          </Link>
+          <Link href="/account/tokens" aria-current={current === 'tokens' ? 'page' : undefined}>
+            API Tokens
+          </Link>
+          <Link href="/account/sessions" aria-current={current === 'sessions' ? 'page' : undefined}>
+            Active Sessions
+          </Link>
+          <Link href="/settings" aria-current={current === 'settings' ? 'page' : undefined}>
+            Settings
+          </Link>
+        </nav>
+      </div>
+    </div>
+  );
+}

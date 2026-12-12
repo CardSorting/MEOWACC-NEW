@@ -1,0 +1,734 @@
+/* [LAYER: UI] */
+/* Shared Stripe/Vercel-style Workspace Context Bar & Sub-Navigation Shell for /ops/* and /account/* */
+
+.ws-shell-bar {
+  background: rgba(255, 255, 255, 0.84);
+  border-bottom: 1px solid rgba(51, 9, 31, 0.12);
+}
+
+.ws-shell-bar__inner {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 12px var(--page-pad) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-context-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ws-context-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-context-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--signal-amber);
+  flex-shrink: 0;
+}
+
+.ws-context-dot--live {
+  background: var(--signal-green);
+}
+
+.ws-context-name {
+  font-family: var(--font-studio);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--plum-900);
+}
+
+.ws-context-select {
+  font-family: var(--font-studio);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--plum-900);
+  background: var(--blush-50);
+  border: 1px solid rgba(51, 9, 31, 0.18);
+  border-radius: 10px;
+  padding: 5px 10px;
+}
+
+.ws-context-meta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--plum-700);
+}
+
+.ws-context-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--blush-100);
+  border: 1px solid rgba(51, 9, 31, 0.12);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.ws-seg button {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--plum-700);
+  transition: background 0.16s var(--ease-out), color 0.16s var(--ease-out);
+}
+
+.ws-seg button:hover {
+  color: var(--plum-900);
+}
+
+.ws-seg button.is-active {
+  background: var(--ink);
+  color: var(--ivory);
+}
+
+.ws-subnav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: -1px;
+}
+
+.ws-subnav::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-subnav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 14px 11px;
+  text-decoration: none;
+  font-family: var(--font-studio);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--plum-700);
+  white-space: nowrap;
+  border-bottom: 2.5px solid transparent;
+  transition: color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
+}
+
+.ws-subnav a:hover {
+  color: var(--plum-900);
+}
+
+.ws-subnav a[aria-current="page"] {
+  color: var(--plum-900);
+  border-bottom-color: var(--pink-500);
+}
+
+.ws-subnav__badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 45, 141, 0.14);
+  color: var(--pink-700);
+}
+
+/* Actionable Intelligence Flow Strip (on /ops Overview) */
+.ops-flow-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ops-flow-step {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  border-radius: 18px;
+  padding: 20px 22px;
+  text-decoration: none;
+  color: var(--plum-900);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.ops-flow-step:hover {
+  border-color: var(--pink-500);
+  transform: translateY(-2px);
+}
+
+.ops-flow-step__metric {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--plum-900);
+  line-height: 1.1;
+}
+
+.ops-flow-step__metric--warn {
+  color: var(--pink-700);
+}
+
+.ops-flow-step__title {
+  font-family: var(--font-studio);
+  font-size: 17px;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.ops-flow-step__desc {
+  font-size: 14px;
+  color: var(--plum-700);
+  line-height: 1.45;
+  margin-top: 4px;
+}
+
+.ops-flow-step__cta {
+  font-family: var(--font-studio);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pink-700);
+}
+
+/* Focused Sub-Route Page Header */
+.ops-subpage-head {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: clamp(22px, 3vw, 34px) var(--page-pad) 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ops-subpage-head h1 {
+  font-family: var(--font-studio);
+  font-weight: 700;
+  font-size: clamp(26px, 3.4vw, 40px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--plum-900);
+}
+
+.ops-subpage-head p {
+  font-size: 15.5px;
+  color: var(--plum-700);
+  margin-top: 6px;
+  max-width: 62ch;
+}
+
+.ops-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.ops-search-input {
+  min-width: 240px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(51, 9, 31, 0.2);
+  background: #fff;
+  color: var(--plum-900);
+  font-family: var(--font-body);
+  font-size: 14.5px;
+}
+
+@media (max-width: 900px) {
+  .ops-flow-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .ws-shell-bar__inner {
+    padding-top: 8px;
+    gap: 8px;
+  }
+  .ws-context-row {
+    gap: 8px;
+  }
+  .ws-context-right {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 8px;
+  }
+  .ws-context-right::-webkit-scrollbar {
+    display: none;
+  }
+  .ws-seg button {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+  .ws-subnav a {
+    padding: 8px 11px 9px;
+    font-size: 13.5px;
+  }
+  .ops-hero {
+    padding-top: 16px !important;
+  }
+}
+
+@media print {
+  .ws-shell-bar {
+    display: none !important;
+  }
+}
+
+/* ───────── ⌘K Command Palette ───────── */
+.cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(51, 9, 31, 0.18);
+  background: #fff;
+  color: var(--plum-700);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: border-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
+}
+
+.cmd-trigger:hover {
+  border-color: var(--pink-500);
+  color: var(--plum-900);
+}
+
+.cmd-trigger kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--blush-100);
+  color: var(--plum-900);
+}
+
+.cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(5, 6, 10, 0.56);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: start center;
+  padding: clamp(48px, 10vh, 110px) 16px 24px;
+}
+
+.cmd-dialog {
+  width: 100%;
+  max-width: 600px;
+  background: var(--ink);
+  color: var(--ivory);
+  border-radius: 18px;
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  box-shadow: 0 32px 72px -20px rgba(5, 6, 10, 0.78);
+  overflow: hidden;
+}
+
+.cmd-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.16);
+}
+
+.cmd-input {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  color: var(--ivory);
+  font-family: var(--font-body);
+  font-size: 15.5px;
+}
+
+.cmd-input:focus {
+  outline: none;
+}
+
+.cmd-esc {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  color: var(--mist);
+}
+
+.cmd-list {
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cmd-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: var(--ivory);
+}
+
+.cmd-item.is-selected {
+  background: rgba(40, 73, 188, 0.34);
+}
+
+.cmd-item__title {
+  font-family: var(--font-studio);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.cmd-item__sub {
+  font-size: 12.5px;
+  color: var(--mist);
+  margin-top: 2px;
+}
+
+.cmd-item__group {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--peri);
+  white-space: nowrap;
+}
+
+.cmd-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--mist);
+  font-size: 14px;
+}
+
+/* ───────── /ops Operational Triage Cockpit ───────── */
+.ops-cockpit {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: clamp(18px, 2.6vw, 30px) var(--page-pad) clamp(32px, 4vw, 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ops-cockpit__bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ops-cockpit__bar h1 {
+  font-family: var(--font-studio);
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--plum-900);
+}
+
+.ops-cockpit__sub {
+  font-size: 14.5px;
+  color: var(--plum-700);
+  margin-top: 3px;
+}
+
+.ops-cockpit__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.88fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+.ops-triage-panel {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  border-radius: var(--radius-panel);
+  padding: clamp(18px, 2.2vw, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ops-triage-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ops-triage-panel__head h2 {
+  font-family: var(--font-studio);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--plum-900);
+}
+
+.ops-triage-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(51, 9, 31, 0.12);
+}
+
+.ops-triage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(51, 9, 31, 0.1);
+}
+
+.ops-triage-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.ops-triage-row__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ops-triage-row__title {
+  font-family: var(--font-studio);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--plum-900);
+}
+
+.ops-triage-row__desc {
+  font-size: 13.5px;
+  color: var(--plum-700);
+  line-height: 1.42;
+}
+
+.ops-triage-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ops-severity {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ops-severity--action {
+  background: rgba(255, 45, 141, 0.14);
+  color: var(--pink-700);
+}
+
+.ops-severity--watch {
+  background: rgba(255, 179, 64, 0.22);
+  color: #7c4a03;
+}
+
+.ops-severity--ok {
+  background: rgba(48, 209, 88, 0.16);
+  color: #136c2e;
+}
+
+/* ───────── /ops/guardrails Policy Console ───────── */
+.policy-list {
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.policy-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1.4fr) minmax(0, 0.9fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(51, 9, 31, 0.1);
+}
+
+.policy-row:last-child {
+  border-bottom: 0;
+}
+
+.policy-row__title {
+  font-family: var(--font-studio);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--plum-900);
+}
+
+.policy-row__desc {
+  font-size: 13.5px;
+  color: var(--plum-700);
+  margin-top: 2px;
+}
+
+.policy-row__reading {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--plum-900);
+}
+
+.policy-row__target {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--plum-700);
+  margin-top: 2px;
+}
+
+@media (max-width: 960px) {
+  .ops-cockpit__grid {
+    grid-template-columns: 1fr;
+  }
+  .policy-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+/* ───────── /ops/budgets Run-Rate Pace & FinOps Form ───────── */
+.pace-track {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+  overflow: visible;
+}
+
+.pace-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--signal-green);
+}
+
+.pace-fill--warn {
+  background: var(--pink-500);
+}
+
+.pace-marker {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2.5px;
+  background: var(--ivory);
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px rgba(5, 6, 10, 0.6);
+}
+
+.finops-qoq-strip {
+  font-size: 13px;
+  color: var(--mist);
+  border-top: 1px solid rgba(169, 185, 255, 0.16);
+  padding-top: 12px;
+}
+
+.finops-qoq-strip strong {
+  color: var(--ivory);
+  font-family: var(--font-mono);
+}
+
+.finops-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.finops-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.finops-field label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--plum-900);
+}
+
+.finops-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(51, 9, 31, 0.2);
+  background: #fff;
+  color: var(--plum-900);
+  font-family: var(--font-body);
+  font-size: 14.5px;
+}
+
+.finops-input--mono {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+}
+
+@media (max-width: 600px) {
+  .ops-cockpit {
+    padding-top: 12px;
+    gap: 12px;
+  }
+  .ops-cockpit__bar {
+    gap: 8px;
+  }
+  .ops-cockpit__bar h1 {
+    font-size: 22px;
+  }
+  .ops-cockpit__sub {
+    font-size: 13px;
+  }
+  .ops-subpage-head {
+    padding-top: 14px;
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+  .ops-subpage-head h1 {
+    font-size: 23px;
+  }
+  .ops-subpage-head p {
+    font-size: 13.5px;
+  }
+}

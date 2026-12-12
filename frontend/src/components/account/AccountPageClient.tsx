@@ -1,0 +1,318 @@
+// [LAYER: UI]
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { AccountTier } from '@/auth/types';
+import { useAuthSession } from '@/auth/useAuthSession';
+import { AccountShell } from './AccountShell';
+
+function initialsFor(name: string): string {
+  const parts = name
+    .replace(/\([^)]*\)/g, '')
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^A-Za-z0-9]/g, ''))
+    .filter(Boolean);
+  if (parts.length === 0) return 'MA';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function AccountPageClient() {
+  const auth = useAuthSession();
+
+  const [showNewWs, setShowNewWs] = useState(false);
+  const [wsName, setWsName] = useState('');
+  const [wsTier, setWsTier] = useState<AccountTier>('studio');
+  const [wsGl, setWsGl] = useState('GL-6420-AI');
+  const [wsBudget, setWsBudget] = useState('5000');
+  const [mintedWsKey, setMintedWsKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const copySecret = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(true);
+      setTimeout(() => setCopiedKey(false), 2000);
+    } catch {
+      setCopiedKey(false);
+    }
+  };
+
+  const handleCreateWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await auth.createWorkspace({
+      name: wsName,
+      tier: wsTier,
+      cost_center_code: wsGl || undefined,
+      monthly_budget_usd: Number(wsBudget) > 0 ? Number(wsBudget) : undefined,
+    });
+    if (res.ok) {
+      setWsName('');
+      setShowNewWs(false);
+      if (res.deskKey) setMintedWsKey(res.deskKey);
+    }
+  };
+
+  const account = auth.session.account;
+  const activeWs =
+    auth.session.workspaces.find((w) => w.org_id === auth.session.active_org_id) ??
+    auth.session.workspaces[0] ??
+    null;
+
+  return (
+    <>
+      <AccountShell current="workspaces" mode={auth.mode} session={auth.session} />
+
+      <div className="acct-main">
+        <div className="acct-top">
+          <h1>Workspaces &amp; identity.</h1>
+          <div className="acct-top__actions">
+            <Link href="/account/tokens" className="acct-action-btn">
+              API Tokens
+            </Link>
+            {auth.session.authenticated ? (
+              <button
+                type="button"
+                className="acct-action-btn acct-action-btn--primary"
+                onClick={() => void auth.logout()}
+                disabled={auth.busy}
+              >
+                Sign Out
+              </button>
+            ) : (
+              <Link href="/auth" className="acct-action-btn acct-action-btn--primary">
+                Sign In
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {auth.error && (
+          <div className="acct-notice acct-notice--error" role="alert">
+            {auth.error}
+          </div>
+        )}
+        {auth.notice && (
+          <div className="acct-notice" role="status">
+            {auth.notice}
+          </div>
+        )}
+
+        {!auth.session.authenticated || !account ? (
+          <section className="acct-signed-out">
+            <h2>Sign in to manage workspaces, tokens, and sessions.</h2>
+            <p>
+              Your browser does not currently hold an active MEOW/ACC session cookie. Sign in or
+              provision a new workspace to unlock Pro Desk rankings and multi-tenant OPEX
+              dashboards.
+            </p>
+            <div className="acct-top__actions">
+              <Link href="/auth" className="acct-action-btn acct-action-btn--primary">
+                Sign In
+              </Link>
+              <Link href="/auth?mode=signup" className="acct-action-btn">
+                Create Account
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <>
+            <section className="acct-plate" aria-label="Account identity and connected dashboards">
+              <div className="acct-identity">
+                <div className="acct-identity__left">
+                  <div className="acct-avatar" aria-hidden="true">
+                    {initialsFor(account.display_name)}
+                  </div>
+                  <div>
+                    <p className="acct-identity__name">{account.display_name}</p>
+                    <div className="acct-identity__meta">
+                      <span>{account.email}</span>
+                      <span>{account.account_id}</span>
+                      <span>ROLE · {account.role.toUpperCase()}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="acct-badges">
+                  <span className="acct-pill acct-pill--green">PRO DESK ACTIVE</span>
+                  {activeWs && (
+                    <span className="acct-pill">
+                      {activeWs.cost_center_code} · {activeWs.tier.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="acct-launchpad">
+                <Link href="/ops" className="acct-launch-item">
+                  <span className="acct-launch-item__title">Intelligence Ops →</span>
+                  <span className="acct-launch-item__sub">
+                    Executive pulse, CFO break-even proof, team seats, and quarterly OPEX packets.
+                  </span>
+                  <span className="acct-launch-item__spec">
+                    {activeWs ? activeWs.name : 'Workspace'} · {account.settings.default_accounting_period}
+                  </span>
+                </Link>
+
+                <Link href="/rankings" className="acct-launch-item">
+                  <span className="acct-launch-item__title">Velocity Rankings →</span>
+                  <span className="acct-launch-item__sub">
+                    24h/7d live tape, blended org routing frontier, and weekly drift alerts.
+                  </span>
+                  <span className="acct-launch-item__spec">
+                    DEFAULT LENS · {account.settings.default_rankings_lens.toUpperCase()}
+                  </span>
+                </Link>
+
+                <Link href="/settings" className="acct-launch-item">
+                  <span className="acct-launch-item__title">FinOps &amp; Preferences →</span>
+                  <span className="acct-launch-item__sub">
+                    Calibrate engineering rate, waste alert ceiling, and Give-to-Get opt-in.
+                  </span>
+                  <span className="acct-launch-item__spec">
+                    ${account.settings.blended_eng_rate_usd}/HR · ALERT &gt;
+                    {account.settings.target_waste_tax_alert_pct}% WASTE
+                  </span>
+                </Link>
+              </div>
+            </section>
+
+            <section className="acct-section" aria-label="Organization workspaces">
+              <div className="acct-section__head">
+                <div>
+                  <h2>Workspaces ({auth.session.workspaces.length})</h2>
+                  <p className="acct-section__sub">
+                    Switch active accounting contexts across Solo, Small Studio, and Enterprise
+                    units.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="acct-action-btn acct-action-btn--primary"
+                  onClick={() => setShowNewWs((v) => !v)}
+                >
+                  {showNewWs ? 'Close Form' : '+ New Workspace'}
+                </button>
+              </div>
+
+              {mintedWsKey && (
+                <div
+                  className="acct-token-reveal"
+                  style={{ background: '#05060a', color: '#f7faff' }}
+                >
+                  <strong style={{ fontSize: 13.5 }}>
+                    One-time Organization Desk Key for your new workspace:
+                  </strong>
+                  <div className="acct-token-reveal__code">
+                    <span>{mintedWsKey}</span>
+                    <button
+                      type="button"
+                      className="acct-submit-sm"
+                      onClick={() => void copySecret(mintedWsKey)}
+                    >
+                      {copiedKey ? 'Copied' : 'Copy Key'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {showNewWs && (
+                <form className="acct-drawer" onSubmit={(e) => void handleCreateWorkspace(e)}>
+                  <div className="acct-drawer-grid">
+                    <div className="acct-field">
+                      <label htmlFor="ws-name">Workspace name</label>
+                      <input
+                        id="ws-name"
+                        type="text"
+                        required
+                        className="acct-input"
+                        placeholder="Forward Deployment Team"
+                        value={wsName}
+                        onChange={(e) => setWsName(e.target.value)}
+                      />
+                    </div>
+                    <div className="acct-field">
+                      <label htmlFor="ws-tier">Scale</label>
+                      <select
+                        id="ws-tier"
+                        className="acct-select"
+                        value={wsTier}
+                        onChange={(e) => setWsTier(e.target.value as AccountTier)}
+                      >
+                        <option value="solo">Solo (1 seat)</option>
+                        <option value="studio">Studio (25 seats)</option>
+                        <option value="enterprise">Enterprise (500 seats)</option>
+                      </select>
+                    </div>
+                    <div className="acct-field">
+                      <label htmlFor="ws-gl">GL Cost Center</label>
+                      <input
+                        id="ws-gl"
+                        type="text"
+                        className="acct-input acct-input--mono"
+                        value={wsGl}
+                        onChange={(e) => setWsGl(e.target.value)}
+                      />
+                    </div>
+                    <div className="acct-field">
+                      <label htmlFor="ws-budget">Monthly Cap ($)</label>
+                      <input
+                        id="ws-budget"
+                        type="number"
+                        min={50}
+                        step={50}
+                        className="acct-input acct-input--mono"
+                        value={wsBudget}
+                        onChange={(e) => setWsBudget(e.target.value)}
+                      />
+                    </div>
+                    <button type="submit" className="acct-submit-sm" disabled={auth.busy}>
+                      Provision
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="acct-ledger">
+                <div className="acct-ws-row acct-ws-row--head" aria-hidden="true">
+                  <span>Workspace</span>
+                  <span>Tier</span>
+                  <span>Cost Center</span>
+                  <span>Seat Cap</span>
+                  <span>Status</span>
+                </div>
+                {auth.session.workspaces.map((ws) => (
+                  <div className="acct-ws-row" key={ws.org_id}>
+                    <div>
+                      <div className="acct-ws-name">{ws.name}</div>
+                      <div className="acct-ws-id">{ws.org_id}</div>
+                    </div>
+                    <span className="acct-mono">{ws.tier.toUpperCase()}</span>
+                    <span className="acct-mono">{ws.cost_center_code}</span>
+                    <span className="acct-mono">{ws.seat_limit} seats</span>
+                    <div>
+                      {ws.active ? (
+                        <span className="acct-ws-active-tag">ACTIVE</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="acct-ws-switch-btn"
+                          disabled={auth.busy}
+                          onClick={() => void auth.switchWorkspace(ws.org_id)}
+                        >
+                          Switch Active
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

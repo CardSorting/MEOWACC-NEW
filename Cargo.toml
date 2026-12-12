@@ -1,0 +1,35 @@
+# [LAYER: INFRASTRUCTURE]
+[package]
+name = "meowacc"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "MEOW/ACC publishing studio backend & static asset server following GALXAI 5-layer Joyzoning"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+axum = { version = "0.7" }
+tower = { version = "0.4", features = ["util"] }
+uuid = { version = "=1.16.0", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "1"
+parking_lot = "0.12"
+flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
+async-stream = "0.3"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3.2"
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "unpacked"

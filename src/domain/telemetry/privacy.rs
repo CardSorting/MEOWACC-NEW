@@ -1,0 +1,156 @@
+// [LAYER: DOMAIN]
+//! Zero-PII / Zero-Source-Code runtime privacy firewall for telemetry envelopes.
+//!
+//! Guarantees that prompts, assistant prose, source code, file paths, secrets, emails,
+//! and untruthful billing numbers are rejected before entering buffers, streams, or shards.
+
+use crate::domain::errors::StudioError;
+use crate::domain::telemetry::types::{BillingKind, TelemetryEvent, TELEMETRY_SCHEMA_V2};
+
+const MAX_SHORT_FIELD_LEN: usize = 96;
+const MAX_TOOL_SUMMARIES_PER_EVENT: usize = 64;
+
+const FORBIDDEN_SECRET_PATTERNS: &[&str] = &[
+    "sk-",
+    "pk_live_",
+    "rk_live_",
+    "ghp_",
+    "gho_",
+    "github_pat_",
+    "akia",
+    "bearer ",
+    "-----begin",
+    "xoxb-",
+    "aiza",
+];
+
+const FORBIDDEN_PATH_PATTERNS: &[&str] = &[
+    "/users/",
+    "/home/",
+    "/var/",
+    "/etc/",
+    "/private/",
+    "c:\\",
+    "d:\\",
+    "\\\\",
+];
+
+fn validate_structural_token(field: &str, value: &str, required: bool) -> Result<(), StudioError> {
+    let trimmed = value.trim();
+    if required && trimmed.is_empty() {
+        return Err(StudioError::BadRequest(format!(
+            "telemetry field '{field}' is required"
+        )));
+    }
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > MAX_SHORT_FIELD_LEN {
+        return Err(StudioError::Forbidden(format!(
+            "privacy_violation: field '{field}' exceeds {MAX_SHORT_FIELD_LEN} chars (no prose/code allowed)"
+        )));
+    }
+    if trimmed.contains('\n') || trimmed.contains('\r') || trimmed.contains('\0') {
+        return Err(StudioError::Forbidden(format!(
+            "privacy_violation: field '{field}' contains multiline or control characters"
+        )));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for pat in FORBIDDEN_SECRET_PATTERNS {
+        if lower.contains(pat) {
+            return Err(StudioError::Forbidden(format!(
+                "privacy_violation: field '{field}' matches credential/secret pattern"
+            )));
+        }
+    }
+    for pat in FORBIDDEN_PATH_PATTERNS {
+        if lower.contains(pat) {
+            return Err(StudioError::Forbidden(format!(
+                "privacy_violation: field '{field}' contains local filesystem path"
+            )));
+        }
+    }
+    // Reject email addresses (`local@domain.tld`)
+    if let Some((local, domain)) = trimmed.split_once('@') {
+        if !local.is_empty() && domain.contains('.') && !domain.contains(' ') {
+            return Err(StudioError::Forbidden(format!(
+                "privacy_violation: field '{field}' appears to contain an email address"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validates structural integrity, honest billing invariants, and strict zero-PII bounds.
+pub fn validate_zero_pii_event(event: &TelemetryEvent) -> Result<(), StudioError> {
+    if event.schema != TELEMETRY_SCHEMA_V2 {
+        return Err(StudioError::BadRequest(format!(
+            "unsupported telemetry schema '{}': expected '{TELEMETRY_SCHEMA_V2}'",
+            event.schema
+        )));
+    }
+    if event.privacy_class != "structural_only" {
+        return Err(StudioError::Forbidden(
+            "privacy_violation: privacyClass must be 'structural_only'".to_string(),
+        ));
+    }
+    if event.timestamp_ms == 0 {
+        return Err(StudioError::BadRequest(
+            "timestampMs must be a positive Unix epoch millisecond timestamp".to_string(),
+        ));
+    }
+
+    validate_structural_token("eventId", &event.event_id, true)?;
+    validate_structural_token("turnId", &event.turn_id, true)?;
+    validate_structural_token("provider", &event.provider, true)?;
+    validate_structural_token("model", &event.model, true)?;
+    validate_structural_token("runtimeVersion", &event.runtime_version, false)?;
+    validate_structural_token("appVersion", &event.app_version, false)?;
+    validate_structural_token("arch", &event.arch, false)?;
+    validate_structural_token("osFamily", &event.os_family, false)?;
+    validate_structural_token("clientInstallHash", &event.client_install_hash, false)?;
+    validate_structural_token("sessionHash", &event.session_hash, false)?;
+
+    if event.dag.tool_summaries.len() > MAX_TOOL_SUMMARIES_PER_EVENT {
+        return Err(StudioError::BadRequest(format!(
+            "toolSummaries count exceeds cap {MAX_TOOL_SUMMARIES_PER_EVENT}"
+        )));
+    }
+    for tool in &event.dag.tool_summaries {
+        validate_structural_token("toolSummary.name", &tool.name, true)?;
+        if !tool
+            .name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+        {
+            return Err(StudioError::Forbidden(format!(
+                "privacy_violation: tool name '{}' must be canonical identifier only",
+                tool.name
+            )));
+        }
+    }
+
+    // Codewhale Honest Billing invariant: only `metered` turns may carry USD cost, and it must be finite >= 0.
+    if let Some(usd) = event.tokens.estimated_usd {
+        if !usd.is_finite() || !(0.0..=10_000.0).contains(&usd) {
+            return Err(StudioError::BadRequest(
+                "estimatedUsd must be finite and within [0, 10000]".to_string(),
+            ));
+        }
+        if event.tokens.billing_kind != BillingKind::Metered {
+            return Err(StudioError::BadRequest(
+                "honest_billing_violation: estimatedUsd must be omitted when billingKind is not 'metered'".to_string(),
+            ));
+        }
+    }
+
+    if event.tokens.cached_prompt_tokens > event.tokens.prompt_tokens
+        && event.tokens.prompt_tokens > 0
+    {
+        return Err(StudioError::BadRequest(
+            "cachedPromptTokens cannot exceed promptTokens".to_string(),
+        ));
+    }
+
+    Ok(())
+}

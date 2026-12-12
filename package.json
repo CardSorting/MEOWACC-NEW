@@ -1,28 +1,21 @@
 {
-  "name": "meowacc-studio",
+  "name": "meowacc",
   "version": "0.1.0",
-  "private": true,
+  "description": "MEOW/ACC publishing studio — Rust Axum backend, Cloudflare Edge Worker, and split Next.js frontend",
   "type": "module",
-  "scripts": {
-    "dev": "next dev --turbopack",
-    "build": "next build --webpack",
-    "start": "npx serve out",
-    "typecheck": "tsc --noEmit",
-    "deploy:cf": "npm run build && wrangler deploy"
-  },
-  "dependencies": {
-    "next": "16.3.7",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
-  },
-  "devDependencies": {
-    "@types/node": "20.16.10",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "typescript": "5.6.3",
-    "wrangler": "^4.147.0"
-  },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "scripts": {
+    "fmt:check": "cargo fmt --all -- --check",
+    "lint:clippy": "cargo clippy --all-targets --no-deps -- -D warnings",
+    "test": "cargo test",
+    "build:frontend": "cd frontend && npm run build",
+    "verify:frontend": "cd frontend && npm run typecheck && npm run build",
+    "verify:worker": "node frontend/node_modules/typescript/bin/tsc -p cloudflare/tsconfig.json --noEmit && node --test cloudflare/tests/*.test.mjs",
+    "verify": "npm run fmt:check && npm run lint:clippy && npm test && npm run verify:frontend && npm run verify:worker",
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev:backend": "cargo run -- serve --bind 127.0.0.1:8080 --data-dir .meowacc-local --ui-dist frontend/out --local",
+    "deploy:worker": "cd cloudflare && npx wrangler deploy"
   }
 }

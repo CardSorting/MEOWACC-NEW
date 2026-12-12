@@ -1,0 +1,701 @@
+// [LAYER: DOMAIN]
+//! Six-pillar streaming telemetry domain types derived from HEAV3NS-MICRO runtime receipts.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::plumbing::LatencyPercentiles;
+
+pub const TELEMETRY_SCHEMA_V2: &str = "heav3ns.telemetry/v2";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnOutcome {
+    Completed,
+    Cancelled,
+    Deferred,
+    Failed,
+    RolledBack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnKind {
+    Interactive,
+    Autonomous,
+    Inspect,
+    Repair,
+    PodSwarm,
+}
+
+impl Default for TurnKind {
+    fn default() -> Self {
+        Self::Interactive
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BillingKind {
+    Metered,
+    LocalNoBill,
+    Subscription,
+    Unknown,
+}
+
+impl Default for BillingKind {
+    fn default() -> Self {
+        Self::Unknown
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrefixStabilityKind {
+    PinnedInitial,
+    Stable,
+    Repinned,
+    Drift,
+}
+
+impl Default for PrefixStabilityKind {
+    fn default() -> Self {
+        Self::PinnedInitial
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PostureKind {
+    Ask,
+    AcceptEdits,
+    Auto,
+}
+
+impl Default for PostureKind {
+    fn default() -> Self {
+        Self::AcceptEdits
+    }
+}
+
+/// Pillar 1: Execution Flow & Latency Waterfall attribution.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutionFlowMetrics {
+    pub outcome: TurnOutcome,
+    #[serde(default)]
+    pub turn_kind: TurnKind,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttft_ms: Option<u64>,
+    #[serde(default)]
+    pub llm_rounds: usize,
+    #[serde(default)]
+    pub llm_wait_ms: u64,
+    #[serde(default)]
+    pub tool_exec_ms: u64,
+    #[serde(default)]
+    pub cas_ms: u64,
+    #[serde(default)]
+    pub approval_wait_ms: u64,
+}
+
+/// Per-tool canonical execution summary (never raw arguments, paths, or output text).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolMetricSummary {
+    pub name: String,
+    pub calls: usize,
+    pub successes: usize,
+    #[serde(default)]
+    pub denied: usize,
+    #[serde(default)]
+    pub truncated: usize,
+    #[serde(default)]
+    pub total_duration_ms: u64,
+    #[serde(default)]
+    pub max_duration_ms: u64,
+}
+
+/// Pillar 2: MEOW DAG Concurrency & Tool Mechanics.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DagAndToolsMetrics {
+    #[serde(default)]
+    pub tools_run: usize,
+    #[serde(default)]
+    pub parallel_tool_rounds: usize,
+    #[serde(default)]
+    pub max_parallel_tools: usize,
+    #[serde(default)]
+    pub coalesced_reads: usize,
+    #[serde(default)]
+    pub serialized_edges: usize,
+    #[serde(default)]
+    pub retries: usize,
+    #[serde(default)]
+    pub tool_summaries: Vec<ToolMetricSummary>,
+}
+
+/// Pillar 3: KV-Cache Economics & Honest Token Metering.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenAndCacheMetrics {
+    #[serde(default)]
+    pub prompt_tokens: u64,
+    #[serde(default)]
+    pub cached_prompt_tokens: u64,
+    #[serde(default)]
+    pub completion_tokens: u64,
+    #[serde(default)]
+    pub reasoning_tokens: u64,
+    #[serde(default)]
+    pub tokens_exact: bool,
+    #[serde(default)]
+    pub billing_kind: BillingKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_usd: Option<f64>,
+    #[serde(default)]
+    pub prefix_status: PrefixStabilityKind,
+    #[serde(default)]
+    pub compaction_triggered: bool,
+    #[serde(default)]
+    pub compaction_input_tokens: u64,
+    #[serde(default)]
+    pub compaction_output_tokens: u64,
+}
+
+/// Pillar 4: Development Ergonomics & Zero-Warm Roundtrip Reduction.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ErgonomicsMetrics {
+    #[serde(default)]
+    pub posture: PostureKind,
+    #[serde(default)]
+    pub approvals_requested: usize,
+    #[serde(default)]
+    pub approvals_granted: usize,
+    #[serde(default)]
+    pub approvals_denied: usize,
+    #[serde(default)]
+    pub stale_file_saves: usize,
+    #[serde(default)]
+    pub read_before_write_guards: usize,
+    #[serde(default)]
+    pub direct_fast_path_hits: u64,
+    #[serde(default)]
+    pub fresh_cache_hits: u64,
+    #[serde(default)]
+    pub not_modified_304_hits: u64,
+    #[serde(default)]
+    pub negative_cache_hits: u64,
+    #[serde(default)]
+    pub single_flight_coalesced: u64,
+    #[serde(default)]
+    pub subprocesses_avoided: u64,
+    #[serde(default)]
+    pub origin_loads: u64,
+    #[serde(default)]
+    pub lane_rejections: u64,
+    #[serde(default)]
+    pub active_pods: usize,
+}
+
+/// Pillar 5: Transactional Safety & Verified Work Shipped (CAS + Sandbox + CI Gate).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SafetyAndOutcomeMetrics {
+    #[serde(default)]
+    pub files_changed_count: usize,
+    #[serde(default)]
+    pub lines_added: usize,
+    #[serde(default)]
+    pub lines_removed: usize,
+    #[serde(default)]
+    pub cas_snapshot_created: bool,
+    #[serde(default)]
+    pub cas_undo_invoked: bool,
+    #[serde(default)]
+    pub commands_run: usize,
+    #[serde(default)]
+    pub commands_sandboxed: usize,
+    #[serde(default)]
+    pub commands_failed: usize,
+    #[serde(default)]
+    pub ci_gate_ran: bool,
+    #[serde(default)]
+    pub ci_gate_passed: bool,
+    #[serde(default)]
+    pub ci_gate_blocking_count: usize,
+    #[serde(default)]
+    pub ci_gate_duration_ms: u64,
+}
+
+fn default_schema() -> String {
+    TELEMETRY_SCHEMA_V2.to_string()
+}
+
+fn default_privacy_class() -> String {
+    "structural_only".to_string()
+}
+
+/// Canonical zero-PII streaming telemetry envelope emitted by `HEAV3NS-MICRO`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryEvent {
+    #[serde(default = "default_schema")]
+    pub schema: String,
+    pub event_id: String,
+    pub turn_id: String,
+    #[serde(default)]
+    pub frame_index: u64,
+    pub timestamp_ms: u64,
+    pub provider: String,
+    pub model: String,
+    #[serde(default)]
+    pub runtime_version: String,
+    #[serde(default)]
+    pub app_version: String,
+    #[serde(default)]
+    pub arch: String,
+    #[serde(default)]
+    pub os_family: String,
+    #[serde(default)]
+    pub client_install_hash: String,
+    #[serde(default)]
+    pub session_hash: String,
+    #[serde(default = "default_privacy_class")]
+    pub privacy_class: String,
+    pub execution: ExecutionFlowMetrics,
+    #[serde(default)]
+    pub dag: DagAndToolsMetrics,
+    #[serde(default)]
+    pub tokens: TokenAndCacheMetrics,
+    #[serde(default)]
+    pub ergonomics: ErgonomicsMetrics,
+    #[serde(default)]
+    pub safety: SafetyAndOutcomeMetrics,
+}
+
+impl TelemetryEvent {
+    /// Deterministic case-normalized partition key balancing time locality with model/provider clustering.
+    pub fn partition_key(&self) -> String {
+        format!(
+            "{}:{}",
+            self.provider.trim().to_ascii_lowercase(),
+            self.model.trim().to_ascii_lowercase()
+        )
+    }
+}
+
+/// Descriptor for a sealed compressed telemetry shard stored in `R2ObjectStore`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelemetryShardDescriptor {
+    pub bucket: String,
+    pub shard_id: usize,
+    pub seq: u64,
+    pub r2_key: String,
+    pub format_version: u16,
+    pub encoding: u8,
+    pub key_interned: bool,
+    pub record_count: usize,
+    pub byte_size: usize,
+    pub raw_byte_size: usize,
+    pub min_timestamp_ms: u64,
+    pub max_timestamp_ms: u64,
+    pub crc32: u32,
+    pub sha256: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TelemetryShardManifest {
+    pub schema_version: u32,
+    pub shard_count_modulus: usize,
+    pub total_records: usize,
+    pub total_bytes: usize,
+    pub total_raw_bytes: usize,
+    pub compression_ratio: f64,
+    pub created_at: DateTime<Utc>,
+    pub shards: Vec<TelemetryShardDescriptor>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TelemetryQuery {
+    pub from_ms: Option<u64>,
+    pub to_ms: Option<u64>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub outcome: Option<TurnOutcome>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TelemetryQueryResult {
+    pub events: Vec<TelemetryEvent>,
+    pub total_matched: usize,
+    pub shards_total: usize,
+    pub shards_pruned_by_header: usize,
+    pub shards_pruned_by_partition: usize,
+    pub shards_scanned: usize,
+    pub decompressed_bytes: usize,
+    pub hot_buffer_matched: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct IngestBatchReport {
+    pub accepted: usize,
+    pub deduplicated: usize,
+    pub rejected_privacy: usize,
+    pub rejected_invalid: usize,
+    pub sealed_shards: usize,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CompactionSummary {
+    pub buckets_compacted: usize,
+    pub shards_merged: usize,
+    pub shards_removed: usize,
+    pub bytes_before: usize,
+    pub bytes_after: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolRollupEntry {
+    pub name: String,
+    pub calls: u64,
+    pub successes: u64,
+    pub denied: u64,
+    pub truncated: u64,
+    pub success_rate: f64,
+    pub mean_duration_ms: f64,
+    pub max_duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfidenceTier {
+    Preliminary,
+    Emerging,
+    Established,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BottleneckKind {
+    LlmWait,
+    ToolExec,
+    CasIo,
+    ApprovalWait,
+    CacheDrift,
+    Balanced,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScoreBreakdown {
+    pub verified_ship_pts: f64,
+    pub cache_discipline_pts: f64,
+    pub responsiveness_pts: f64,
+    pub dag_parallelism_pts: f64,
+    pub low_friction_pts: f64,
+    pub raw_score: f64,
+    pub confidence_adjusted_score: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RankingSortBy {
+    #[default]
+    Zenith,
+    Tokens,
+    ShipRate,
+    Latency,
+    KvCache,
+    Friction,
+    Efficiency,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RankingWindow {
+    #[serde(rename = "24h")]
+    Last24h,
+    #[serde(rename = "7d")]
+    Last7d,
+    #[serde(rename = "30d")]
+    Last30d,
+    #[default]
+    All,
+}
+
+impl RankingWindow {
+    pub fn duration_ms(self) -> Option<u64> {
+        match self {
+            Self::Last24h => Some(24 * 60 * 60 * 1000),
+            Self::Last7d => Some(7 * 24 * 60 * 60 * 1000),
+            Self::Last30d => Some(30 * 24 * 60 * 60 * 1000),
+            Self::All => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PredictabilityGrade {
+    Steady,
+    Spiky,
+    Volatile,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkdayProjection {
+    pub turns_per_day: u32,
+    pub total_wait_minutes: f64,
+    pub expected_shipped_turns: u32,
+    pub expected_interruptions: u32,
+    pub estimated_daily_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RankingsQuery {
+    #[serde(default)]
+    pub sort_by: RankingSortBy,
+    #[serde(default)]
+    pub window: RankingWindow,
+    pub turn_kind: Option<TurnKind>,
+    pub arch: Option<String>,
+    pub min_turns: Option<u64>,
+}
+
+/// Six-pillar ranking entry for a `(provider, model)` pair — goes far beyond OpenRouter token volume.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelRankingEntry {
+    pub provider: String,
+    pub model: String,
+    pub rank_zenith: usize,
+    pub rank_tokens: usize,
+    pub rank_delta_vs_tokens: i32,
+    pub turns: u64,
+    pub completed_turns: u64,
+    pub sample_confidence: f64,
+    pub confidence_tier: ConfidenceTier,
+    pub verified_ship_rate: f64,
+    pub ci_gate_pass_rate: Option<f64>,
+    pub turn_latency: LatencyPercentiles,
+    pub ttft_latency: LatencyPercentiles,
+    pub tail_jitter_ratio: f64,
+    pub predictability_grade: PredictabilityGrade,
+    pub llm_wait_share: f64,
+    pub tool_exec_share: f64,
+    pub cas_overhead_share: f64,
+    pub approval_wait_share: f64,
+    pub overhead_share: f64,
+    pub avg_llm_rounds: f64,
+    pub avg_max_parallel_tools: f64,
+    pub coalesced_reads_per_turn: f64,
+    pub total_prompt_tokens: u64,
+    pub total_cached_prompt_tokens: u64,
+    pub total_completion_tokens: u64,
+    pub avg_total_tokens_per_turn: f64,
+    pub kv_cache_hit_rate: f64,
+    pub kv_prefix_stability_rate: f64,
+    pub verified_lines_changed: u64,
+    pub tokens_per_verified_line: Option<f64>,
+    pub ergonomic_friction_per_100_turns: f64,
+    pub metered_usd_total: f64,
+    pub local_no_bill_turns: u64,
+    pub subscription_turns: u64,
+    pub unknown_billing_turns: u64,
+    pub score_breakdown: ScoreBreakdown,
+    pub zenith_velocity_score: f64,
+    pub workday_40_turns: WorkdayProjection,
+    pub archetype: String,
+    pub dominant_bottleneck: BottleneckKind,
+    pub take_home: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TurnStorySnapshot {
+    pub event_id: String,
+    pub provider: String,
+    pub model: String,
+    pub outcome: TurnOutcome,
+    pub duration_ms: u64,
+    pub ttft_ms: Option<u64>,
+    pub llm_rounds: usize,
+    pub llm_wait_ms: u64,
+    pub tool_exec_ms: u64,
+    pub cas_ms: u64,
+    pub approval_wait_ms: u64,
+    pub max_parallel_tools: usize,
+    pub coalesced_reads: usize,
+    pub retries: usize,
+    pub total_tokens: u64,
+    pub cached_prompt_tokens: u64,
+    pub kv_cache_hit_rate: f64,
+    pub prefix_status: PrefixStabilityKind,
+    pub files_changed_count: usize,
+    pub lines_added: usize,
+    pub lines_removed: usize,
+    pub ci_gate_passed: bool,
+    pub ci_gate_ran: bool,
+    pub cas_undo_invoked: bool,
+    pub subprocesses_avoided: u64,
+    pub estimated_usd: Option<f64>,
+    pub billing_kind: BillingKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PedagogicalTakeHome {
+    pub id: String,
+    pub pillar: String,
+    pub headline: String,
+    pub evidence: String,
+    pub rule: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HeroStoriesResponse {
+    pub schema: String,
+    pub source: String,
+    pub total_turns_observed: u64,
+    pub champion_turn: Option<TurnStorySnapshot>,
+    pub token_mill_turn: Option<TurnStorySnapshot>,
+    pub take_homes: Vec<PedagogicalTakeHome>,
+    pub storage: StorageCodecTelemetry,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrendPoint {
+    pub label: String,
+    pub bucket_start_ms: u64,
+    pub turns: u64,
+    pub verified_ship_rate: f64,
+    pub p50_ms: u64,
+    pub kv_cache_hit_rate: f64,
+    pub total_tokens: u64,
+    pub zenith_velocity_score: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrendAlert {
+    pub kind: String,
+    pub severity: String,
+    pub provider: String,
+    pub model: String,
+    pub headline: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelTrendSummary {
+    pub provider: String,
+    pub model: String,
+    pub recent_score: f64,
+    pub prior_score: f64,
+    pub score_delta: f64,
+    pub recent_p50_ms: u64,
+    pub prior_p50_ms: u64,
+    pub recent_ship_rate: f64,
+    pub prior_ship_rate: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TelemetryTrendsResponse {
+    pub schema: String,
+    pub source: String,
+    pub points: Vec<TrendPoint>,
+    pub movers: Vec<ModelTrendSummary>,
+    pub alerts: Vec<TrendAlert>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrendDirection {
+    Rising,
+    Steady,
+    Cooling,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EfficiencyQuadrant {
+    EfficiencyLeader,
+    PremiumPerformer,
+    LocalValue,
+    SpendTrap,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelRunEconomics {
+    pub provider: String,
+    pub model: String,
+    pub archetype: String,
+    pub billing_mode: String,
+    pub turns: u64,
+    pub zenith_velocity_score: f64,
+    pub verified_ship_rate: f64,
+    pub p50_ms: u64,
+    pub kv_cache_hit_rate: f64,
+    pub cost_per_run_usd: Option<f64>,
+    pub cost_per_shipped_run_usd: Option<f64>,
+    pub failure_waste_tax_pct: f64,
+    pub trend_score_delta: f64,
+    pub trend_direction: TrendDirection,
+    pub efficiency_quadrant: EfficiencyQuadrant,
+    pub recommended_role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrgEconomicsResponse {
+    pub schema: String,
+    pub source: String,
+    pub models: Vec<ModelRunEconomics>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageCodecTelemetry {
+    pub hot_buffered_events: usize,
+    pub sealed_shard_count: usize,
+    pub sealed_total_records: usize,
+    pub sealed_compressed_bytes: usize,
+    pub sealed_raw_bytes: usize,
+    pub compression_ratio: f64,
+    pub r2_cache_entries: usize,
+    pub r2_cache_bytes: usize,
+    pub r2_cache_hits: u64,
+    pub r2_cache_misses: u64,
+    pub r2_cache_evictions: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TelemetrySummary {
+    pub schema: String,
+    pub total_turns: u64,
+    pub completed_turns: u64,
+    pub cancelled_turns: u64,
+    pub failed_turns: u64,
+    pub rolled_back_turns: u64,
+    pub turn_latency: LatencyPercentiles,
+    pub ttft_latency: LatencyPercentiles,
+    pub llm_wait_latency: LatencyPercentiles,
+    pub tool_exec_latency: LatencyPercentiles,
+    pub cas_latency: LatencyPercentiles,
+    pub total_prompt_tokens: u64,
+    pub total_cached_prompt_tokens: u64,
+    pub total_completion_tokens: u64,
+    pub kv_cache_hit_rate: f64,
+    pub kv_prefix_stability_rate: f64,
+    pub total_tools_run: u64,
+    pub total_coalesced_reads: u64,
+    pub total_subprocesses_avoided: u64,
+    pub roundtrip_cache_hit_rate: f64,
+    pub total_stale_file_saves: u64,
+    pub total_verified_files_changed: u64,
+    pub total_verified_lines_changed: u64,
+    pub sandboxed_command_rate: f64,
+    pub ci_gate_pass_rate: Option<f64>,
+    pub top_tools: Vec<ToolRollupEntry>,
+    pub storage: StorageCodecTelemetry,
+}

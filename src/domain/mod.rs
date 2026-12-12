@@ -1,0 +1,23 @@
+// [LAYER: DOMAIN]
+//! Pure domain layer (0% I/O).
+//! Contains entities, value objects, domain errors, 6-pillar telemetry contracts/codec, and formal `I*` interfaces.
+
+pub mod auth;
+pub mod errors;
+pub mod interfaces;
+pub mod orgs;
+pub mod telemetry;
+pub mod types;
+
+pub use self::auth::*;
+pub use self::errors::StudioError;
+pub use self::interfaces::{
+    IObjectStore, IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats,
+    ReleaseBoxFuture,
+};
+pub use self::orgs::*;
+pub use self::telemetry::*;
+pub use self::types::{
+    Arch, CatalogEntry, HealthSnapshot, RateLimitDecision, ReleaseAsset, ReleaseAuditEvent,
+    ReleaseManifestRecord, ReleaseStatus, VerificationRequest, VerificationResult,
+};

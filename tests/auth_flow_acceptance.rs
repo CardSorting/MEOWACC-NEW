@@ -1,0 +1,642 @@
+// [LAYER: UI]
+//! End-to-end acceptance tests for GALXAI-ported authflow: PBKDF2-HMAC-SHA256 signup/login,
+//! HttpOnly session cookies, CSRF mutation enforcement, multi-workspace switching,
+//! least-privilege scoped API tokens, account settings, password rotation, and disk persistence.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::{
+    body::Body,
+    http::{header, Request, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tempfile::tempdir;
+use tower::ServiceExt;
+
+use meowacc::{
+    api::build_router,
+    core::{StudioService, TelemetryKernelConfig},
+    infrastructure::{D1Ledger, LocalRateLimitCoordinator, MockReleaseClient, R2ObjectStore},
+};
+
+fn build_studio(dir: &std::path::Path) -> StudioService {
+    let ledger = Arc::new(D1Ledger::open(dir.join("d1")).unwrap());
+    let r2 = Arc::new(R2ObjectStore::open(dir.join("r2")).unwrap());
+    StudioService::with_telemetry_config(
+        ledger,
+        r2,
+        Arc::new(MockReleaseClient::failing("test")),
+        Arc::new(LocalRateLimitCoordinator::new(Duration::from_secs(60), 500)),
+        TelemetryKernelConfig {
+            shard_count: 4,
+            max_records_per_shard: 8,
+            max_hot_events: 32,
+            dedup_capacity: 10_000,
+        },
+    )
+    .with_pro_desk_key("strict-platform-master-key")
+}
+
+async fn body_json(resp: axum::response::Response) -> Value {
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn extract_set_cookie_pair(resp: &axum::response::Response) -> String {
+    let raw = resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .expect("expected Set-Cookie header")
+        .to_str()
+        .unwrap();
+    assert!(raw.contains("HttpOnly"), "cookie must be HttpOnly: {raw}");
+    assert!(
+        raw.contains("SameSite=Lax"),
+        "cookie must be SameSite=Lax: {raw}"
+    );
+    assert!(raw.contains("Path=/api"), "cookie must be Path=/api: {raw}");
+    raw.split(';').next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn signup_login_cookie_csrf_and_settings_roundtrip() {
+    let dir = tempdir().unwrap();
+    let app = build_router(build_studio(dir.path()));
+
+    // 1. Weak password rejected
+    let weak = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/signup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "email": "ada@studio.dev",
+                        "display_name": "Ada Lovelace",
+                        "password": "short"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(weak.status(), StatusCode::BAD_REQUEST);
+
+    // 2. Valid signup sets HttpOnly session cookie, hides password_hash, provisions org
+    let signup_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/signup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "email": "Ada@Studio.dev",
+                        "display_name": "Ada Lovelace",
+                        "password": "zenith-password-2026!",
+                        "workspace_name": "Analytical Engine Studio",
+                        "tier": "studio",
+                        "cost_center_code": "GL-6420-AI",
+                        "monthly_budget_usd": 4500.0
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(signup_resp.status(), StatusCode::CREATED);
+    let cookie = extract_set_cookie_pair(&signup_resp);
+    let signup_body = body_json(signup_resp).await;
+    assert_eq!(signup_body["account"]["email"], "ada@studio.dev");
+    assert!(
+        signup_body["account"].get("password_hash").is_none(),
+        "password_hash must never be serialized"
+    );
+    assert!(signup_body["initial_org_desk_key"]
+        .as_str()
+        .unwrap()
+        .starts_with("meow_org_"));
+    let org_id = signup_body["active_org"]["org_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 3. Duplicate email signup returns 409 Conflict
+    let dup = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/signup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "email": "ada@studio.dev",
+                        "display_name": "Ada Copy",
+                        "password": "another-password-123"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dup.status(), StatusCode::CONFLICT);
+
+    // 4. Wrong password & unknown email return 401
+    for (email, pass) in [
+        ("ada@studio.dev", "wrong-password-123"),
+        ("ghost@studio.dev", "zenith-password-2026!"),
+    ] {
+        let bad_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "email": email, "password": pass }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_login.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // 5. Cookie-authenticated GET /api/auth/session returns authenticated=true
+    let sess_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/auth/session")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sess_resp.status(), StatusCode::OK);
+    let sess_body = body_json(sess_resp).await;
+    assert_eq!(sess_body["authenticated"], true);
+    assert_eq!(sess_body["active_org_id"], org_id);
+
+    // 6. CSRF protection rejects cross-site or mismatched-origin cookie mutations
+    let cross_site = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/auth/settings")
+                .header(header::COOKIE, &cookie)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header("sec-fetch-site", "cross-site")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "blended_eng_rate_usd": 145 }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), StatusCode::FORBIDDEN);
+
+    let bad_origin = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/auth/settings")
+                .header(header::COOKIE, &cookie)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "https://attacker.example")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "blended_eng_rate_usd": 145 }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_origin.status(), StatusCode::FORBIDDEN);
+
+    // 7. Valid same-origin cookie PATCH updates AccountSettings
+    let ok_settings = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/auth/settings")
+                .header(header::COOKIE, &cookie)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "default_dashboard": "rankings",
+                        "default_rankings_lens": "efficiency",
+                        "default_accounting_period": "Q2",
+                        "blended_eng_rate_usd": 145,
+                        "target_waste_tax_alert_pct": 12.5,
+                        "idle_seat_reclaim_days": 21,
+                        "telemetry_contributor_opt_in": false,
+                        "weekly_drift_digest": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_settings.status(), StatusCode::OK);
+    let settings_body = body_json(ok_settings).await;
+    assert_eq!(settings_body["blended_eng_rate_usd"], 145);
+    assert_eq!(settings_body["default_rankings_lens"], "efficiency");
+    assert_eq!(settings_body["idle_seat_reclaim_days"], 21);
+    assert_eq!(settings_body["telemetry_contributor_opt_in"], false);
+}
+
+#[tokio::test]
+async fn workspace_switching_pro_desk_unlock_scoped_tokens_and_persistence() {
+    let dir = tempdir().unwrap();
+    let app = build_router(build_studio(dir.path()));
+
+    // Signup user
+    let signup_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/signup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "email": "grace@compiler.dev",
+                        "display_name": "Grace Hopper",
+                        "password": "cobol-zenith-password!"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(signup_resp.status(), StatusCode::CREATED);
+    let cookie1 = extract_set_cookie_pair(&signup_resp);
+    let s1 = body_json(signup_resp).await;
+    let org1 = s1["active_org"]["org_id"].as_str().unwrap().to_string();
+
+    // Unauthenticated rankings request gets clamped to PublicTape under strict pro desk key
+    let pub_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/telemetry/rankings?window=24h")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pub_resp.status(), StatusCode::OK);
+    assert_eq!(
+        pub_resp.headers().get("x-meowacc-tier").unwrap(),
+        "public_tape"
+    );
+
+    // Cookie-authenticated user automatically unlocks ProDesk!
+    let pro_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/telemetry/rankings?window=24h")
+                .header(header::COOKIE, &cookie1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pro_resp.status(), StatusCode::OK);
+    assert_eq!(
+        pro_resp.headers().get("x-meowacc-tier").unwrap(),
+        "pro_desk"
+    );
+
+    // Create a second Enterprise workspace via cookie + same-origin CSRF
+    let ws2_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/workspaces")
+                .header(header::COOKIE, &cookie1)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "name": "Forward Deployment Enterprise",
+                        "tier": "enterprise",
+                        "cost_center_code": "GL-9010-FWD",
+                        "monthly_budget_usd": 24000.0
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ws2_resp.status(), StatusCode::CREATED);
+    let ws2_body = body_json(ws2_resp).await;
+    let org2 = ws2_body["org"]["org_id"].as_str().unwrap().to_string();
+    assert_ne!(org1, org2);
+    assert_eq!(ws2_body["workspaces"].as_array().unwrap().len(), 2);
+
+    // Cookie session directly authorizes quarterly statement for org2 without pasting desk key
+    let stmt_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/orgs/{org2}/statement?period=Q4&year=2026"))
+                .header(header::COOKIE, &cookie1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stmt_resp.status(), StatusCode::OK);
+    let stmt_body = body_json(stmt_resp).await;
+    assert_eq!(stmt_body["org_id"], org2);
+
+    // Switch back to org1
+    let sw_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/switch-workspace")
+                .header(header::COOKIE, &cookie1)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "org_id": org1 }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sw_resp.status(), StatusCode::OK);
+    let sw_body = body_json(sw_resp).await;
+    assert_eq!(sw_body["active_org_id"], org1);
+
+    // Issue a least-privilege scoped token with ONLY `ops:read` on org1
+    let tok_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/tokens")
+                .header(header::COOKIE, &cookie1)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "label": "CI Read-Only Observer",
+                        "scopes": ["ops:read"],
+                        "expires_in_days": 14
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tok_resp.status(), StatusCode::CREATED);
+    let tok_body = body_json(tok_resp).await;
+    let raw_tok = tok_body["bearer_token"].as_str().unwrap().to_string();
+    let tok_id = tok_body["token_id"].as_str().unwrap().to_string();
+    assert!(raw_tok.starts_with("meow_tok_"));
+
+    // Scoped token with only `ops:read` can read org1...
+    let read_org1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/orgs/{org1}"))
+                .header(header::AUTHORIZATION, format!("Bearer {raw_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(read_org1.status(), StatusCode::OK);
+
+    // ...cannot read org2 (workspace isolation)
+    let read_org2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/orgs/{org2}"))
+                .header(header::AUTHORIZATION, format!("Bearer {raw_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(read_org2.status(), StatusCode::FORBIDDEN);
+
+    // ...cannot manage seats (`seats:manage` missing)
+    let add_seat = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/orgs/{org1}/seats"))
+                .header(header::AUTHORIZATION, format!("Bearer {raw_tok}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "display_handle": "dev-unauth",
+                        "department": "Infra",
+                        "role": "engineer",
+                        "monthly_budget_cap_usd": 300.0
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(add_seat.status(), StatusCode::FORBIDDEN);
+
+    // ...and does NOT unlock ProDesk on rankings (`rankings:pro` missing)
+    let no_pro = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/telemetry/rankings?window=24h")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        no_pro.headers().get("x-meowacc-tier").unwrap(),
+        "public_tape"
+    );
+
+    // Revoke token -> immediate 401
+    let rev_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/tokens/revoke")
+                .header(header::COOKIE, &cookie1)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "token_id": tok_id }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rev_resp.status(), StatusCode::OK);
+
+    let after_rev = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/orgs/{org1}"))
+                .header(header::AUTHORIZATION, format!("Bearer {raw_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_rev.status(), StatusCode::UNAUTHORIZED);
+
+    // Create a second login session, then rotate password on session 1 -> session 2 must be revoked
+    let login2_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "email": "grace@compiler.dev",
+                        "password": "cobol-zenith-password!",
+                        "device_label": "Second Laptop"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(login2_resp.status(), StatusCode::OK);
+    let cookie2 = extract_set_cookie_pair(&login2_resp);
+
+    let chpw = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/change-password")
+                .header(header::COOKIE, &cookie1)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "current_password": "cobol-zenith-password!",
+                        "new_password": "new-hardened-password-99!"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(chpw.status(), StatusCode::OK);
+
+    // Session 2 is now revoked!
+    let sess2_dead = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/auth/me")
+                .header(header::COOKIE, &cookie2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sess2_dead.status(), StatusCode::UNAUTHORIZED);
+
+    // Logout clears cookie and revokes session 1
+    let logout = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/logout")
+                .header(header::COOKIE, &cookie1)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    assert!(logout
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("Max-Age=0"));
+
+    // Restart from disk: D1Ledger snapshot preserves account, new password hash, and workspaces
+    let restarted = build_router(build_studio(dir.path()));
+    let relogin = restarted
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "email": "grace@compiler.dev",
+                        "password": "new-hardened-password-99!"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(relogin.status(), StatusCode::OK);
+    let relogin_body = body_json(relogin).await;
+    assert_eq!(relogin_body["workspaces"].as_array().unwrap().len(), 2);
+}

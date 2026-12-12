@@ -1,0 +1,9 @@
+// [LAYER: UI]
+//! HTTP transport helpers, telemetry REST/SSE API, and Next.js static export asset handler.
+
+pub mod auth_api;
+pub mod auth_cookies;
+pub mod http_helpers;
+pub mod orgs_api;
+pub mod static_assets;
+pub mod telemetry_api;
