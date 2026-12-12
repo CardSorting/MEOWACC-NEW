@@ -184,19 +184,26 @@ async function main() {
     throw new Error(`/.well-known/mcp.json invalid payload: ${JSON.stringify(mcpWellKnown)}`);
   }
 
-  const mcpInitResp = await assertOk('/mcp', {
+  // Verify live RFC 7591 Dynamic Client Registration (SSRF rejected + stateless signed client_id issued)
+  const badDcr = await fetch(`${BASE}/oauth/register`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Bad', redirect_uris: ['javascript:alert(1)'] }),
+  });
+  if (badDcr.status !== 400) {
+    throw new Error(`POST /oauth/register must reject javascript: URI with 400, got ${badDcr.status}`);
+  }
+  const okDcr = await assertOk('/oauth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: { protocolVersion: '2025-03-26', clientInfo: { name: 'verify-prod', version: '1.0.0' } },
+      client_name: 'Verify Prod MCP Probe',
+      redirect_uris: ['http://127.0.0.1:43210/callback'],
     }),
   });
-  const mcpInitJson = await mcpInitResp.json();
-  if (mcpInitJson.result?.serverInfo?.name !== 'meowacc-telemetry-mcp') {
-    throw new Error(`POST /mcp initialize failed: ${JSON.stringify(mcpInitJson)}`);
+  const okDcrJson = await okDcr.json();
+  if (!String(okDcrJson.client_id || '').startsWith('meow_cli_v1.')) {
+    throw new Error(`POST /oauth/register did not return stateless signed client_id: ${JSON.stringify(okDcrJson)}`);
   }
 
   const harnessDetailResp = await assertOk('/api/market/v1/harnesses/heav3ns-code');

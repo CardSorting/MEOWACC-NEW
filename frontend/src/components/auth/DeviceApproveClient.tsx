@@ -173,7 +173,7 @@ export function DeviceApproveClient() {
                   ? `/auth/device?code=${encodeURIComponent(userCode)}`
                   : '/auth/device'
               }
-              label="Continue with Google to Authorize Mac"
+              label="Continue with Google to Authorize Device"
             />
             <Link
               href={

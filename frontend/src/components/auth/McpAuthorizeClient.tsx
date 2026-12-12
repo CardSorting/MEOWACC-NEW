@@ -158,9 +158,10 @@ export function McpAuthorizeClient() {
         </div>
 
         <div className="auth-device-badge" role="status">
-          <span>Onboarding progress</span>
+          <span>Onboarding</span>
           <code>
-            1. Account {step1Done ? '✓' : '·'} → 2. Tier {step2Done ? `(${tierKey.toUpperCase()}) ✓` : '·'} → 3. Authorize
+            1. Account{step1Done ? ' ✓' : ''} → 2. Tier
+            {step2Done ? ` (${tierKey.toUpperCase()}) ✓` : ''} → 3. Authorize
           </code>
         </div>
 
