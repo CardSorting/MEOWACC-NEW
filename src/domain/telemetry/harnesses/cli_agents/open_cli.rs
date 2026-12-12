@@ -67,6 +67,21 @@ pub const ALL: &[StaticHarnessAdapter] = &[
         summary: "Block extensible open-source developer agent with BYOK, local runtimes, and Streamable HTTP MCP extensions.",
         aliases: &["block-goose", "goose-cli"],
     }),
+    StaticHarnessAdapter::new(HarnessStaticSpec {
+        id: "amazon-q",
+        display_name: "Amazon Q CLI",
+        monogram: "AQ",
+        color_hex: "#ff9900",
+        category: HarnessCategory::CliAgent,
+        sync_transport: HarnessSyncTransport::McpStreamableHttp,
+        provider_strategy: HarnessProviderStrategy::LabFirstByok,
+        native_providers: &["amazon-bedrock", "anthropic"],
+        supports_byok: false,
+        supports_local_models: false,
+        config_path: "~/.aws/amazonq/mcp.json",
+        summary: "AWS terminal developer agent synced via `~/.aws/amazonq/mcp.json`, routed via Amazon Bedrock.",
+        aliases: &["amazonq", "aws-q-developer", "q-cli", "q-developer"],
+    }),
 ];
 
 pub fn adapters() -> &'static [StaticHarnessAdapter] {

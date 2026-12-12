@@ -225,8 +225,8 @@ async function main() {
     body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
   });
   const mcpToolsJson = await mcpToolsResp.json();
-  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 6) {
-    throw new Error(`POST /mcp tools/list expected >=6 tools: ${JSON.stringify(mcpToolsJson)}`);
+  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 7) {
+    throw new Error(`POST /mcp tools/list expected >=7 tools: ${JSON.stringify(mcpToolsJson)}`);
   }
   console.log(
     `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory, ${harnessDetailJson.harness.provider_breakdown.length} providers / ${harnessDetailJson.harness.provider_model_matrix.length} provider×model pairs) & Streamable HTTP MCP (/mcp, ${mcpToolsJson.result.tools.length} tools) OK`,

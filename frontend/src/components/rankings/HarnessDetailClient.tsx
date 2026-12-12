@@ -200,7 +200,7 @@ export function HarnessDetailClient({ harnessId }: { harnessId: string }) {
               })}
           </div>
           <Link href="/harnesses" className="cmc-sibling-strip__cta">
-            All 23 Harnesses →
+            All {rankingHarnessFactory.catalogGuides().length} Harnesses →
           </Link>
         </nav>
 

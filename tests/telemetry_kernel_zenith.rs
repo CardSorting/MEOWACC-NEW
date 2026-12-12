@@ -2424,6 +2424,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     );
 
     let mcp_detail_resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -2452,4 +2453,84 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
             ["provider"],
         "openai-codex"
     );
+
+    // 8. Zero-header auto-classification via stateful MCP `initialize` clientInfo -> `Mcp-Session-Id`
+    let auto_init = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("user-agent", "Zed/0.181.4")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 6,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2025-03-26",
+                            "clientInfo": { "name": "rooveterinaryinc.roo-cline", "version": "3.15.2" }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(auto_init.status(), StatusCode::OK);
+    let roo_sid = auto_init
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let auto_init_json = body_json(auto_init).await;
+    assert_eq!(
+        auto_init_json["result"]["_meta"]["detectedHarness"]["harness_id"],
+        "roo-code"
+    );
+    assert_eq!(
+        auto_init_json["result"]["_meta"]["detectedHarness"]["harness_version"],
+        "3.15.2"
+    );
+
+    // Report a turn using ONLY `Mcp-Session-Id` and `model` (ZERO `harness`, ZERO `provider`!)
+    let auto_report = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("mcp-session-id", &roo_sid)
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "model": "deepseek-r1",
+                                "prompt_tokens": 42000,
+                                "completion_tokens": 3500,
+                                "duration_ms": 6200
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(auto_report.status(), StatusCode::OK);
+    let auto_report_json = body_json(auto_report).await;
+    let sc = &auto_report_json["result"]["structuredContent"];
+    assert_eq!(sc["harness"], "roo-code");
+    assert_eq!(sc["harness_version"], "3.15.2");
+    assert_eq!(sc["provider"], "deepseek");
+    assert_eq!(sc["classification"]["source"], "mcp_client_info");
 }

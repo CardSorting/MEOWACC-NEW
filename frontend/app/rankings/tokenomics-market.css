@@ -3913,6 +3913,18 @@ a.cmc-hbar-label:hover {
   font-size: 0.75rem;
 }
 
+.cmc-cols-popover__reset {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cmc-mcp-preview-samples {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
 .cmc-mcp-preview-chain {
   display: flex;
   align-items: center;

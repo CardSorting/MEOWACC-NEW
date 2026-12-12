@@ -6,7 +6,11 @@ import Link from 'next/link';
 import { useMarketData } from '@/rankings/useMarketData';
 import type { RankingWindow } from '@/rankings/types';
 import type { MarketHarnessSummary } from '@/rankings/marketTypes';
-import { rankingHarnessFactory, type HarnessCategorySlug } from '@/rankings/harnesses';
+import {
+  classifyHarnessClientPreview,
+  rankingHarnessFactory,
+  type HarnessCategorySlug,
+} from '@/rankings/harnesses';
 import { rankingProviderFactory } from '@/rankings/factory';
 import { canonicalModelSlugClient } from '@/rankings/marketTypes';
 import { deriveModelTicker, formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
@@ -84,6 +88,7 @@ export function HarnessesClient() {
   const [bearerToken, setBearerToken] = useState<string>('');
   const [previewModel, setPreviewModel] = useState<string>('claude-sonnet-4.5');
   const [previewProviderOverride, setPreviewProviderOverride] = useState<string>('');
+  const [previewClientSignal, setPreviewClientSignal] = useState<string>('');
   const [copiedSnippet, setCopiedSnippet] = useState<boolean>(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState<boolean>(false);
   const [mcpCheck, setMcpCheck] = useState<McpHealthCheckState>({ status: 'idle' });
@@ -225,10 +230,15 @@ export function HarnessesClient() {
   );
 
   const attributionPreview = useMemo(() => {
-    const effHarness =
+    const headerFallback =
       selectedHarnessId === 'custom-mcp' && customSlug.trim()
         ? rankingHarnessFactory.normalizeId(customSlug)
         : selectedGuide.id;
+    const classified = classifyHarnessClientPreview({
+      explicitHeader: headerFallback,
+      clientSignal: previewClientSignal,
+    });
+    const effHarness = classified.harnessId;
     const inferredProviderId = rankingHarnessFactory.inferProviderForHarnessAndModel(
       effHarness,
       previewProviderOverride || undefined,
@@ -241,13 +251,23 @@ export function HarnessesClient() {
     const ticker = deriveModelTicker(inferredProviderId, previewModel || 'claude-sonnet-4.5');
     return {
       harnessId: effHarness,
+      harnessVersion: classified.harnessVersion,
+      classificationSource: classified.source,
+      confidencePct: Math.round(classified.confidence * 100),
       providerId: inferredProviderId,
       providerLabel: provGuide?.displayName ?? inferredProviderId,
       providerColor: provGuide?.accent.colorHex ?? '#4c73ff',
       modelSlug,
       ticker,
     };
-  }, [customSlug, previewModel, previewProviderOverride, selectedGuide.id, selectedHarnessId]);
+  }, [
+    customSlug,
+    previewClientSignal,
+    previewModel,
+    previewProviderOverride,
+    selectedGuide.id,
+    selectedHarnessId,
+  ]);
 
   const groupedFactoryGuides = useMemo(() => {
     const guides = rankingHarnessFactory.catalogGuides();
@@ -1008,13 +1028,26 @@ export function HarnessesClient() {
                 </div>
               </div>
 
-              {/* Live Harness -> Provider -> Model Attribution Preview */}
+              {/* Live Harness -> Provider -> Model Auto-Classifier Preview */}
               <div className="cmc-mcp-preview-box">
                 <div className="cmc-mcp-preview-box__head">
-                  <strong>Live Provider &amp; Model Auto-Attribution Preview</strong>
-                  <span className="cmc-cell-sub">Matches server /mcp resolver 1:1</span>
+                  <strong>Live Auto-Classifier &amp; Provider/Model Preview</strong>
+                  <span className="cmc-cell-sub">
+                    {attributionPreview.classificationSource} · {attributionPreview.confidencePct}%
+                    conf
+                  </span>
                 </div>
                 <div className="cmc-mcp-preview-inputs">
+                  <input
+                    id="cmc-mcp-preview-signal"
+                    name="mcpPreviewClientSignal"
+                    type="text"
+                    autoComplete="off"
+                    value={previewClientSignal}
+                    onChange={(e) => setPreviewClientSignal(e.target.value)}
+                    placeholder="MCP clientInfo / UA (blank = header)"
+                    aria-label="Test MCP clientInfo or User-Agent for harness auto-classification"
+                  />
                   <input
                     id="cmc-mcp-preview-model"
                     name="mcpPreviewModel"
@@ -1022,22 +1055,50 @@ export function HarnessesClient() {
                     autoComplete="off"
                     value={previewModel}
                     onChange={(e) => setPreviewModel(e.target.value)}
-                    placeholder="Model (e.g. claude-sonnet-4.5, gpt-5.6-terra)"
+                    placeholder="Model (e.g. claude-sonnet-4.5)"
                     aria-label="Test model identifier for attribution preview"
                   />
-                  <input
-                    id="cmc-mcp-preview-provider"
-                    name="mcpPreviewProvider"
-                    type="text"
-                    autoComplete="off"
-                    value={previewProviderOverride}
-                    onChange={(e) => setPreviewProviderOverride(e.target.value)}
-                    placeholder="Provider (blank = auto-infer)"
-                    aria-label="Optional provider override for attribution preview"
-                  />
+                </div>
+                <div className="cmc-mcp-preview-samples">
+                  {(
+                    [
+                      ['cursor-vscode/0.49.6', 'claude-sonnet-4.5'],
+                      ['rooveterinaryinc.roo-cline', 'deepseek-r1'],
+                      ['codex-rs/0.14.0', 'gpt-5.6-terra'],
+                      ['JetBrains-Junie', 'gemini-2.5-pro'],
+                    ] as const
+                  ).map(([sig, mod]) => (
+                    <button
+                      key={sig}
+                      type="button"
+                      className="cmc-sim-preset"
+                      style={{ fontSize: '0.7rem', padding: '3px 8px' }}
+                      onClick={() => {
+                        setPreviewClientSignal(sig);
+                        setPreviewModel(mod);
+                        setPreviewProviderOverride('');
+                      }}
+                    >
+                      {sig.split('/')[0]}
+                    </button>
+                  ))}
+                  {previewClientSignal && (
+                    <button
+                      type="button"
+                      className="cmc-cols-popover__reset"
+                      onClick={() => setPreviewClientSignal('')}
+                    >
+                      Clear
+                    </button>
+                  )}
                 </div>
                 <div className="cmc-mcp-preview-chain">
-                  <span className="cmc-tag">{attributionPreview.harnessId}</span>
+                  <span className="cmc-tag">
+                    {attributionPreview.harnessId}
+                    {attributionPreview.harnessVersion
+                      ? ` v${attributionPreview.harnessVersion}`
+                      : ''}
+                  </span>
                   <span className="cmc-cell-sub">→</span>
                   <span
                     className="cmc-tag"

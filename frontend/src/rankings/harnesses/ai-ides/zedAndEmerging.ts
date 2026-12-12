@@ -76,4 +76,56 @@ export const zedAndEmergingHarnesses = [
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet('.trae/mcp.json', 'Trae MCP Config', 'mcpServers', opts),
   }),
+  defineHarnessModule({
+    id: 'jetbrains-junie',
+    displayName: 'JetBrains Junie',
+    monogram: 'JB',
+    colorHex: '#fe315d',
+    category: 'AI IDE',
+    categorySlug: 'ai_ide',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'multi_provider_router',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
+    nativeProviders: ['anthropic', 'openai', 'gemini'],
+    supportsByok: true,
+    supportsLocalModels: false,
+    configPath: 'Settings -> Tools -> MCP Servers',
+    summary:
+      'JetBrains autonomous coding agent across IntelliJ, PyCharm, WebStorm, and RustRover synced via MCP.',
+    aliases: ['junie', 'jetbrains', 'intellij', 'pycharm', 'webstorm', 'rustrover'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet(
+        'JetBrains MCP Servers (JSON)',
+        'JetBrains Junie MCP Config',
+        'mcpServers',
+        opts,
+        { key: 'type', value: 'http' },
+      ),
+  }),
+  defineHarnessModule({
+    id: 'claude-desktop',
+    displayName: 'Claude Desktop',
+    monogram: 'CD',
+    colorHex: '#c26d27',
+    category: 'AI IDE',
+    categorySlug: 'ai_ide',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'lab_first_byok',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.lab_first_byok,
+    nativeProviders: ['anthropic', 'claude-subscription'],
+    supportsByok: false,
+    supportsLocalModels: false,
+    configPath: 'claude_desktop_config.json',
+    summary:
+      'Anthropic desktop client with native MCP connector support for coding & research workflows.',
+    aliases: ['claude-ai', 'claude_desktop', 'anthropic-desktop'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet(
+        'claude_desktop_config.json',
+        'Claude Desktop MCP Connector',
+        'mcpServers',
+        opts,
+        { key: 'type', value: 'http' },
+      ),
+  }),
 ];

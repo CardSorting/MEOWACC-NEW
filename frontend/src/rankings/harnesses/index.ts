@@ -12,6 +12,7 @@ import type {
 } from './types';
 
 export * from './types';
+export * from './classifier';
 
 function normalizeHarnessLookup(raw: string): string {
   return raw

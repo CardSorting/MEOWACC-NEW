@@ -5,6 +5,7 @@ import { StudioFooter } from '@/components/studio/StudioFooter';
 import { HarnessDetailClient } from '@/components/rankings/HarnessDetailClient';
 import { rankingHarnessFactory } from '@/rankings/harnesses';
 import '../../rankings/rankings.css';
+import '../../rankings/rankings-shell.css';
 import '../../rankings/tokenomics-market.css';
 
 export function generateStaticParams() {

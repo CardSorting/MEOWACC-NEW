@@ -8,6 +8,7 @@
 //! which inference providers and models it routes coding turns through.
 
 pub mod ai_ides;
+pub mod classifier;
 pub mod cli_agents;
 pub mod cloud_custom;
 pub mod factory;
@@ -16,6 +17,10 @@ pub mod native;
 
 use serde::{Deserialize, Serialize};
 
+pub use self::classifier::{
+    classify_harness, extract_semver_from_token, HarnessClassification,
+    HarnessClassificationSignals, HarnessClassificationSource,
+};
 pub use self::factory::{
     global_ranking_harness_factory, is_placeholder_harness, RankingHarnessFactory,
 };

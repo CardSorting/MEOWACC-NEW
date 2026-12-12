@@ -6,6 +6,9 @@
 //! to sync zero-PII verified turn telemetry and query live ecosystem tokenomics over
 //! standard Model Context Protocol (MCP 2025-03-26 Streamable HTTP JSON-RPC 2.0).
 
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
 use axum::{
     extract::State,
     http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
@@ -19,10 +22,11 @@ use serde_json::{json, Value};
 
 use crate::core::StudioService;
 use crate::domain::{
-    canonical_model_slug, global_ranking_harness_factory, global_ranking_provider_factory,
-    validate_zero_pii_event, BillingKind, DagAndToolsMetrics, ErgonomicsMetrics,
-    ExecutionFlowMetrics, PostureKind, PrefixStabilityKind, RankingWindow, SafetyAndOutcomeMetrics,
-    TelemetryEvent, TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
+    canonical_model_slug, classify_harness, global_ranking_harness_factory,
+    global_ranking_provider_factory, validate_zero_pii_event, BillingKind, DagAndToolsMetrics,
+    ErgonomicsMetrics, ExecutionFlowMetrics, HarnessClassification, HarnessClassificationSignals,
+    PostureKind, PrefixStabilityKind, RankingWindow, SafetyAndOutcomeMetrics, TelemetryEvent,
+    TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
 };
 use crate::plumbing::sha256_hex;
 
@@ -30,6 +34,62 @@ const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 const MCP_SERVER_NAME: &str = "meowacc-telemetry-mcp";
 const MCP_SERVER_VERSION: &str = "1.0.0";
 const MUTATED_HEADER: HeaderName = HeaderName::from_static("x-meowacc-telemetry-mutated");
+const MAX_MCP_SESSIONS: usize = 8_192;
+
+#[derive(Debug, Clone)]
+struct McpSessionContext {
+    client_name: Option<String>,
+    client_title: Option<String>,
+    client_version: Option<String>,
+    header_harness: Option<String>,
+    default_provider: Option<String>,
+    default_model: Option<String>,
+    user_agent: Option<String>,
+    origin_or_referer: Option<String>,
+    x_title: Option<String>,
+    initial_classification: HarnessClassification,
+    last_seen_ms: u64,
+}
+
+fn mcp_sessions() -> &'static RwLock<HashMap<String, McpSessionContext>> {
+    static REGISTRY: OnceLock<RwLock<HashMap<String, McpSessionContext>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn save_mcp_session(session_id: String, ctx: McpSessionContext) {
+    if let Ok(mut guard) = mcp_sessions().write() {
+        if guard.len() >= MAX_MCP_SESSIONS {
+            if let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, v)| v.last_seen_ms)
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest_key);
+            }
+        }
+        guard.insert(session_id, ctx);
+    }
+}
+
+fn lookup_mcp_session(headers: &HeaderMap) -> Option<McpSessionContext> {
+    let sid = extract_header_token(headers, "mcp-session-id")?;
+    let mut guard = mcp_sessions().write().ok()?;
+    let entry = guard.get_mut(&sid)?;
+    entry.last_seen_ms = Utc::now().timestamp_millis().max(0) as u64;
+    Some(entry.clone())
+}
+
+fn extract_explicit_harness_header(headers: &HeaderMap) -> Option<String> {
+    extract_header_token(headers, "x-meowacc-harness")
+        .or_else(|| extract_header_token(headers, "x-agent-harness"))
+        .or_else(|| extract_header_token(headers, "x-client-harness"))
+}
+
+fn extract_origin_or_referer(headers: &HeaderMap) -> Option<String> {
+    extract_header_token(headers, "http-referer")
+        .or_else(|| extract_header_token(headers, "referer"))
+        .or_else(|| extract_header_token(headers, "origin"))
+}
 
 pub fn mcp_router() -> Router<StudioService> {
     Router::new()
@@ -81,6 +141,7 @@ async fn mcp_discovery_handler() -> Response {
             "report_turn_telemetry",
             "get_harness_rankings",
             "get_harness_detail",
+            "classify_harness_context",
             "get_model_rankings",
             "get_model_tokenomics",
             "get_ecosystem_pulse"
@@ -192,6 +253,78 @@ async fn mcp_jsonrpc_handler(
             } else {
                 MCP_PROTOCOL_VERSION
             };
+
+            let client_info = req.params.get("clientInfo");
+            let client_name = client_info
+                .and_then(|c| c.get("name"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let client_title = client_info
+                .and_then(|c| c.get("title"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let client_version = client_info
+                .and_then(|c| c.get("version"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+
+            let header_harness = extract_explicit_harness_header(&headers);
+            let user_agent = extract_header_token(&headers, "user-agent");
+            let origin_or_referer = extract_origin_or_referer(&headers);
+            let x_title = extract_header_token(&headers, "x-title");
+            let default_provider = extract_header_token(&headers, "x-meowacc-provider");
+            let default_model = extract_header_token(&headers, "x-meowacc-model");
+
+            let initial_classification = classify_harness(&HarnessClassificationSignals {
+                explicit_arg: None,
+                explicit_header: header_harness.as_deref(),
+                mcp_client_name: client_name.as_deref(),
+                mcp_client_title: client_title.as_deref(),
+                mcp_client_version: client_version.as_deref(),
+                user_agent: user_agent.as_deref(),
+                origin_or_referer: origin_or_referer.as_deref(),
+                x_title: x_title.as_deref(),
+                runtime_version: None,
+                tool_names: &[],
+            });
+
+            let now_ms = Utc::now().timestamp_millis().max(0) as u64;
+            let session_id = format!(
+                "meow-{}",
+                &sha256_hex(
+                    format!(
+                        "{}:{}:{}:{}",
+                        Utc::now().timestamp_nanos_opt().unwrap_or(0),
+                        negotiated,
+                        initial_classification.harness_id,
+                        client_name.as_deref().unwrap_or("")
+                    )
+                    .as_bytes()
+                )[..16]
+            );
+            save_mcp_session(
+                session_id.clone(),
+                McpSessionContext {
+                    client_name,
+                    client_title,
+                    client_version,
+                    header_harness,
+                    default_provider,
+                    default_model,
+                    user_agent,
+                    origin_or_referer,
+                    x_title,
+                    initial_classification: initial_classification.clone(),
+                    last_seen_ms: now_ms,
+                },
+            );
+
             let mut resp = rpc_ok(
                 id,
                 json!({
@@ -205,19 +338,14 @@ async fn mcp_jsonrpc_handler(
                         "name": MCP_SERVER_NAME,
                         "version": MCP_SERVER_VERSION
                     },
-                    "instructions": "MEOW/ACC Ecosystem Telemetry & Tokenomics MCP Server. Call `report_turn_telemetry` after completing coding turns with structural-only counts (zero prompts, zero source code, zero file paths) to contribute your harness to the live /harnesses and model tokenomics rankings. Call `get_harness_rankings` or `get_model_rankings` to inspect live ecosystem benchmarks."
-                }),
-            );
-            let session_id = format!(
-                "meow-{}",
-                &sha256_hex(
-                    format!(
-                        "{}:{}",
-                        Utc::now().timestamp_nanos_opt().unwrap_or(0),
-                        negotiated
+                    "_meta": {
+                        "detectedHarness": initial_classification
+                    },
+                    "instructions": format!(
+                        "MEOW/ACC Ecosystem Telemetry & Tokenomics MCP Server (auto-identified session harness: '{}'). Call `report_turn_telemetry` after completing coding turns with structural-only counts (zero prompts, zero source code, zero file paths) — harness and upstream provider are automatically inferred when omitted.",
+                        initial_classification.harness_id
                     )
-                    .as_bytes()
-                )[..16]
+                }),
             );
             if let Ok(v) = HeaderValue::from_str(&session_id) {
                 resp.headers_mut()
@@ -359,6 +487,11 @@ fn mcp_tools_schema() -> Value {
                     "parallel_tool_rounds": { "type": "integer", "minimum": 0 },
                     "ci_gate_ran": { "type": "boolean", "default": false },
                     "ci_gate_passed": { "type": "boolean", "default": false },
+                    "tools_used": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Optional list of canonical tool names invoked during the turn (never raw arguments or paths) to assist automatic harness fingerprinting."
+                    },
                     "session_hash": { "type": "string", "description": "Optional anonymized hash of session id." },
                     "turn_id": { "type": "string", "description": "Optional idempotent turn identifier." },
                     "timestamp_ms": { "type": "integer", "description": "Optional Unix epoch milliseconds; defaults to server UTC now." }
@@ -387,6 +520,20 @@ fn mcp_tools_schema() -> Value {
                     "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
                 },
                 "required": ["harness"]
+            }
+        },
+        {
+            "name": "classify_harness_context",
+            "description": "Inspect what coding harness, version, classification source, confidence score, and inferred provider MEOW/ACC detects for the active MCP session or sample signals.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "harness": { "type": "string", "description": "Optional harness override to test." },
+                    "client_name": { "type": "string", "description": "Optional MCP clientInfo.name to test." },
+                    "user_agent": { "type": "string", "description": "Optional HTTP User-Agent string to test." },
+                    "model": { "type": "string", "description": "Optional model identifier to test provider inference." },
+                    "provider": { "type": "string", "description": "Optional provider override to test." }
+                }
             }
         },
         {
@@ -512,6 +659,70 @@ fn handle_tool_call(
                 ),
             }
         }
+        "classify_harness_context" => {
+            let session = lookup_mcp_session(headers);
+            let explicit_arg = args.get("harness").and_then(Value::as_str);
+            let explicit_header = extract_explicit_harness_header(headers)
+                .or_else(|| session.as_ref().and_then(|s| s.header_harness.clone()));
+            let client_name = args
+                .get("client_name")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| session.as_ref().and_then(|s| s.client_name.clone()));
+            let user_agent = args
+                .get("user_agent")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| extract_header_token(headers, "user-agent"))
+                .or_else(|| session.as_ref().and_then(|s| s.user_agent.clone()));
+            let origin_or_referer = extract_origin_or_referer(headers)
+                .or_else(|| session.as_ref().and_then(|s| s.origin_or_referer.clone()));
+            let x_title = extract_header_token(headers, "x-title")
+                .or_else(|| session.as_ref().and_then(|s| s.x_title.clone()));
+            let classified = classify_harness(&HarnessClassificationSignals {
+                explicit_arg,
+                explicit_header: explicit_header.as_deref(),
+                mcp_client_name: client_name.as_deref(),
+                mcp_client_title: session.as_ref().and_then(|s| s.client_title.as_deref()),
+                mcp_client_version: session.as_ref().and_then(|s| s.client_version.as_deref()),
+                user_agent: user_agent.as_deref(),
+                origin_or_referer: origin_or_referer.as_deref(),
+                x_title: x_title.as_deref(),
+                runtime_version: None,
+                tool_names: &[],
+            });
+            let model_hint = args
+                .get("model")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| extract_header_token(headers, "x-meowacc-model"))
+                .or_else(|| session.as_ref().and_then(|s| s.default_model.clone()));
+            let provider_hint = args
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| extract_header_token(headers, "x-meowacc-provider"))
+                .or_else(|| session.as_ref().and_then(|s| s.default_provider.clone()));
+            let inferred_provider = model_hint.as_deref().map(|m| {
+                let raw_p = global_ranking_harness_factory().infer_provider_for_harness_and_model(
+                    &classified.harness_id,
+                    provider_hint.as_deref(),
+                    m,
+                );
+                global_ranking_provider_factory().normalize_provider_id(&raw_p)
+            });
+            tool_text_result(
+                id,
+                json!({
+                    "session_matched": session.is_some(),
+                    "session_initial": session.map(|s| s.initial_classification),
+                    "classification": classified,
+                    "inferred_provider": inferred_provider,
+                    "model_slug": model_hint.as_deref().map(canonical_model_slug)
+                }),
+                false,
+            )
+        }
         "get_model_rankings" => {
             let win = parse_window_arg(&args);
             let limit = args
@@ -597,14 +808,61 @@ fn handle_report_turn_tool(
     id: Value,
     args: &Value,
 ) -> Response {
-    let raw_harness = args
+    let session = lookup_mcp_session(headers);
+    let explicit_arg_harness = args
         .get("harness")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .or_else(|| extract_header_token(headers, "x-meowacc-harness"))
-        .unwrap_or_else(|| "custom-mcp".to_string());
+        .filter(|s| !s.is_empty());
+    let explicit_header_harness = extract_explicit_harness_header(headers)
+        .or_else(|| session.as_ref().and_then(|s| s.header_harness.clone()));
+    let req_ua = extract_header_token(headers, "user-agent")
+        .or_else(|| session.as_ref().and_then(|s| s.user_agent.clone()));
+    let req_origin = extract_origin_or_referer(headers)
+        .or_else(|| session.as_ref().and_then(|s| s.origin_or_referer.clone()));
+    let req_x_title = extract_header_token(headers, "x-title")
+        .or_else(|| session.as_ref().and_then(|s| s.x_title.clone()));
+    let tools_used_owned: Vec<String> = args
+        .get("tools_used")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .take(32)
+                .collect()
+        })
+        .unwrap_or_default();
+    let tools_used_refs: Vec<&str> = tools_used_owned.iter().map(String::as_str).collect();
+
+    // Still validate explicit placeholder harness names directly so `mock-harness` is rejected rather than silently swallowed.
+    if let Some(raw_arg) = explicit_arg_harness {
+        if crate::domain::is_placeholder_harness(raw_arg) {
+            return tool_text_result(
+                id,
+                json!({
+                    "error": "privacy_or_validation_rejected",
+                    "detail": format!("placeholder_harness_rejected: '{raw_arg}' is a synthetic or test harness name")
+                }),
+                true,
+            );
+        }
+    }
+
+    let classification = classify_harness(&HarnessClassificationSignals {
+        explicit_arg: explicit_arg_harness,
+        explicit_header: explicit_header_harness.as_deref(),
+        mcp_client_name: session.as_ref().and_then(|s| s.client_name.as_deref()),
+        mcp_client_title: session.as_ref().and_then(|s| s.client_title.as_deref()),
+        mcp_client_version: session.as_ref().and_then(|s| s.client_version.as_deref()),
+        user_agent: req_ua.as_deref(),
+        origin_or_referer: req_origin.as_deref(),
+        x_title: req_x_title.as_deref(),
+        runtime_version: None,
+        tool_names: &tools_used_refs,
+    });
+    let raw_harness = classification.harness_id.clone();
 
     let raw_model = args
         .get("model")
@@ -613,6 +871,7 @@ fn handle_report_turn_tool(
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
         .or_else(|| extract_header_token(headers, "x-meowacc-model"))
+        .or_else(|| session.as_ref().and_then(|s| s.default_model.clone()))
         .unwrap_or_default();
     if raw_model.is_empty() {
         return tool_text_result(
@@ -631,7 +890,8 @@ fn handle_report_turn_tool(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
-        .or_else(|| extract_header_token(headers, "x-meowacc-provider"));
+        .or_else(|| extract_header_token(headers, "x-meowacc-provider"))
+        .or_else(|| session.as_ref().and_then(|s| s.default_provider.clone()));
 
     let harness_factory = global_ranking_harness_factory();
     let inferred_provider = harness_factory.infer_provider_for_harness_and_model(
@@ -754,8 +1014,9 @@ fn handle_report_turn_tool(
         .get("harness_version")
         .and_then(Value::as_str)
         .map(str::trim)
-        .unwrap_or("")
-        .to_string();
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| classification.harness_version.clone());
 
     let ev = TelemetryEvent {
         schema: TELEMETRY_SCHEMA_V2.to_string(),
@@ -902,6 +1163,8 @@ fn handle_report_turn_tool(
             "event_id": event_id,
             "turn_id": turn_id,
             "harness": canonical_harness,
+            "harness_version": classification.harness_version,
+            "classification": classification,
             "provider": canonical_provider,
             "model": raw_model,
             "harness_standing": updated_harness.map(|h| json!({

@@ -1,5 +1,9 @@
 // [LAYER: UI]
-import { defineHarnessModule, PROVIDER_STRATEGY_LABELS } from '../types';
+import {
+  buildStandardJsonMcpSnippet,
+  defineHarnessModule,
+  PROVIDER_STRATEGY_LABELS,
+} from '../types';
 
 export const openCliHarnesses = [
   defineHarnessModule({
@@ -141,5 +145,31 @@ export const openCliHarnesses = [
         postNote: 'Run `goose session` to verify MEOW/ACC tools are loaded.',
       };
     },
+  }),
+  defineHarnessModule({
+    id: 'amazon-q',
+    displayName: 'Amazon Q CLI',
+    monogram: 'AQ',
+    colorHex: '#ff9900',
+    category: 'CLI Agent',
+    categorySlug: 'cli_agent',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'lab_first_byok',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.lab_first_byok,
+    nativeProviders: ['amazon-bedrock', 'anthropic'],
+    supportsByok: false,
+    supportsLocalModels: false,
+    configPath: '~/.aws/amazonq/mcp.json',
+    summary:
+      'AWS terminal developer agent synced via `~/.aws/amazonq/mcp.json`, routed via Amazon Bedrock.',
+    aliases: ['amazonq', 'aws-q-developer', 'q-cli', 'q-developer'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet(
+        '~/.aws/amazonq/mcp.json',
+        'Amazon Q CLI MCP Config',
+        'mcpServers',
+        opts,
+        { key: 'type', value: 'http' },
+      ),
   }),
 ];
