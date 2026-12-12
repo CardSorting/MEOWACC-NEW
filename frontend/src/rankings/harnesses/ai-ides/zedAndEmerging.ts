@@ -23,6 +23,11 @@ export const zedAndEmergingHarnesses = [
     summary:
       'High-speed native Rust editor with built-in MCP context servers, BYOK keys, and local Ollama routing.',
     aliases: ['zed', 'zed-editor', 'zed_ai'],
+    matchPriority: 90,
+    clientSignatures: ['zed-editor', 'zed-assistant', 'zed.dev', 'zed-ai', 'zed/'],
+    extensionIds: [],
+    toolFingerprints: ['diagnostics', 'fetch', 'terminal', 'edit_file'],
+    envMarkers: ['ZED_TERM', 'ZED_ENVIRONMENT'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet(
         '~/.config/zed/settings.json',
@@ -48,6 +53,11 @@ export const zedAndEmergingHarnesses = [
     summary:
       'Spec-driven agentic IDE synced via workspace `.kiro/settings/mcp.json`, routed via AWS Bedrock & Anthropic.',
     aliases: ['kiro-ide', 'aws-kiro'],
+    matchPriority: 94,
+    clientSignatures: ['kiro', 'aws-kiro', 'kiro-ide', 'kiro.dev'],
+    extensionIds: ['kiro.kiro-agent'],
+    toolFingerprints: ['readCode', 'strReplace', 'executePwsh', 'kiroPowers'],
+    envMarkers: ['KIRO_SESSION', 'AWS_KIRO'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet(
         '.kiro/settings/mcp.json',
@@ -73,6 +83,11 @@ export const zedAndEmergingHarnesses = [
     summary:
       'Adaptive AI IDE with Streamable HTTP MCP server integration across frontier and DeepSeek models.',
     aliases: ['trae-ide', 'trae-ai'],
+    matchPriority: 92,
+    clientSignatures: ['trae', 'trae-ide', 'trae-ai', 'trae.ai'],
+    extensionIds: ['marscode.trae'],
+    toolFingerprints: ['view_files', 'update_file', 'run_command'],
+    envMarkers: ['TRAE_IDE', 'TRAE_SESSION'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet('.trae/mcp.json', 'Trae MCP Config', 'mcpServers', opts),
   }),
@@ -93,6 +108,11 @@ export const zedAndEmergingHarnesses = [
     summary:
       'JetBrains autonomous coding agent across IntelliJ, PyCharm, WebStorm, and RustRover synced via MCP.',
     aliases: ['junie', 'jetbrains', 'intellij', 'pycharm', 'webstorm', 'rustrover'],
+    matchPriority: 91,
+    clientSignatures: ['junie', 'jetbrains', 'intellij', 'pycharm', 'webstorm', 'rustrover', 'goland', 'rider'],
+    extensionIds: ['org.jetbrains.junie', 'com.intellij.ml.llm'],
+    toolFingerprints: ['get_file_structure', 'open_file_in_editor', 'run_configuration'],
+    envMarkers: ['JETBRAINS_IDE', 'JUNIE_SESSION'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet(
         'JetBrains MCP Servers (JSON)',
@@ -119,6 +139,11 @@ export const zedAndEmergingHarnesses = [
     summary:
       'Anthropic desktop client with native MCP connector support for coding & research workflows.',
     aliases: ['claude-ai', 'claude_desktop', 'anthropic-desktop'],
+    matchPriority: 94,
+    clientSignatures: ['claude-desktop', 'claude desktop', 'claude-ai', 'claude.ai'],
+    extensionIds: [],
+    toolFingerprints: ['artifacts', 'repl', 'web_search'],
+    envMarkers: ['CLAUDE_DESKTOP'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet(
         'claude_desktop_config.json',
@@ -127,5 +152,61 @@ export const zedAndEmergingHarnesses = [
         opts,
         { key: 'type', value: 'http' },
       ),
+  }),
+  defineHarnessModule({
+    id: 'void-editor',
+    displayName: 'Void Editor',
+    monogram: 'VD',
+    colorHex: '#6366f1',
+    category: 'AI IDE',
+    categorySlug: 'ai_ide',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'byok_and_local',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.byok_and_local,
+    nativeProviders: ['anthropic', 'openai', 'ollama', 'openrouter', 'deepseek'],
+    supportsByok: true,
+    supportsLocalModels: true,
+    configPath: '~/.void/mcp.json',
+    summary:
+      'Open-source VS Code AI fork prioritizing BYOK keys, private local Ollama/vLLM routing, and direct MCP tools.',
+    aliases: ['void', 'void-ide', 'voideditor', 'void_editor'],
+    matchPriority: 91,
+    clientSignatures: ['void-editor', 'void-ide', 'voideditor.com', 'void/'],
+    extensionIds: ['voideditor.void'],
+    toolFingerprints: ['rewrite_file', 'edit_file', 'run_command', 'read_lint_errors'],
+    envMarkers: ['VOID_EDITOR', 'VOID_IDE'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet('~/.void/mcp.json', 'Void Editor MCP Config', 'mcpServers', opts, {
+        key: 'type',
+        value: 'http',
+      }),
+  }),
+  defineHarnessModule({
+    id: 'pearai',
+    displayName: 'PearAI',
+    monogram: 'PA',
+    colorHex: '#84cc16',
+    category: 'AI IDE',
+    categorySlug: 'ai_ide',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'multi_provider_router',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
+    nativeProviders: ['anthropic', 'openai', 'openrouter', 'ollama'],
+    supportsByok: true,
+    supportsLocalModels: true,
+    configPath: '.pearai/mcp.json',
+    summary:
+      'Open-source AI code editor combining Roo/Continue workflows with Streamable HTTP MCP routing.',
+    aliases: ['pear-ai', 'pearai-ide', 'trypear'],
+    matchPriority: 91,
+    clientSignatures: ['pearai', 'pear-ai', 'trypear.ai'],
+    extensionIds: ['pearai.pearai'],
+    toolFingerprints: ['pearai_search', 'pearai_edit'],
+    envMarkers: ['PEARAI_SESSION'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet('.pearai/mcp.json', 'PearAI MCP Config', 'mcpServers', opts, {
+        key: 'type',
+        value: 'http',
+      }),
   }),
 ];

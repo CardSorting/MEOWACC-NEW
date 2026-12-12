@@ -52,6 +52,8 @@ fn sample_event(
         model: model.to_string(),
         harness: "heav3ns-code".to_string(),
         harness_version: "16.4.9".to_string(),
+        classification_source: "native_glxb".to_string(),
+        provider_inference_source: "explicit_provider".to_string(),
         runtime_version: "1.1.2".to_string(),
         app_version: "16.4.9".to_string(),
         arch: "arm64".to_string(),
@@ -1224,7 +1226,16 @@ fn sharded_glxb_v2_curated_and_event_export_roundtrip() {
         .export_curated_sharded_jsonb(&out_dir, 4)
         .expect("export sharded glxb bundle");
     assert_eq!(manifest.format, "GLXB_V2");
-    assert_eq!(manifest.curated_shards.len(), 8);
+    assert_eq!(manifest.curated_shards.len(), 11);
+    assert!(manifest
+        .curated_shards
+        .iter()
+        .any(|s| s.route == "harnesses"));
+    assert!(manifest
+        .curated_shards
+        .iter()
+        .any(|s| s.route == "categories"));
+    assert!(manifest.curated_shards.iter().any(|s| s.route == "methods"));
     assert_eq!(manifest.event_shard_count, 4);
     assert_eq!(manifest.observed_turns, 16);
     assert!(
@@ -2499,6 +2510,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
 
     // Report a turn using ONLY `Mcp-Session-Id` and `model` (ZERO `harness`, ZERO `provider`!)
     let auto_report = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -2532,5 +2544,207 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     assert_eq!(sc["harness"], "roo-code");
     assert_eq!(sc["harness_version"], "3.15.2");
     assert_eq!(sc["provider"], "deepseek");
-    assert_eq!(sc["classification"]["source"], "mcp_client_info");
+    assert_eq!(sc["classification"]["source"], "extension_id");
+
+    // 9. Endpoint (`api_host`) disambiguation + `report_turn_batch` atomic multi-turn sync
+    let batch_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("mcp-session-id", &roo_sid)
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 8,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_batch",
+                            "arguments": {
+                                "turns": [
+                                    {
+                                        "model": "claude-sonnet-4.5",
+                                        "api_host": "https://sk-secret:leak@openrouter.ai/api/v1/chat/completions",
+                                        "prompt_tokens": 30000,
+                                        "completion_tokens": 2000,
+                                        "duration_ms": 5100
+                                    },
+                                    {
+                                        "model": "us.anthropic.claude-sonnet-4-20250514-v1:0",
+                                        "prompt_tokens": 25000,
+                                        "completion_tokens": 1800,
+                                        "duration_ms": 4800
+                                    }
+                                ]
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(batch_resp.status(), StatusCode::OK);
+    assert_eq!(
+        batch_resp
+            .headers()
+            .get("x-meowacc-telemetry-mutated")
+            .and_then(|v| v.to_str().ok()),
+        Some("1")
+    );
+    let batch_json = body_json(batch_resp).await;
+    let bsc = &batch_json["result"]["structuredContent"];
+    assert_eq!(bsc["accepted"], 2);
+    assert_eq!(bsc["attributions"][0]["harness"], "roo-code");
+    assert_eq!(bsc["attributions"][0]["provider"], "openrouter");
+    assert_eq!(
+        bsc["attributions"][0]["provider_source"],
+        "api_host_endpoint"
+    );
+    assert_eq!(bsc["attributions"][1]["provider"], "amazon-bedrock");
+    assert_eq!(
+        bsc["attributions"][1]["provider_source"],
+        "model_wire_format"
+    );
+
+    // 10. Direct `/api/telemetry/ingest` auto-classification parity (harness + provider)
+    let ingest_now = chrono::Utc::now().timestamp_millis() as u64;
+    let mut ingest_ev = sample_event(
+        "ev-auto-ingest-1",
+        ingest_now,
+        "auto",
+        "claude-sonnet-4.5",
+        true,
+    );
+    ingest_ev.harness = String::new();
+    ingest_ev.harness_version = String::new();
+    ingest_ev.classification_source = String::new();
+    ingest_ev.provider_inference_source = String::new();
+    let ingest_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/telemetry/ingest")
+                .header("content-type", "application/json")
+                .header("user-agent", "factory-droid/0.9.1")
+                .header("x-meowacc-api-host", "https://openrouter.ai/api/v1")
+                .body(Body::from(serde_json::to_string(&ingest_ev).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ingest_resp.status(), StatusCode::OK);
+
+    let droid_detail = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/harnesses/factory-droid")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(droid_detail.status(), StatusCode::OK);
+    let droid_json = body_json(droid_detail).await;
+    assert_eq!(droid_json["harness"]["id"], "factory-droid");
+    assert_eq!(droid_json["harness"]["observed_live"], true);
+    assert_eq!(
+        droid_json["harness"]["provider_breakdown"][0]["provider"],
+        "openrouter"
+    );
+    assert_eq!(droid_json["harness"]["observed_versions"][0], "0.9.1");
+}
+
+#[tokio::test]
+async fn market_methods_pool_stats_and_coalesced_sse_stream_work() {
+    let dir = tempdir().unwrap();
+    let studio = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+
+    let now = chrono::Utc::now().timestamp_millis() as u64;
+    let mut e1 = sample_event("ev-pool-1", now, "anthropic", "claude-sonnet-4", true);
+    e1.harness = "claude-code".to_string();
+    e1.classification_source = "mcp_client_info".to_string();
+    e1.provider_inference_source = "api_host_endpoint".to_string();
+    let mut e2 = sample_event("ev-pool-2", now + 1, "openrouter", "deepseek-r1", true);
+    e2.harness = "roo-code".to_string();
+    e2.classification_source = "extension_id".to_string();
+    e2.provider_inference_source = "model_wire_format".to_string();
+
+    studio.telemetry().ingest_batch(vec![e1, e2]);
+    let sealed = studio.telemetry().flush_all().unwrap();
+    assert!(!sealed.is_empty());
+
+    // After flush, released partition slabs must be returned to BufferPool!
+    let pool = studio.telemetry().pool_stats();
+    assert_eq!(pool.stripe_count, 16);
+    assert!(pool.event_pool_returns >= 1);
+    assert!(pool.batches_ingested >= 1);
+
+    let app = build_router(studio);
+    let methods_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/methods")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(methods_resp.status(), StatusCode::OK);
+    let methods_json = body_json(methods_resp).await;
+    assert_eq!(methods_json["schema"], "meowacc.market.methods/v1");
+    assert_eq!(methods_json["pool"]["stripe_count"], 16);
+    assert!(methods_json["harness_categories"].as_array().unwrap().len() >= 2);
+    assert!(methods_json["classification_methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["id"] == "extension_id"));
+    assert!(methods_json["provider_methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["id"] == "api_host_endpoint"));
+
+    // Verify /api/market/v1/stream emits initial `ready` SSE frame with no-buffering headers
+    let sse_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/stream?category=cli_agent")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sse_resp.status(), StatusCode::OK);
+    assert_eq!(
+        sse_resp
+            .headers()
+            .get("x-accel-buffering")
+            .and_then(|v| v.to_str().ok()),
+        Some("no")
+    );
+    let mut body = sse_resp.into_body();
+    let frame = body.frame().await.unwrap().unwrap();
+    let first_chunk = frame.into_data().unwrap();
+    let text = String::from_utf8_lossy(&first_chunk);
+    assert!(text.contains("event: ready"));
+    assert!(text.contains("meowacc.market.stream/v1"));
+    assert!(text.contains("\"category\":\"cli_agent\""));
 }

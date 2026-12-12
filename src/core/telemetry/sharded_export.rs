@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::core::telemetry_kernel::TelemetryKernel;
+use crate::core::telemetry::kernel::TelemetryKernel;
 use crate::domain::{
     decode_jsonb_shard, encode_compressed_jsonb_shard, shard_index_for_id, CuratedModelsQuery,
     DataTier, RankingWindow, StudioError, TelemetryEvent,
@@ -144,6 +144,9 @@ impl TelemetryKernel {
         let compare = self.curated_compare(DataTier::ProDesk, false);
         let providers = self.curated_providers();
         let market = self.market_snapshot(RankingWindow::All);
+        let harnesses = self.market_harnesses(RankingWindow::All);
+        let categories = self.market_categories(RankingWindow::All);
+        let methods = self.market_methods(RankingWindow::All);
 
         // Phase 1: Materialize each curated route as its own compressed GLXB v2 `.jsonb` shard.
         let curated_shards = vec![
@@ -211,10 +214,34 @@ impl TelemetryKernel {
                 "shard_0007_market.jsonb",
                 &market,
             )?,
+            write_single_curated_shard(
+                out_dir,
+                8,
+                "harnesses",
+                &harnesses.schema,
+                "shard_0008_harnesses.jsonb",
+                &harnesses,
+            )?,
+            write_single_curated_shard(
+                out_dir,
+                9,
+                "categories",
+                &market.schema,
+                "shard_0009_categories.jsonb",
+                &categories,
+            )?,
+            write_single_curated_shard(
+                out_dir,
+                10,
+                "methods",
+                &methods.schema,
+                "shard_0010_methods.jsonb",
+                &methods,
+            )?,
         ];
 
-        // Phase 2: Partition raw `heav3ns.telemetry/v2` events via deterministic FNV-1a sharding
-        // (`shard_index_for_id`) into `events/shard_XXXX.jsonb` (exact `dreambees-alpha` strategy).
+        // Phase 2: Partition raw `heav3ns.telemetry/v2` events via category-aware deterministic FNV-1a
+        // sharding into `events/shard_XXXX.jsonb` for superior per-category/harness compression locality.
         let shard_count = num_event_shards.clamp(1, 1024);
         let events_dir = out_dir.join("events");
         fs::create_dir_all(&events_dir).map_err(|e| {
@@ -225,10 +252,13 @@ impl TelemetryKernel {
         })?;
 
         let all_events = self.export_all_merged_events().unwrap_or_default();
+        let harness_factory = crate::domain::global_ranking_harness_factory();
 
         let mut buckets: BTreeMap<usize, Vec<TelemetryEvent>> = BTreeMap::new();
         for ev in all_events {
-            let sid = shard_index_for_id(&ev.event_id, shard_count);
+            let resolved_h = harness_factory.resolve(&ev.harness);
+            let pkey = ev.category_partition_key(&resolved_h.category_slug);
+            let sid = shard_index_for_id(&pkey, shard_count);
             buckets.entry(sid).or_default().push(ev);
         }
 

@@ -23,7 +23,10 @@ export type CuratedShardRoute =
   | 'drift'
   | 'compare'
   | 'providers'
-  | 'market';
+  | 'market'
+  | 'harnesses'
+  | 'categories'
+  | 'methods';
 
 export interface CuratedShardDescriptor {
   shard_id: number;
@@ -73,6 +76,9 @@ const ROUTE_SHARD_FILES: Record<CuratedShardRoute, string> = {
   compare: 'shard_0005_compare.jsonb',
   providers: 'shard_0006_providers.jsonb',
   market: 'shard_0007_market.jsonb',
+  harnesses: 'shard_0008_harnesses.jsonb',
+  categories: 'shard_0009_categories.jsonb',
+  methods: 'shard_0010_methods.jsonb',
 };
 
 let manifestPromise: Promise<CuratedShardedBundleManifest | null> | null = null;

@@ -1,7 +1,8 @@
 // [LAYER: PLUMBING]
 //! Poison-resilient synchronization primitives, striped lock pools, and bounded sliding-window rate limiters.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -126,5 +127,128 @@ impl SlidingWindowRateLimiter {
         queue.push_back(now);
         let remaining = self.max_requests.saturating_sub(queue.len());
         (true, remaining, 0)
+    }
+}
+
+/// Snapshot of `BufferPool` reuse metrics for live observability.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BufferPoolSnapshot {
+    pub hits: u64,
+    pub misses: u64,
+    pub returns: u64,
+    pub pooled_count: usize,
+    pub max_pooled: usize,
+}
+
+/// Bounded reusable `Vec<T>` slab pool to eliminate hot-path heap allocation churn
+/// when sealing/draining sharded telemetry partitions and GLXB buffers.
+#[derive(Debug)]
+pub struct BufferPool<T> {
+    pool: Mutex<Vec<Vec<T>>>,
+    max_pooled: usize,
+    default_capacity: usize,
+    max_retained_capacity: usize,
+    hits: AtomicU64,
+    misses: AtomicU64,
+    returns: AtomicU64,
+}
+
+impl<T> BufferPool<T> {
+    pub fn new(max_pooled: usize, default_capacity: usize, max_retained_capacity: usize) -> Self {
+        Self {
+            pool: Mutex::new(Vec::with_capacity(max_pooled.min(64))),
+            max_pooled: max_pooled.max(1),
+            default_capacity: default_capacity.max(16),
+            max_retained_capacity: max_retained_capacity.max(default_capacity.max(16)),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+            returns: AtomicU64::new(0),
+        }
+    }
+
+    pub fn acquire(&self) -> Vec<T> {
+        let mut guard = self.pool.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(mut buf) = guard.pop() {
+            buf.clear();
+            self.hits.fetch_add(1, Ordering::Relaxed);
+            buf
+        } else {
+            drop(guard);
+            self.misses.fetch_add(1, Ordering::Relaxed);
+            Vec::with_capacity(self.default_capacity)
+        }
+    }
+
+    pub fn release(&self, mut buf: Vec<T>) {
+        buf.clear();
+        if buf.capacity() > self.max_retained_capacity {
+            buf.shrink_to(self.default_capacity);
+        }
+        let mut guard = self.pool.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.len() < self.max_pooled {
+            guard.push(buf);
+            self.returns.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn snapshot(&self) -> BufferPoolSnapshot {
+        let pooled_count = self
+            .pool
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len();
+        BufferPoolSnapshot {
+            hits: self.hits.load(Ordering::Relaxed),
+            misses: self.misses.load(Ordering::Relaxed),
+            returns: self.returns.load(Ordering::Relaxed),
+            pooled_count,
+            max_pooled: self.max_pooled,
+        }
+    }
+}
+
+/// Lock-striped partitioned map pool (`N` independent `RwLock<BTreeMap<K, V>>` stripes)
+/// so concurrent batch ingests across distinct shard partitions never contend globally.
+#[derive(Debug)]
+pub struct StripedMapPool<const N: usize, K, V> {
+    stripes: Vec<SharedState<BTreeMap<K, V>>>,
+}
+
+impl<const N: usize, K, V> Default for StripedMapPool<N, K, V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const N: usize, K, V> Clone for StripedMapPool<N, K, V> {
+    fn clone(&self) -> Self {
+        Self {
+            stripes: self.stripes.clone(),
+        }
+    }
+}
+
+impl<const N: usize, K, V> StripedMapPool<N, K, V> {
+    pub fn new() -> Self {
+        let count = N.max(1);
+        let mut stripes = Vec::with_capacity(count);
+        for _ in 0..count {
+            stripes.push(SharedState::new(BTreeMap::new()));
+        }
+        Self { stripes }
+    }
+
+    #[inline]
+    pub fn stripe_count(&self) -> usize {
+        self.stripes.len()
+    }
+
+    #[inline]
+    pub fn stripe(&self, shard_id: usize) -> &SharedState<BTreeMap<K, V>> {
+        &self.stripes[shard_id % self.stripes.len()]
+    }
+
+    pub fn iter_stripes(&self) -> impl Iterator<Item = &SharedState<BTreeMap<K, V>>> {
+        self.stripes.iter()
     }
 }

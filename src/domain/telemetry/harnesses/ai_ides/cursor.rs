@@ -21,5 +21,24 @@ pub const fn adapter() -> StaticHarnessAdapter {
         config_path: ".cursor/mcp.json",
         summary: "AI-first code editor synced via Streamable HTTP in `.cursor/mcp.json`, routing across Claude, GPT, Gemini, Grok, and DeepSeek.",
         aliases: &["cursor-ide", "cursor-agent", "cursor_ide"],
+        match_priority: 92,
+        client_signatures: &[
+            "cursor-vscode",
+            "cursor-agent",
+            "cursor-ide",
+            "cursor.sh",
+            "cursor.com",
+            "cursor/",
+            "cursor",
+        ],
+        extension_ids: &["anysphere.cursor", "anysphere.cursor-always-local"],
+        tool_fingerprints: &[
+            "codebase_search",
+            "run_terminal_cmd",
+            "edit_file",
+            "list_dir",
+            "grep_search",
+        ],
+        env_markers: &["CURSOR_TRACE_ID", "CURSOR_CLI", "CURSOR_AGENT"],
     })
 }

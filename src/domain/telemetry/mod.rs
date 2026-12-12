@@ -23,10 +23,12 @@ pub use self::entitlement::{
     PublicTelemetryTrendsResponse,
 };
 pub use self::harnesses::{
-    classify_harness, extract_semver_from_token, global_ranking_harness_factory,
-    is_placeholder_harness, HarnessCategory, HarnessClassification, HarnessClassificationSignals,
+    classify_harness, classify_provider_and_model, extract_os_and_arch, extract_semver_from_token,
+    global_ranking_harness_factory, infer_billing_kind, is_placeholder_harness, sanitize_api_host,
+    HarnessCandidateMatch, HarnessCategory, HarnessClassification, HarnessClassificationSignals,
     HarnessClassificationSource, HarnessProviderStrategy, HarnessSyncTransport,
-    IRankingHarnessAdapter, RankingHarnessDescriptor, RankingHarnessFactory, ResolvedHarness,
+    IRankingHarnessAdapter, ProviderClassification, ProviderClassificationSignals,
+    ProviderClassificationSource, RankingHarnessDescriptor, RankingHarnessFactory, ResolvedHarness,
 };
 pub use self::market::*;
 pub use self::privacy::{is_placeholder_provider_or_model, validate_zero_pii_event};

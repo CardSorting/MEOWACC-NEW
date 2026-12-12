@@ -150,6 +150,12 @@ pub fn validate_zero_pii_event(event: &TelemetryEvent) -> Result<(), StudioError
         )));
     }
     validate_structural_token("harnessVersion", &event.harness_version, false)?;
+    validate_structural_token("classificationSource", &event.classification_source, false)?;
+    validate_structural_token(
+        "providerInferenceSource",
+        &event.provider_inference_source,
+        false,
+    )?;
     validate_structural_token("runtimeVersion", &event.runtime_version, false)?;
     validate_structural_token("appVersion", &event.app_version, false)?;
     validate_structural_token("arch", &event.arch, false)?;

@@ -22,4 +22,7 @@ pub use self::crypto::{
 };
 pub use self::histogram::{HdrHistogram, LatencyPercentiles};
 pub use self::lru::IntrusiveLru;
-pub use self::sync::{SharedState, SlidingWindowRateLimiter, StripedLocks};
+pub use self::sync::{
+    BufferPool, BufferPoolSnapshot, SharedState, SlidingWindowRateLimiter, StripedLocks,
+    StripedMapPool,
+};

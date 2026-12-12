@@ -17,6 +17,11 @@ export const windsurfHarness = defineHarnessModule({
   configPath: '~/.codeium/windsurf/mcp_config.json',
   summary: 'Cascade agentic IDE synced via remote MCP server configuration across frontier cloud providers.',
   aliases: ['codeium-windsurf', 'cascade', 'windsurf-ide'],
+  matchPriority: 92,
+  clientSignatures: ['windsurf', 'codeium', 'cascade', 'windsurf-ide', 'codeium.com'],
+  extensionIds: ['codeium.windsurf', 'codeium.codeium'],
+  toolFingerprints: ['find_by_name', 'grep_search', 'write_to_file', 'run_command', 'command_status'],
+  envMarkers: ['WINDSURF_SESSION', 'CODEIUM_WINDSURF'],
   buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
     const headers: Record<string, string> = { 'X-MEOWACC-Harness': harnessSlug };
     if (bearerToken?.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;

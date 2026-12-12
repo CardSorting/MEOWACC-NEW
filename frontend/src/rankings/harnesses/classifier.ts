@@ -1,15 +1,21 @@
 // [LAYER: UI]
 /**
- * 1:1 TypeScript mirror of `src/domain/telemetry/harnesses/classifier.rs`.
- * Used by the `/harnesses` interactive MCP Auto-Classifier Preview.
+ * 1:1 Factory-Driven TypeScript mirror of `src/domain/telemetry/harnesses/classifier.rs`.
+ * Zero duplicated signature tables: compiles all extension IDs, client signatures,
+ * env markers, and tool fingerprints directly from `RankingHarnessGuide[]`.
  */
+
+import type { RankingHarnessGuide } from './types';
 
 export type HarnessClassificationSource =
   | 'explicit_arg'
   | 'explicit_header'
+  | 'extension_id'
   | 'mcp_client_info'
+  | 'mcp_capabilities'
   | 'http_user_agent'
   | 'http_referer_origin'
+  | 'env_marker'
   | 'runtime_tool_fingerprint'
   | 'fallback';
 
@@ -31,48 +37,12 @@ const GENERIC_TOKENS = new Set([
   'custom',
   'custom-mcp',
   'mcp-client',
+  'mcp-sdk',
+  'modelcontextprotocol',
   'agent',
   'ai-agent',
   'llm',
 ]);
-
-const SIGNATURE_RULES: Array<[string[], string]> = [
-  [['heav3ns', 'heavens-code', 'meowacc-native'], 'heav3ns-code'],
-  [['antigravity', 'agy-cli', 'agy/'], 'antigravity'],
-  [['claude-code', 'claudecode', 'claude_code', 'claude-cli'], 'claude-code'],
-  [['claude-desktop', 'claude-ai', 'claude desktop'], 'claude-desktop'],
-  [['codex-cli', 'codex-mcp', 'codex-rs', 'openai-codex', 'codex/'], 'codex-cli'],
-  [['gemini-cli', 'google-gemini-cli'], 'gemini-cli'],
-  [['amazon-q', 'amazonq', 'aws-q-developer', 'q-cli'], 'amazon-q'],
-  [['roo-code', 'roo-cline', 'roocode', 'rooveterinaryinc'], 'roo-code'],
-  [['kilo-code', 'kilocode'], 'kilo-code'],
-  [['cline', 'claude-dev', 'saoudrizwan'], 'cline'],
-  [['cursor', 'cursor-vscode', 'cursor.sh', 'cursor.com'], 'cursor'],
-  [['windsurf', 'codeium', 'cascade'], 'windsurf'],
-  [['kiro', 'aws-kiro'], 'kiro'],
-  [['trae', 'trae-ide'], 'trae'],
-  [['junie', 'jetbrains', 'intellij', 'pycharm', 'webstorm', 'rustrover'], 'jetbrains-junie'],
-  [['zed', 'zed-editor', 'zed-assistant', 'zed.dev'], 'zed-ai'],
-  [['opencode', 'open-code', 'sst-opencode'], 'opencode'],
-  [['aider', 'aider-desk', 'aider.chat'], 'aider'],
-  [['sourcegraph-amp', 'ampcode', 'amp-cli', 'amp/'], 'amp'],
-  [['goose', 'block-goose'], 'goose'],
-  [['continue.dev', 'continuedev', 'continue-dev', 'continue/'], 'continue'],
-  [['augmentcode', 'augment-code', 'augment.com'], 'augment-code'],
-  [['openhands', 'open-hands', 'all-hands', 'opendevin'], 'openhands'],
-  [['devin', 'cognition.ai', 'cognition-devin'], 'devin'],
-  [
-    [
-      'github-copilot',
-      'copilot-chat',
-      'vscode-copilot',
-      'visual studio code',
-      'vscode',
-      'vscode-webview',
-    ],
-    'github-copilot',
-  ],
-];
 
 export function extractSemverToken(raw: string): string {
   for (const part of raw.split(/[\s();]+/)) {
@@ -85,34 +55,118 @@ export function extractSemverToken(raw: string): string {
   return '';
 }
 
-function matchSignature(raw: string): string | null {
+function guidesByPriority(guides: RankingHarnessGuide[]): RankingHarnessGuide[] {
+  return [...guides].sort((a, b) => b.matchPriority - a.matchPriority);
+}
+
+function matchExtensionId(raw: string, sorted: RankingHarnessGuide[]): string | null {
   const lower = raw.trim().toLowerCase();
   if (!lower || GENERIC_TOKENS.has(lower)) return null;
-  for (const [needles, canonicalId] of SIGNATURE_RULES) {
-    if (needles.some((n) => lower.includes(n))) {
-      return canonicalId;
+  for (const g of sorted) {
+    if (g.extensionIds.some((e) => lower === e.toLowerCase() || lower.includes(e.toLowerCase()))) {
+      return g.id;
     }
   }
   return null;
 }
 
+function matchEnvMarker(raw: string, sorted: RankingHarnessGuide[]): string | null {
+  const upper = raw.trim().toUpperCase();
+  if (!upper) return null;
+  for (const g of sorted) {
+    if (g.envMarkers.some((m) => m === upper)) {
+      return g.id;
+    }
+  }
+  return null;
+}
+
+function matchFactorySignature(raw: string, sorted: RankingHarnessGuide[]): string | null {
+  const lower = raw.trim().toLowerCase();
+  if (!lower || GENERIC_TOKENS.has(lower)) return null;
+  const extHit = matchExtensionId(lower, sorted);
+  if (extHit) return extHit;
+  for (const g of sorted) {
+    if (g.id === 'custom-mcp') continue;
+    if (g.id === lower || g.aliases.some((a) => a.toLowerCase() === lower)) {
+      return g.id;
+    }
+  }
+  for (const g of sorted) {
+    if (g.id === 'custom-mcp') continue;
+    if (g.clientSignatures.some((needle) => lower.includes(needle.toLowerCase()))) {
+      return g.id;
+    }
+  }
+  return null;
+}
+
+function matchTools(tools: string[], sorted: RankingHarnessGuide[]): { id: string; signal: string; conf: number } | null {
+  if (tools.length === 0) return null;
+  let best: { id: string; count: number; prio: number; matched: string[] } | null = null;
+  for (const g of sorted) {
+    if (g.toolFingerprints.length === 0) continue;
+    const matched = g.toolFingerprints.filter((sig) =>
+      tools.some((t) => t.trim().toLowerCase() === sig.toLowerCase()),
+    );
+    if (matched.length >= 2) {
+      if (!best || matched.length > best.count || (matched.length === best.count && g.matchPriority > best.prio)) {
+        best = { id: g.id, count: matched.length, prio: g.matchPriority, matched };
+      }
+    }
+  }
+  if (!best) return null;
+  return {
+    id: best.id,
+    signal: `tools:${best.matched.join(',')}`,
+    conf: best.count >= 3 ? 0.84 : 0.76,
+  };
+}
+
 export function classifyHarnessClientPreview(input: {
+  guides: RankingHarnessGuide[];
   explicitHeader?: string;
   clientSignal?: string;
+  toolsCsv?: string;
 }): HarnessClassificationPreview {
+  const sorted = guidesByPriority(input.guides);
   const signal = (input.clientSignal ?? '').trim();
   const header = (input.explicitHeader ?? '').trim();
+  const tools = (input.toolsCsv ?? '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
 
   if (signal) {
-    const matched = matchSignature(signal);
     const version = extractSemverToken(signal);
+    const extId = matchExtensionId(signal, sorted);
+    if (extId) {
+      return {
+        harnessId: extId,
+        harnessVersion: version,
+        source: 'extension_id',
+        confidence: 0.96,
+        matchedSignal: `extension_id:${signal}`,
+      };
+    }
+    const envHit = matchEnvMarker(signal, sorted);
+    if (envHit) {
+      return {
+        harnessId: envHit,
+        harnessVersion: '',
+        source: 'env_marker',
+        confidence: 0.84,
+        matchedSignal: `env:${signal.toUpperCase()}`,
+      };
+    }
+    const matched = matchFactorySignature(signal, sorted);
     const isUa = signal.includes('/');
     if (matched) {
       return {
         harnessId: matched,
         harnessVersion: version,
         source: isUa ? 'http_user_agent' : 'mcp_client_info',
-        confidence: isUa ? 0.85 : 0.95,
+        confidence: isUa ? 0.88 : 0.95,
         matchedSignal: `${isUa ? 'ua' : 'clientInfo'}:${signal}`,
       };
     }
@@ -132,9 +186,20 @@ export function classifyHarnessClientPreview(input: {
     }
   }
 
+  const toolHit = matchTools(tools, sorted);
+  if (toolHit) {
+    return {
+      harnessId: toolHit.id,
+      harnessVersion: '',
+      source: 'runtime_tool_fingerprint',
+      confidence: toolHit.conf,
+      matchedSignal: toolHit.signal,
+    };
+  }
+
   if (header && !GENERIC_TOKENS.has(header.toLowerCase())) {
     return {
-      harnessId: matchSignature(header) ?? header.toLowerCase(),
+      harnessId: matchFactorySignature(header, sorted) ?? header.toLowerCase(),
       harnessVersion: '',
       source: 'explicit_header',
       confidence: 0.98,

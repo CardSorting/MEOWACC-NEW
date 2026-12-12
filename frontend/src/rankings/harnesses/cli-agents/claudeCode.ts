@@ -18,6 +18,11 @@ export const claudeCodeHarness = defineHarnessModule({
   summary:
     'Anthropic terminal coding agent synced via `claude mcp add --transport http`; routes primarily through Anthropic API, Claude Subscription, Bedrock, and Vertex.',
   aliases: ['claude', 'claudecode', 'claude_code', 'anthropic-claude-code'],
+  matchPriority: 96,
+  clientSignatures: ['claude-code', 'claudecode', 'claude_code', 'claude-cli', 'anthropic/claude-code', 'claude.ai/code'],
+  extensionIds: ['anthropic.claude-code'],
+  toolFingerprints: ['MultiEdit', 'TodoWrite', 'NotebookEdit', 'Bash', 'WebFetch', 'LS'],
+  envMarkers: ['CLAUDE_CODE', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'],
   buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
     const authFlag = bearerToken?.trim()
       ? ` \\\n  --header "Authorization: Bearer ${bearerToken.trim()}"`

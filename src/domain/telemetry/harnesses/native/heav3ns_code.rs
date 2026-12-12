@@ -35,5 +35,16 @@ pub const fn adapter() -> StaticHarnessAdapter {
             "meowacc",
             "meowacc-native",
         ],
+        match_priority: 100,
+        client_signatures: &[
+            "heav3ns",
+            "heavens-code",
+            "heav3ns-micro",
+            "meowacc-native",
+            "meowacc-runtime",
+        ],
+        extension_ids: &["meowacc.heav3ns-code"],
+        tool_fingerprints: &["cas_snapshot", "cas_undo", "pod_swarm", "dag_dispatch"],
+        env_markers: &["HEAV3NS_HOME", "HEAV3NS_WORKSPACE_ID", "HEAV3NS_MICRO"],
     })
 }

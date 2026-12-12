@@ -1,12 +1,12 @@
 // [LAYER: DOMAIN]
-//! Cloud autonomous software engineering harness adapters (OpenHands, Devin).
+//! OpenHands autonomous software engineering agent adapter.
 
 use crate::domain::telemetry::harnesses::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };
 
-pub const ALL: &[StaticHarnessAdapter] = &[
+pub const fn adapter() -> StaticHarnessAdapter {
     StaticHarnessAdapter::new(HarnessStaticSpec {
         id: "openhands",
         display_name: "OpenHands",
@@ -21,24 +21,16 @@ pub const ALL: &[StaticHarnessAdapter] = &[
         config_path: "config.toml [mcp]",
         summary: "Open-source autonomous software engineering agent synced via HTTP MCP across LiteLLM, OpenRouter, and direct APIs.",
         aliases: &["open-hands", "opendevin", "all-hands"],
-    }),
-    StaticHarnessAdapter::new(HarnessStaticSpec {
-        id: "devin",
-        display_name: "Devin",
-        monogram: "DV",
-        color_hex: "#00b894",
-        category: HarnessCategory::CloudAgent,
-        sync_transport: HarnessSyncTransport::McpStreamableHttp,
-        provider_strategy: HarnessProviderStrategy::CloudManaged,
-        native_providers: &["anthropic", "openai"],
-        supports_byok: false,
-        supports_local_models: false,
-        config_path: "Devin MCP Marketplace",
-        summary: "Cloud autonomous software engineer synced via Streamable HTTP MCP.",
-        aliases: &["cognition-devin", "devin-ai"],
-    }),
-];
-
-pub fn adapters() -> &'static [StaticHarnessAdapter] {
-    ALL
+        match_priority: 93,
+        client_signatures: &[
+            "openhands",
+            "open-hands",
+            "all-hands",
+            "opendevin",
+            "all-hands.dev",
+        ],
+        extension_ids: &[],
+        tool_fingerprints: &["execute_bash", "str_replace_editor", "finish", "think"],
+        env_markers: &["OPENHANDS_RUNTIME", "OH_SESSION_ID"],
+    })
 }

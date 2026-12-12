@@ -515,6 +515,12 @@ pub struct MarketHarnessSummary {
     #[serde(default)]
     pub chart_series: Vec<MarketChartPoint>,
     #[serde(default)]
+    pub observed_versions: Vec<String>,
+    #[serde(default)]
+    pub classification_sources: Vec<String>,
+    #[serde(default)]
+    pub auto_classified_pct: f64,
+    #[serde(default)]
     pub first_seen_at_ms: Option<u64>,
     #[serde(default)]
     pub last_seen_at_ms: Option<u64>,
@@ -535,6 +541,58 @@ pub struct MarketHarnessesResponse {
     pub harnesses: Vec<MarketHarnessSummary>,
 }
 
+/// Live telemetry kernel striped-partition pool & GLXB batching metrics.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TelemetryPoolStats {
+    pub stripe_count: usize,
+    pub hot_buffered_events: usize,
+    pub active_partitions: usize,
+    pub event_pool_hits: u64,
+    pub event_pool_misses: u64,
+    pub event_pool_returns: u64,
+    pub event_pool_pooled: usize,
+    pub event_pool_hit_rate_pct: f64,
+    pub batches_ingested: u64,
+    pub events_coalesced_in_batches: u64,
+    pub avg_batch_size: f64,
+    pub auto_seals_triggered: u64,
+    pub live_stream_subscribers: usize,
+}
+
+/// Rollup bucket for a harness category, classification method, provider inference method, or sync transport.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttributionMethodRollup {
+    pub id: String,
+    pub label: String,
+    pub turns: u64,
+    pub completed_turns: u64,
+    pub verified_ship_rate: f64,
+    pub raw_token_volume: u64,
+    pub raw_token_share_pct: f64,
+    pub unique_harnesses: usize,
+    pub unique_providers: usize,
+    pub unique_models: usize,
+}
+
+pub const MARKET_METHODS_SCHEMA_V1: &str = "meowacc.market.methods/v1";
+
+/// Dedicated `/api/market/v1/methods` & `shard_0010_methods.jsonb` schema exposing
+/// category, auto-classification method, provider inference method, sync transport,
+/// and striped JSONB pool / batching telemetry.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketMethodsAndPoolResponse {
+    pub schema: String,
+    pub window: String,
+    pub schedule: CuratedScheduleMetadata,
+    pub total_turns: u64,
+    pub total_raw_tokens: u64,
+    pub harness_categories: Vec<AttributionMethodRollup>,
+    pub classification_methods: Vec<AttributionMethodRollup>,
+    pub provider_methods: Vec<AttributionMethodRollup>,
+    pub sync_transports: Vec<AttributionMethodRollup>,
+    pub pool: TelemetryPoolStats,
+}
+
 /// Unified authoritative CoinMarketCap-grade snapshot (`meowacc.market/v1`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MarketSnapshotResponse {
@@ -551,25 +609,110 @@ pub struct MarketSnapshotResponse {
     pub harnesses: Vec<MarketHarnessSummary>,
 }
 
-/// Strips transport/routing suffixes (e.g., `(Codex)`, `-codex`, provider prefixes like `openai/`)
-/// to produce a clean canonical model key for cross-provider market consolidation.
+/// Strips transport/routing/cloud wire prefixes & suffixes (e.g., `openai/`, `us.anthropic.`,
+/// `-v1:0`, `@20250514`, `:free`/`:nitro`/`:thinking`, `(Codex)`, `-codex`, trailing date snapshots
+/// like `-20250514`, and Ollama quantization tags like `-q4_k_m`/`:latest`) to produce a clean
+/// canonical model key for true CoinMarketCap-style cross-provider market consolidation.
 pub fn normalize_canonical_model_key(raw_model: &str) -> String {
     let trimmed = raw_model.trim();
+    // 1. Strip slash-prefixed router/vendor paths (`anthropic/...`, `accounts/fireworks/models/...`)
     let without_vendor = trimmed
         .rsplit_once('/')
         .map(|(_, tail)| tail)
         .unwrap_or(trimmed);
-    let lower = without_vendor.to_ascii_lowercase();
-    let stripped = lower
+    let mut s = without_vendor.to_ascii_lowercase();
+
+    // 2. Strip AWS Bedrock regional & publisher dot prefixes (`us.anthropic.`, `eu.anthropic.`, `anthropic.`, `amazon.`, `meta.`)
+    for prefix in [
+        "us.anthropic.",
+        "eu.anthropic.",
+        "apac.anthropic.",
+        "global.anthropic.",
+        "us.amazon.",
+        "eu.amazon.",
+        "us.meta.",
+        "eu.meta.",
+        "us.deepseek.",
+        "anthropic.",
+        "amazon.",
+        "meta.",
+    ] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            s = rest.to_string();
+            break;
+        }
+    }
+
+    // 3. Strip Bedrock version suffix (`-v1:0`, `-v2:0`)
+    for ver_suffix in ["-v1:0", "-v2:0", "-v3:0", ":0"] {
+        if let Some(rest) = s.strip_suffix(ver_suffix) {
+            s = rest.to_string();
+        }
+    }
+
+    // 4. Strip Vertex AI `@YYYYMMDD` snapshot pin (`claude-sonnet-4@20250514`)
+    if let Some((head, tail)) = s.rsplit_once('@') {
+        if !head.is_empty()
+            && tail.len() >= 6
+            && tail.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+        {
+            s = head.to_string();
+        }
+    }
+
+    // 5. Strip OpenRouter routing modifiers & Ollama `:latest` while keeping parameter sizes (`qwen3:32b` -> `qwen3-32b`)
+    if let Some((head, tag)) = s.rsplit_once(':') {
+        if matches!(
+            tag,
+            "free" | "nitro" | "floor" | "thinking" | "extended" | "exacto" | "latest" | "beta"
+        ) {
+            s = head.to_string();
+        } else if !head.is_empty() {
+            // Keep parameter size prefix (e.g. `32b-q4_k_m` -> `32b`), drop quantization suffix
+            let clean_tag = tag
+                .split('-')
+                .next()
+                .filter(|t| !t.is_empty() && !t.starts_with('q') && *t != "fp16" && *t != "fp8");
+            s = match clean_tag {
+                Some(sz) => format!("{head}-{sz}"),
+                None => head.to_string(),
+            };
+        }
+    }
+
+    // 6. Strip Codex venue tags
+    s = s
         .replace("(codex)", "")
         .replace(" codex", "")
         .trim_end_matches("-codex")
         .trim_end_matches("_codex")
         .trim()
         .to_string();
-    let mut slug = String::with_capacity(stripped.len());
+
+    // 7. Strip trailing 8-digit snapshot date (`-20250514` or `-2024-11-20`)
+    if s.len() > 9 {
+        let bytes = s.as_bytes();
+        let len = bytes.len();
+        if bytes[len - 9] == b'-'
+            && bytes[len - 8..].iter().all(|b| b.is_ascii_digit())
+            && matches!(&s[len - 8..len - 6], "20" | "19")
+        {
+            s.truncate(len - 9);
+        } else if len > 11
+            && bytes[len - 11] == b'-'
+            && bytes[len - 6] == b'-'
+            && bytes[len - 3] == b'-'
+            && bytes[len - 10..len - 6].iter().all(|b| b.is_ascii_digit())
+            && bytes[len - 5..len - 3].iter().all(|b| b.is_ascii_digit())
+            && bytes[len - 2..].iter().all(|b| b.is_ascii_digit())
+        {
+            s.truncate(len - 11);
+        }
+    }
+
+    let mut slug = String::with_capacity(s.len());
     let mut prev_dash = false;
-    for ch in stripped.chars() {
+    for ch in s.chars() {
         if ch.is_ascii_alphanumeric() {
             slug.push(ch);
             prev_dash = false;

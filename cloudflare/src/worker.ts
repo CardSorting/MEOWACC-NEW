@@ -514,6 +514,7 @@ export default {
       }
     } else if (
       url.pathname.startsWith("/api/market/v1/") &&
+      url.pathname !== "/api/market/v1/stream" &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
       resp = await handleMarketEdgeRequest(request, url, env);

@@ -4,18 +4,30 @@
 //! Exposes cacheable JSON feeds with strong `ETag` / `304 Not Modified` support and live
 //! embeddable SVG shields for GitHub READMEs, dashboards, and CLI integrations.
 
+use std::collections::BTreeSet;
+use std::convert::Infallible;
+use std::time::Duration;
+
+use async_stream::stream;
 use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
-    response::{IntoResponse, Response},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
     routing::get,
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::core::StudioService;
-use crate::domain::{RankingWindow, MARKET_SNAPSHOT_SCHEMA_V1};
+use crate::domain::{
+    global_ranking_harness_factory, global_ranking_provider_factory, RankingWindow,
+    MARKET_SNAPSHOT_SCHEMA_V1,
+};
 use crate::plumbing::sha256_hex;
 
 const SCHEMA_HEADER: HeaderName = HeaderName::from_static("x-meowacc-schema");
@@ -64,6 +76,8 @@ pub fn market_router() -> Router<StudioService> {
             "/api/market/v1/harnesses/:id",
             get(market_harness_detail_handler),
         )
+        .route("/api/market/v1/methods", get(market_methods_handler))
+        .route("/api/market/v1/stream", get(market_stream_sse_handler))
         .route("/api/market/v1/movers", get(market_movers_handler))
         .route("/api/market/v1/signals", get(market_signals_handler))
         .route("/api/market/v1/protocols", get(market_protocols_handler))
@@ -349,6 +363,214 @@ async fn market_harness_detail_handler(
         )
             .into_response(),
     }
+}
+
+async fn market_methods_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let payload = service
+        .telemetry()
+        .market_methods(parse_window(q.window.as_deref()));
+    let seed = schedule_etag_seed("methods", &payload.window, &payload.schedule);
+    cached_json_response(&headers, &payload, &seed)
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct MarketStreamFilter {
+    harness: Option<String>,
+    category: Option<String>,
+    provider: Option<String>,
+    method: Option<String>,
+    provider_method: Option<String>,
+}
+
+/// Public, strictly zero-PII 150ms micro-batch coalesced SSE stream (`GET /api/market/v1/stream`).
+/// Filters optionally by `harness`, `category`, `provider`, `method`, or `provider_method` and
+/// emits ONLY aggregated delta counts + live pool/shard telemetry (never raw turn records).
+async fn market_stream_sse_handler(
+    State(service): State<StudioService>,
+    Query(filter): Query<MarketStreamFilter>,
+) -> Response {
+    let mut rx = service.telemetry().subscribe();
+    let telemetry = service.telemetry().clone();
+    let harness_factory = global_ranking_harness_factory();
+    let provider_factory = global_ranking_provider_factory();
+
+    let f_harness = filter
+        .harness
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|h| harness_factory.normalize_harness_id(h));
+    let f_category = filter
+        .category
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let f_provider = filter
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|p| provider_factory.normalize_provider_id(p));
+    let f_method = filter
+        .method
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let f_prov_method = filter
+        .provider_method
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+
+    let s = stream! {
+        let meta = telemetry.schedule_metadata();
+        let ready = json!({
+            "schema": "meowacc.market.stream/v1",
+            "connected": true,
+            "coalesce_ms": 150,
+            "revision": meta.revision,
+            "observed_turns": meta.observed_turns,
+            "observed_models": meta.observed_models,
+            "filters": {
+                "harness": f_harness,
+                "category": f_category,
+                "provider": f_provider,
+                "method": f_method,
+                "provider_method": f_prov_method,
+            },
+            "pool": telemetry.pool_stats(),
+        })
+        .to_string();
+        yield Ok::<Event, Infallible>(Event::default().event("ready").data(ready));
+
+        loop {
+            let mut batch_turns = 0u64;
+            let mut lagged_turns = 0u64;
+            let mut batch_raw_tokens = 0u64;
+            let mut harnesses = BTreeSet::new();
+            let mut categories = BTreeSet::new();
+            let mut providers = BTreeSet::new();
+            let mut methods = BTreeSet::new();
+            let mut provider_methods = BTreeSet::new();
+
+            let mut received: Vec<crate::domain::TelemetryEvent> = Vec::new();
+            match rx.recv().await {
+                Ok(ev) => received.push(ev),
+                Err(RecvError::Lagged(skipped)) => {
+                    lagged_turns = lagged_turns.saturating_add(skipped);
+                }
+                Err(RecvError::Closed) => break,
+            }
+
+            // 150ms micro-batch coalescing window: collapses bursty MCP batches into 1 crisp frame.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            while let Ok(ev) = rx.try_recv() {
+                received.push(ev);
+            }
+
+            for ev in received {
+                let resolved_h = harness_factory.resolve(&ev.harness);
+                let norm_p = provider_factory.normalize_provider_id(&ev.provider);
+                let cls_src = if ev.classification_source.trim().is_empty() {
+                    if resolved_h.id == "heav3ns-code" {
+                        "native_glxb".to_string()
+                    } else {
+                        "explicit_arg".to_string()
+                    }
+                } else {
+                    ev.classification_source.trim().to_ascii_lowercase()
+                };
+                let prov_src = if ev.provider_inference_source.trim().is_empty() {
+                    "explicit_provider".to_string()
+                } else {
+                    ev.provider_inference_source.trim().to_ascii_lowercase()
+                };
+
+                if let Some(ref fh) = f_harness {
+                    if resolved_h.id != *fh {
+                        continue;
+                    }
+                }
+                if let Some(ref fc) = f_category {
+                    if resolved_h.category_slug != *fc && ev.execution.turn_kind.as_str() != fc.as_str() {
+                        continue;
+                    }
+                }
+                if let Some(ref fp) = f_provider {
+                    if norm_p != *fp {
+                        continue;
+                    }
+                }
+                if let Some(ref fm) = f_method {
+                    if cls_src != *fm {
+                        continue;
+                    }
+                }
+                if let Some(ref fpm) = f_prov_method {
+                    if prov_src != *fpm {
+                        continue;
+                    }
+                }
+
+                batch_turns += 1;
+                batch_raw_tokens = batch_raw_tokens.saturating_add(
+                    ev.tokens
+                        .prompt_tokens
+                        .saturating_add(ev.tokens.completion_tokens),
+                );
+                harnesses.insert(resolved_h.id);
+                categories.insert(resolved_h.category_slug);
+                providers.insert(norm_p);
+                methods.insert(cls_src);
+                provider_methods.insert(prov_src);
+            }
+            batch_turns = batch_turns.saturating_add(lagged_turns);
+
+            if batch_turns == 0 {
+                continue;
+            }
+
+            let cur = telemetry.schedule_metadata();
+            let delta = json!({
+                "schema": "meowacc.market.stream/v1",
+                "revision": cur.revision,
+                "observed_turns": cur.observed_turns,
+                "observed_models": cur.observed_models,
+                "batch_turns": batch_turns,
+                "batch_raw_tokens": batch_raw_tokens,
+                "harnesses_touched": harnesses.into_iter().collect::<Vec<_>>(),
+                "categories_touched": categories.into_iter().collect::<Vec<_>>(),
+                "providers_touched": providers.into_iter().collect::<Vec<_>>(),
+                "methods_touched": methods.into_iter().collect::<Vec<_>>(),
+                "provider_methods_touched": provider_methods.into_iter().collect::<Vec<_>>(),
+                "pool": telemetry.pool_stats(),
+                "updated_at_ms": cur.last_ingest_at_ms,
+            })
+            .to_string();
+            yield Ok(Event::default().event("market_delta").data(delta));
+        }
+    };
+
+    let mut resp = Sse::new(s)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(20))
+                .text("ping"),
+        )
+        .into_response();
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache, no-transform"),
+    );
+    resp.headers_mut().insert(
+        HeaderName::from_static("x-accel-buffering"),
+        HeaderValue::from_static("no"),
+    );
+    resp
 }
 
 async fn market_categories_handler(

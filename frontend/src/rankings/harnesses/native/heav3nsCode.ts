@@ -17,7 +17,12 @@ export const heav3nsCodeHarness = defineHarnessModule({
   configPath: '~/.heav3ns/config.toml',
   summary:
     'Native Rust DAG coding harness with zero-PII HEAV3NS-MICRO receipt streaming, 65-provider routing, and GLXB v3 sharded sync.',
-  aliases: ['heav3ns', 'heav3ns-micro', 'heavens', 'heavens-code', 'meowacc'],
+  aliases: ['heav3ns', 'heav3ns-micro', 'heavens', 'heavens-code', 'meowacc', 'meowacc-native'],
+  matchPriority: 100,
+  clientSignatures: ['heav3ns', 'heavens-code', 'heav3ns-micro', 'meowacc-native', 'meowacc-runtime'],
+  extensionIds: ['meowacc.heav3ns-code'],
+  toolFingerprints: ['cas_snapshot', 'cas_undo', 'pod_swarm', 'dag_dispatch'],
+  envMarkers: ['HEAV3NS_HOME', 'HEAV3NS_WORKSPACE_ID', 'HEAV3NS_MICRO'],
   buildSetupSnippet: ({ endpointUrl }) => ({
     format: 'bash',
     fileHint: '~/.heav3ns/config.toml',

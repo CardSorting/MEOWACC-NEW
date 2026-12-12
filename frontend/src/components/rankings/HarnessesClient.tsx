@@ -47,6 +47,21 @@ interface McpHealthCheckState {
   error?: string;
 }
 
+interface LiveClassifierCheckState {
+  status: 'idle' | 'testing' | 'ok' | 'error';
+  latencyMs?: number;
+  harnessId?: string;
+  harnessVersion?: string;
+  harnessSource?: string;
+  harnessConfidence?: number;
+  providerId?: string;
+  providerSource?: string;
+  sanitizedApiHost?: string;
+  inferredBillingKind?: string;
+  evidenceCount?: number;
+  error?: string;
+}
+
 const WINDOWS: Array<{ id: RankingWindow; label: string }> = [
   { id: '24h', label: '24h' },
   { id: '7d', label: '7d' },
@@ -89,9 +104,12 @@ export function HarnessesClient() {
   const [previewModel, setPreviewModel] = useState<string>('claude-sonnet-4.5');
   const [previewProviderOverride, setPreviewProviderOverride] = useState<string>('');
   const [previewClientSignal, setPreviewClientSignal] = useState<string>('');
+  const [previewApiHost, setPreviewApiHost] = useState<string>('');
+  const [previewToolsCsv, setPreviewToolsCsv] = useState<string>('');
   const [copiedSnippet, setCopiedSnippet] = useState<boolean>(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState<boolean>(false);
   const [mcpCheck, setMcpCheck] = useState<McpHealthCheckState>({ status: 'idle' });
+  const [liveClassifier, setLiveClassifier] = useState<LiveClassifierCheckState>({ status: 'idle' });
 
   const allHarnesses = useMemo<MarketHarnessSummary[]>(() => {
     if (data.harnesses && data.harnesses.length > 0) {
@@ -230,20 +248,25 @@ export function HarnessesClient() {
   );
 
   const attributionPreview = useMemo(() => {
+    const guides = rankingHarnessFactory.catalogGuides();
     const headerFallback =
       selectedHarnessId === 'custom-mcp' && customSlug.trim()
         ? rankingHarnessFactory.normalizeId(customSlug)
         : selectedGuide.id;
     const classified = classifyHarnessClientPreview({
+      guides,
       explicitHeader: headerFallback,
       clientSignal: previewClientSignal,
+      toolsCsv: previewToolsCsv,
     });
     const effHarness = classified.harnessId;
-    const inferredProviderId = rankingHarnessFactory.inferProviderForHarnessAndModel(
+    const providerCls = rankingHarnessFactory.classifyProviderForHarnessAndModel(
       effHarness,
       previewProviderOverride || undefined,
       previewModel || 'claude-sonnet-4.5',
+      previewApiHost || undefined,
     );
+    const inferredProviderId = providerCls.providerId;
     const provGuide = rankingProviderFactory
       .catalogGuides()
       .find((g) => g.id === inferredProviderId);
@@ -255,6 +278,9 @@ export function HarnessesClient() {
       classificationSource: classified.source,
       confidencePct: Math.round(classified.confidence * 100),
       providerId: inferredProviderId,
+      providerSource: providerCls.source,
+      providerConfidencePct: Math.round(providerCls.confidence * 100),
+      sanitizedApiHost: providerCls.sanitizedApiHost,
       providerLabel: provGuide?.displayName ?? inferredProviderId,
       providerColor: provGuide?.accent.colorHex ?? '#4c73ff',
       modelSlug,
@@ -262,9 +288,11 @@ export function HarnessesClient() {
     };
   }, [
     customSlug,
+    previewApiHost,
     previewClientSignal,
     previewModel,
     previewProviderOverride,
+    previewToolsCsv,
     selectedGuide.id,
     selectedHarnessId,
   ]);
@@ -356,6 +384,94 @@ export function HarnessesClient() {
       setMcpCheck({
         status: 'error',
         error: err instanceof Error ? err.message : 'Unable to reach /mcp',
+      });
+    }
+  };
+
+  const runLiveClassifierCheck = async () => {
+    setLiveClassifier({ status: 'testing' });
+    const t0 = performance.now();
+    try {
+      const sig = previewClientSignal.trim();
+      const isUa = sig.includes('/');
+      const isExt = sig.includes('.') && !sig.includes(' ') && !isUa;
+      const isEnv = /^[A-Z][A-Z0-9_]{3,}$/.test(sig);
+      const args: Record<string, unknown> = {
+        model: previewModel.trim() || 'claude-sonnet-4.5',
+      };
+      if (previewApiHost.trim()) args.api_host = previewApiHost.trim();
+      if (previewProviderOverride.trim()) args.provider = previewProviderOverride.trim();
+      const parsedTools = previewToolsCsv
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      if (parsedTools.length > 0) args.tools_used = parsedTools;
+      if (sig) {
+        if (isExt) args.extension_id = sig;
+        else if (isEnv) args.env_marker = sig;
+        else if (isUa) args.user_agent = sig;
+        else args.client_name = sig;
+      } else if (parsedTools.length === 0) {
+        args.harness =
+          selectedHarnessId === 'custom-mcp' && customSlug.trim()
+            ? customSlug.trim()
+            : selectedGuide.id;
+      }
+
+      const res = await fetch('/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 99,
+          method: 'tools/call',
+          params: {
+            name: 'classify_harness_context',
+            arguments: args,
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as {
+        result?: {
+          structuredContent?: {
+            classification?: {
+              harness_id?: string;
+              harness_version?: string;
+              source?: string;
+              confidence?: number;
+              evidence_chain?: Array<{ harness_id: string; source: string }>;
+            };
+            provider_classification?: {
+              provider_id?: string;
+              source?: string;
+              sanitized_api_host?: string;
+              inferred_billing_kind?: string;
+            };
+          };
+        };
+      };
+      const sc = json.result?.structuredContent;
+      setLiveClassifier({
+        status: 'ok',
+        latencyMs: Math.round(performance.now() - t0),
+        harnessId: sc?.classification?.harness_id ?? 'custom-mcp',
+        harnessVersion: sc?.classification?.harness_version ?? '',
+        harnessSource: sc?.classification?.source ?? 'fallback',
+        harnessConfidence: Math.round((sc?.classification?.confidence ?? 0) * 100),
+        providerId: sc?.provider_classification?.provider_id ?? '',
+        providerSource: sc?.provider_classification?.source ?? '',
+        sanitizedApiHost: sc?.provider_classification?.sanitized_api_host ?? '',
+        inferredBillingKind: sc?.provider_classification?.inferred_billing_kind ?? '',
+        evidenceCount: sc?.classification?.evidence_chain?.length ?? 0,
+      });
+    } catch (err) {
+      setLiveClassifier({
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Unable to reach /mcp classifier',
       });
     }
   };
@@ -1031,11 +1147,15 @@ export function HarnessesClient() {
               {/* Live Harness -> Provider -> Model Auto-Classifier Preview */}
               <div className="cmc-mcp-preview-box">
                 <div className="cmc-mcp-preview-box__head">
-                  <strong>Live Auto-Classifier &amp; Provider/Model Preview</strong>
-                  <span className="cmc-cell-sub">
-                    {attributionPreview.classificationSource} · {attributionPreview.confidencePct}%
-                    conf
-                  </span>
+                  <strong>10-Tier Harness &amp; 7-Tier Provider Auto-Classifier</strong>
+                  <button
+                    type="button"
+                    className="cmc-cols-popover__reset"
+                    onClick={() => void runLiveClassifierCheck()}
+                    disabled={liveClassifier.status === 'testing'}
+                  >
+                    {liveClassifier.status === 'testing' ? 'Testing...' : 'Verify on /mcp'}
+                  </button>
                 </div>
                 <div className="cmc-mcp-preview-inputs">
                   <input
@@ -1043,50 +1163,89 @@ export function HarnessesClient() {
                     name="mcpPreviewClientSignal"
                     type="text"
                     autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={previewClientSignal}
                     onChange={(e) => setPreviewClientSignal(e.target.value)}
-                    placeholder="MCP clientInfo / UA (blank = header)"
-                    aria-label="Test MCP clientInfo or User-Agent for harness auto-classification"
+                    placeholder="clientInfo / Extension ID / UA / ENV"
+                    aria-label="Test MCP clientInfo, extension ID, User-Agent, or env marker"
                   />
                   <input
                     id="cmc-mcp-preview-model"
                     name="mcpPreviewModel"
                     type="text"
                     autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={previewModel}
                     onChange={(e) => setPreviewModel(e.target.value)}
                     placeholder="Model (e.g. claude-sonnet-4.5)"
                     aria-label="Test model identifier for attribution preview"
                   />
                 </div>
+                <div className="cmc-mcp-preview-inputs" style={{ marginTop: 6 }}>
+                  <input
+                    id="cmc-mcp-preview-host"
+                    name="mcpPreviewApiHost"
+                    type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    value={previewApiHost}
+                    onChange={(e) => setPreviewApiHost(e.target.value)}
+                    placeholder="API Host (e.g. openrouter.ai, localhost:11434)"
+                    aria-label="Optional upstream API host for cross-provider disambiguation"
+                  />
+                  <input
+                    id="cmc-mcp-preview-tools"
+                    name="mcpPreviewTools"
+                    type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    value={previewToolsCsv}
+                    onChange={(e) => setPreviewToolsCsv(e.target.value)}
+                    placeholder="Tools CSV (e.g. switch_mode,new_task,apply_diff)"
+                    aria-label="Optional comma-separated canonical tools for structural fingerprinting"
+                  />
+                </div>
                 <div className="cmc-mcp-preview-samples">
                   {(
                     [
-                      ['cursor-vscode/0.49.6', 'claude-sonnet-4.5'],
-                      ['rooveterinaryinc.roo-cline', 'deepseek-r1'],
-                      ['codex-rs/0.14.0', 'gpt-5.6-terra'],
-                      ['JetBrains-Junie', 'gemini-2.5-pro'],
+                      ['Roo + OpenRouter', 'rooveterinaryinc.roo-cline', 'claude-sonnet-4.5', 'https://openrouter.ai/api/v1', ''],
+                      ['Claude + Bedrock', 'claude-code/1.0.24', 'us.anthropic.claude-sonnet-4-20250514-v1:0', '', ''],
+                      ['Continue + Ollama', 'continue.continue', 'qwen3:32b', 'http://localhost:11434/v1', ''],
+                      ['Tools Only -> Roo', '', 'deepseek/deepseek-r1:nitro', '', 'switch_mode,new_task,apply_diff'],
+                      ['Droid + Env', 'FACTORY_DROID', 'gpt-5.6-terra', '', ''],
                     ] as const
-                  ).map(([sig, mod]) => (
+                  ).map(([label, sig, mod, host, tools]) => (
                     <button
-                      key={sig}
+                      key={label}
                       type="button"
                       className="cmc-sim-preset"
                       style={{ fontSize: '0.7rem', padding: '3px 8px' }}
                       onClick={() => {
                         setPreviewClientSignal(sig);
                         setPreviewModel(mod);
+                        setPreviewApiHost(host);
+                        setPreviewToolsCsv(tools);
                         setPreviewProviderOverride('');
+                        setLiveClassifier({ status: 'idle' });
                       }}
                     >
-                      {sig.split('/')[0]}
+                      {label}
                     </button>
                   ))}
-                  {previewClientSignal && (
+                  {(previewClientSignal || previewApiHost || previewToolsCsv) && (
                     <button
                       type="button"
                       className="cmc-cols-popover__reset"
-                      onClick={() => setPreviewClientSignal('')}
+                      onClick={() => {
+                        setPreviewClientSignal('');
+                        setPreviewApiHost('');
+                        setPreviewToolsCsv('');
+                        setLiveClassifier({ status: 'idle' });
+                      }}
                     >
                       Clear
                     </button>
@@ -1115,6 +1274,66 @@ export function HarnessesClient() {
                     {attributionPreview.ticker} · {attributionPreview.modelSlug}
                   </span>
                 </div>
+                <div
+                  className="cmc-cell-sub"
+                  style={{
+                    marginTop: 6,
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Harness: <strong>{attributionPreview.classificationSource}</strong> (
+                  {attributionPreview.confidencePct}%) · Provider:{' '}
+                  <strong>{attributionPreview.providerSource}</strong> (
+                  {attributionPreview.providerConfidencePct}%)
+                  {attributionPreview.sanitizedApiHost
+                    ? ` · Host: ${attributionPreview.sanitizedApiHost}`
+                    : ''}
+                </div>
+                {liveClassifier.status === 'ok' && (
+                  <div
+                    className="cmc-cell-sub"
+                    style={{
+                      marginTop: 6,
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      background: 'rgba(48, 209, 88, 0.12)',
+                      color: '#9cf2b2',
+                      whiteSpace: 'normal',
+                      overflowWrap: 'anywhere',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    Live /mcp server ({liveClassifier.latencyMs}ms):{' '}
+                    <strong>{liveClassifier.harnessId}</strong>
+                    {liveClassifier.harnessVersion ? ` v${liveClassifier.harnessVersion}` : ''} [
+                    {liveClassifier.harnessSource} · {liveClassifier.harnessConfidence}%
+                    {liveClassifier.evidenceCount ? ` · ${liveClassifier.evidenceCount} signals` : ''}] →{' '}
+                    <strong>{liveClassifier.providerId}</strong> [{liveClassifier.providerSource}]
+                    {liveClassifier.inferredBillingKind &&
+                    liveClassifier.inferredBillingKind !== 'unknown'
+                      ? ` · ${liveClassifier.inferredBillingKind}`
+                      : ''}
+                    {liveClassifier.sanitizedApiHost
+                      ? ` via ${liveClassifier.sanitizedApiHost}`
+                      : ''}
+                  </div>
+                )}
+                {liveClassifier.status === 'error' && (
+                  <div
+                    className="cmc-cell-sub"
+                    style={{
+                      marginTop: 6,
+                      color: '#ff8da1',
+                      whiteSpace: 'normal',
+                      overflowWrap: 'anywhere',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    Server check error: {liveClassifier.error}
+                  </div>
+                )}
               </div>
 
               {selectedHarnessId === 'custom-mcp' && (

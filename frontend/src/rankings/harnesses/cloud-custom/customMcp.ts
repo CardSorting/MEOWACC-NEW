@@ -21,6 +21,11 @@ export const customMcpHarness = defineHarnessModule({
   configPath: 'https://meowacc.com/mcp',
   summary: 'Any bespoke in-house, CI, or open-source coding agent speaking MCP 2025-03-26.',
   aliases: ['custom', 'mcp', 'custom_mcp', 'unknown-harness'],
+  matchPriority: 1,
+  clientSignatures: [],
+  extensionIds: [],
+  toolFingerprints: [],
+  envMarkers: [],
   buildSetupSnippet: (opts) =>
     buildStandardJsonMcpSnippet(
       'Any MCP 2025-03-26 Client',

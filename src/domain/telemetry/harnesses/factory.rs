@@ -1,15 +1,17 @@
 // [LAYER: DOMAIN]
-//! Canonical `RankingHarnessFactory`: registers and resolves all 23 built-in AI coding
+//! Canonical `RankingHarnessFactory`: registers and resolves all 39 built-in AI coding
 //! harness adapters across 5 modular family packages (`native/`, `cli_agents/`, `ai_ides/`,
-//! `ide_extensions/`, `cloud_custom/`), normalizes aliases, infers upstream provider from
-//! `(harness, model)` when omitted by external MCP agents, and blocks placeholder fixtures.
+//! `ide_extensions/`, `cloud_custom/`), exposes priority-ordered adapters to the
+//! Factory-driven auto-classifier, infers upstream provider + model via `provider_classifier`,
+//! and blocks synthetic/placeholder fixtures.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::domain::telemetry::harnesses::{
-    ai_ides, cli_agents, cloud_custom, ide_extensions, native, IRankingHarnessAdapter,
-    RankingHarnessDescriptor, ResolvedHarness,
+    ai_ides, cli_agents, cloud_custom, ide_extensions, native,
+    provider_classifier::{classify_provider_and_model, ProviderClassificationSignals},
+    IRankingHarnessAdapter, RankingHarnessDescriptor, ResolvedHarness,
 };
 
 const FORBIDDEN_PLACEHOLDER_HARNESSES: &[&str] = &[
@@ -81,6 +83,7 @@ pub struct RankingHarnessFactory {
     adapters: HashMap<&'static str, Arc<dyn IRankingHarnessAdapter>>,
     aliases: HashMap<String, &'static str>,
     order: Vec<&'static str>,
+    priority_order: Vec<Arc<dyn IRankingHarnessAdapter>>,
 }
 
 impl Default for RankingHarnessFactory {
@@ -95,6 +98,7 @@ impl RankingHarnessFactory {
             adapters: HashMap::new(),
             aliases: HashMap::new(),
             order: Vec::new(),
+            priority_order: Vec::new(),
         };
         for adapter in native::adapters()
             .into_iter()
@@ -122,6 +126,40 @@ impl RankingHarnessFactory {
             self.aliases.insert(normalize_slug_key(alias), id);
         }
         self.adapters.insert(id, adapter);
+        self.rebuild_priority_order();
+    }
+
+    fn rebuild_priority_order(&mut self) {
+        let mut list: Vec<Arc<dyn IRankingHarnessAdapter>> = self
+            .order
+            .iter()
+            .filter_map(|id| self.adapters.get(id).cloned())
+            .collect();
+        list.sort_by_key(|b| std::cmp::Reverse(b.match_priority()));
+        self.priority_order = list;
+    }
+
+    /// Returns all registered adapters sorted by descending `match_priority` for deterministic auto-classification.
+    pub fn adapters_by_priority(&self) -> &[Arc<dyn IRankingHarnessAdapter>] {
+        &self.priority_order
+    }
+
+    /// Resolves `raw` to a registered static canonical harness ID if and only if it matches a Factory adapter.
+    pub fn resolve_registered_static_id(&self, raw: &str) -> Option<&'static str> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(canonical) = self.aliases.get(&lower) {
+            return Some(*canonical);
+        }
+        let plain = normalize_plain_slug(trimmed);
+        if let Some(canonical) = self.aliases.get(&plain) {
+            return Some(*canonical);
+        }
+        let slug = normalize_slug_key(trimmed);
+        self.aliases.get(&slug).copied()
     }
 
     /// Resolves a raw harness string to its canonical factory slug.
@@ -131,18 +169,10 @@ impl RankingHarnessFactory {
         if trimmed.is_empty() {
             return "heav3ns-code".to_string();
         }
-        let lower = trimmed.to_ascii_lowercase();
-        if let Some(canonical) = self.aliases.get(&lower) {
-            return (*canonical).to_string();
+        if let Some(canonical) = self.resolve_registered_static_id(trimmed) {
+            return canonical.to_string();
         }
         let plain = normalize_plain_slug(trimmed);
-        if let Some(canonical) = self.aliases.get(&plain) {
-            return (*canonical).to_string();
-        }
-        let slug = normalize_slug_key(trimmed);
-        if let Some(canonical) = self.aliases.get(&slug) {
-            return (*canonical).to_string();
-        }
         if plain.is_empty() {
             "custom-mcp".to_string()
         } else {
@@ -168,88 +198,14 @@ impl RankingHarnessFactory {
         raw_provider: Option<&str>,
         raw_model: &str,
     ) -> String {
-        let explicit = raw_provider.map(str::trim).filter(|s| {
-            !s.is_empty()
-                && !matches!(
-                    s.to_ascii_lowercase().as_str(),
-                    "auto" | "default" | "unknown" | "none"
-                )
-        });
-        if let Some(p) = explicit {
-            return p.to_string();
-        }
-
-        let harness_id = self.normalize_harness_id(raw_harness);
-        let model_lower = raw_model.trim().to_ascii_lowercase();
-
-        // 1. Vendor-prefixed OpenRouter / router model slugs (e.g. `anthropic/claude-sonnet-4`)
-        if let Some((vendor, _)) = model_lower.split_once('/') {
-            match vendor {
-                "anthropic" | "openai" | "google" | "gemini" | "deepseek" | "xai" | "x-ai"
-                | "mistralai" | "mistral" | "qwen" | "meta-llama" | "cohere" => {
-                    return match vendor {
-                        "google" => "gemini".to_string(),
-                        "x-ai" => "xai".to_string(),
-                        "mistralai" => "mistral".to_string(),
-                        "meta-llama" => "openrouter".to_string(),
-                        other => other.to_string(),
-                    };
-                }
-                _ => {}
-            }
-        }
-
-        // 2. Canonical model family inference
-        if model_lower.contains("claude") {
-            return "anthropic".to_string();
-        }
-        if model_lower.contains("codex")
-            || (harness_id == "codex-cli" && model_lower.contains("gpt"))
-        {
-            return "openai-codex".to_string();
-        }
-        if model_lower.contains("gpt")
-            || (model_lower.starts_with('o')
-                && model_lower
-                    .chars()
-                    .nth(1)
-                    .is_some_and(|c| c.is_ascii_digit()))
-        {
-            return "openai".to_string();
-        }
-        if model_lower.contains("gemini") {
-            return "gemini".to_string();
-        }
-        if model_lower.contains("deepseek") {
-            return "deepseek".to_string();
-        }
-        if model_lower.contains("grok") {
-            return "xai".to_string();
-        }
-        if model_lower.contains("mistral")
-            || model_lower.contains("codestral")
-            || model_lower.contains("devstral")
-        {
-            return "mistral".to_string();
-        }
-        if model_lower.contains("qwen") {
-            return "qwen".to_string();
-        }
-        if model_lower.contains("kimi") {
-            return "moonshot".to_string();
-        }
-        if model_lower.contains("glm") {
-            return "zhipu".to_string();
-        }
-        if model_lower.contains("llama") || model_lower.contains(":latest") {
-            return "ollama".to_string();
-        }
-
-        // 3. Fall back to the harness's registered native default provider
-        self.create(&harness_id)
-            .default_provider()
-            .unwrap_or("openrouter")
-            .to_string()
+        classify_provider_and_model(&ProviderClassificationSignals {
+            harness_id: raw_harness,
+            explicit_provider: raw_provider,
+            api_host: None,
+            provider_header_hint: None,
+            raw_model,
+        })
+        .provider_id
     }
 
     /// Resolves complete display & provider-strategy metadata for any built-in or custom harness.
@@ -362,7 +318,7 @@ mod tests {
     #[test]
     fn harness_factory_registers_all_families_and_resolves_aliases() {
         let factory = global_ranking_harness_factory();
-        assert!(factory.len() >= 22);
+        assert!(factory.len() >= 36);
         assert_eq!(factory.normalize_harness_id(""), "heav3ns-code");
         assert_eq!(
             factory.normalize_harness_id("HEAV3NS-MICRO"),
@@ -377,6 +333,9 @@ mod tests {
         assert_eq!(factory.normalize_harness_id("Cursor IDE"), "cursor");
         assert_eq!(factory.normalize_harness_id("agy"), "antigravity");
         assert_eq!(factory.normalize_harness_id("copilot"), "github-copilot");
+        assert_eq!(factory.normalize_harness_id("droid"), "factory-droid");
+        assert_eq!(factory.normalize_harness_id("bolt.new"), "bolt-new");
+        assert_eq!(factory.normalize_harness_id("vercel-v0"), "v0");
         assert_eq!(
             factory.normalize_harness_id("my_team_agent"),
             "my-team-agent"

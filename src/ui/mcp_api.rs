@@ -2,9 +2,16 @@
 //! MEOW/ACC Streamable HTTP MCP Server (`/mcp`, `/.well-known/mcp.json`).
 //!
 //! Enables external AI coding harnesses (Claude Code, Cursor, Codex CLI, Windsurf,
-//! Antigravity, Cline, Roo Code, OpenCode, Aider, Zed AI, Continue, custom harnesses)
-//! to sync zero-PII verified turn telemetry and query live ecosystem tokenomics over
-//! standard Model Context Protocol (MCP 2025-03-26 Streamable HTTP JSON-RPC 2.0).
+//! Antigravity, Cline, Roo Code, OpenCode, Aider, Zed AI, Continue, Factory Droid,
+//! Warp AI, Kiro, Amazon Q, custom harnesses) to sync zero-PII verified turn telemetry
+//! and query live ecosystem tokenomics over MCP 2025-03-26 Streamable HTTP JSON-RPC 2.0.
+//!
+//! Features:
+//! - Stateful `Mcp-Session-Id` handshake memory (`clientInfo.{name,title,websiteUrl,version}`,
+//!   `capabilities.experimental`, `X-Extension-Id`, `Sec-CH-UA`, `X-MEOWACC-Env-Marker`, `X-MEOWACC-Api-Host`)
+//! - 8-tier Factory-driven harness auto-classification (`classify_harness`)
+//! - 6-tier endpoint & wire-format provider/model auto-identification (`classify_provider_and_model`)
+//! - Atomic single-turn (`report_turn_telemetry`) and multi-turn batch (`report_turn_batch`) sync
 
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
@@ -22,29 +29,43 @@ use serde_json::{json, Value};
 
 use crate::core::StudioService;
 use crate::domain::{
-    canonical_model_slug, classify_harness, global_ranking_harness_factory,
-    global_ranking_provider_factory, validate_zero_pii_event, BillingKind, DagAndToolsMetrics,
-    ErgonomicsMetrics, ExecutionFlowMetrics, HarnessClassification, HarnessClassificationSignals,
-    PostureKind, PrefixStabilityKind, RankingWindow, SafetyAndOutcomeMetrics, TelemetryEvent,
-    TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
+    canonical_model_slug, classify_harness, classify_provider_and_model,
+    global_ranking_harness_factory, infer_billing_kind, sanitize_api_host, validate_zero_pii_event,
+    BillingKind, DagAndToolsMetrics, ErgonomicsMetrics, ExecutionFlowMetrics,
+    HarnessClassification, HarnessClassificationSignals, PostureKind, PrefixStabilityKind,
+    ProviderClassification, ProviderClassificationSignals, RankingWindow, SafetyAndOutcomeMetrics,
+    TelemetryEvent, TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
 };
 use crate::plumbing::sha256_hex;
 
 const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 const MCP_SERVER_NAME: &str = "meowacc-telemetry-mcp";
-const MCP_SERVER_VERSION: &str = "1.0.0";
+const MCP_SERVER_VERSION: &str = "1.1.0";
 const MUTATED_HEADER: HeaderName = HeaderName::from_static("x-meowacc-telemetry-mutated");
 const MAX_MCP_SESSIONS: usize = 8_192;
+const MAX_BATCH_TURNS: usize = 100;
 
 #[derive(Debug, Clone)]
 struct McpSessionContext {
     client_name: Option<String>,
     client_title: Option<String>,
+    client_description: Option<String>,
+    client_website_url: Option<String>,
     client_version: Option<String>,
+    capability_keys: Vec<String>,
     header_harness: Option<String>,
+    extension_id: Option<String>,
+    x_client_name: Option<String>,
     default_provider: Option<String>,
     default_model: Option<String>,
+    default_api_host: Option<String>,
+    provider_header_hint: Option<String>,
+    env_marker: Option<String>,
     user_agent: Option<String>,
+    sec_ch_ua: Option<String>,
+    sec_ch_ua_platform: Option<String>,
+    x_stainless_os: Option<String>,
+    x_stainless_arch: Option<String>,
     origin_or_referer: Option<String>,
     x_title: Option<String>,
     initial_classification: HarnessClassification,
@@ -83,12 +104,74 @@ fn extract_explicit_harness_header(headers: &HeaderMap) -> Option<String> {
     extract_header_token(headers, "x-meowacc-harness")
         .or_else(|| extract_header_token(headers, "x-agent-harness"))
         .or_else(|| extract_header_token(headers, "x-client-harness"))
+        .or_else(|| extract_header_token(headers, "x-coding-harness"))
+}
+
+fn extract_extension_id_header(headers: &HeaderMap) -> Option<String> {
+    extract_header_token(headers, "x-extension-id")
+        .or_else(|| extract_header_token(headers, "x-vscode-extension"))
+        .or_else(|| extract_header_token(headers, "x-ide-extension"))
 }
 
 fn extract_origin_or_referer(headers: &HeaderMap) -> Option<String> {
     extract_header_token(headers, "http-referer")
         .or_else(|| extract_header_token(headers, "referer"))
         .or_else(|| extract_header_token(headers, "origin"))
+}
+
+fn extract_title_header(headers: &HeaderMap) -> Option<String> {
+    extract_header_token(headers, "x-title")
+        .or_else(|| extract_header_token(headers, "x-openrouter-title"))
+        .or_else(|| extract_header_token(headers, "x-request-source"))
+}
+
+fn extract_api_host_header(headers: &HeaderMap) -> Option<String> {
+    extract_header_token(headers, "x-meowacc-api-host")
+        .or_else(|| extract_header_token(headers, "x-provider-host"))
+        .and_then(|raw| sanitize_api_host(&raw))
+}
+
+fn extract_client_name_header(headers: &HeaderMap) -> Option<String> {
+    extract_header_token(headers, "x-client-name")
+        .or_else(|| extract_header_token(headers, "x-app-name"))
+        .or_else(|| extract_header_token(headers, "x-mcp-client"))
+}
+
+fn extract_provider_header_hint(headers: &HeaderMap) -> Option<String> {
+    for (k, _) in headers.iter() {
+        let lower = k.as_str().to_ascii_lowercase();
+        if lower.starts_with("x-openrouter-") {
+            return Some("openrouter".to_string());
+        }
+        if lower.starts_with("x-amzn-bedrock") || lower.starts_with("x-amz-bedrock") {
+            return Some("amazon-bedrock".to_string());
+        }
+        if lower.starts_with("x-cf-aig-") {
+            return Some("cloudflare".to_string());
+        }
+        if lower.starts_with("x-vercel-ai-") {
+            return Some("vercel".to_string());
+        }
+        if lower.starts_with("x-goog-api-client") {
+            return Some("gemini".to_string());
+        }
+    }
+    None
+}
+
+fn extract_capability_keys(params: &Value) -> Vec<String> {
+    let mut keys = Vec::new();
+    if let Some(caps) = params.get("capabilities").and_then(Value::as_object) {
+        if let Some(exp) = caps.get("experimental").and_then(Value::as_object) {
+            for k in exp.keys().take(16) {
+                let clean = k.trim();
+                if !clean.is_empty() && clean.len() <= 64 {
+                    keys.push(clean.to_string());
+                }
+            }
+        }
+    }
+    keys
 }
 
 pub fn mcp_router() -> Router<StudioService> {
@@ -115,7 +198,7 @@ fn attach_mcp_cors(mut resp: Response) -> Response {
     hdrs.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static(
-            "Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, X-MEOWACC-Harness, X-MEOWACC-Provider, X-MEOWACC-Model, X-MEOWACC-Desk-Key",
+            "Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, X-MEOWACC-Harness, X-MEOWACC-Provider, X-MEOWACC-Model, X-MEOWACC-Api-Host, X-MEOWACC-Env-Marker, X-MEOWACC-Desk-Key, X-Extension-Id, X-Title",
         ),
     );
     hdrs.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -137,11 +220,15 @@ async fn mcp_discovery_handler() -> Response {
         "privacyClass": "structural_only",
         "zeroPiiFirewall": true,
         "supportedHarnessesCount": harnesses.len(),
+        "autoClassifierTiers": 10,
+        "providerClassifierTiers": 7,
         "tools": [
             "report_turn_telemetry",
+            "report_turn_batch",
             "get_harness_rankings",
             "get_harness_detail",
             "classify_harness_context",
+            "list_supported_harnesses",
             "get_model_rankings",
             "get_model_tokenomics",
             "get_ecosystem_pulse"
@@ -267,29 +354,62 @@ async fn mcp_jsonrpc_handler(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string);
+            let client_description = client_info
+                .and_then(|c| c.get("description"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let client_website_url = client_info
+                .and_then(|c| c.get("websiteUrl"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
             let client_version = client_info
                 .and_then(|c| c.get("version"))
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string);
+            let capability_keys = extract_capability_keys(&req.params);
+            let cap_refs: Vec<&str> = capability_keys.iter().map(String::as_str).collect();
 
             let header_harness = extract_explicit_harness_header(&headers);
+            let extension_id = extract_extension_id_header(&headers);
+            let x_client_name = extract_client_name_header(&headers);
             let user_agent = extract_header_token(&headers, "user-agent");
+            let sec_ch_ua = extract_header_token(&headers, "sec-ch-ua");
+            let sec_ch_ua_platform = extract_header_token(&headers, "sec-ch-ua-platform");
+            let x_stainless_os = extract_header_token(&headers, "x-stainless-os");
+            let x_stainless_arch = extract_header_token(&headers, "x-stainless-arch");
             let origin_or_referer = extract_origin_or_referer(&headers);
-            let x_title = extract_header_token(&headers, "x-title");
+            let x_title = extract_title_header(&headers);
+            let env_marker = extract_header_token(&headers, "x-meowacc-env-marker");
             let default_provider = extract_header_token(&headers, "x-meowacc-provider");
             let default_model = extract_header_token(&headers, "x-meowacc-model");
+            let default_api_host = extract_api_host_header(&headers);
+            let provider_header_hint = extract_provider_header_hint(&headers);
 
             let initial_classification = classify_harness(&HarnessClassificationSignals {
                 explicit_arg: None,
                 explicit_header: header_harness.as_deref(),
+                extension_id: extension_id.as_deref(),
                 mcp_client_name: client_name.as_deref(),
                 mcp_client_title: client_title.as_deref(),
+                mcp_client_description: client_description.as_deref(),
+                mcp_client_website_url: client_website_url.as_deref(),
                 mcp_client_version: client_version.as_deref(),
+                mcp_capability_keys: &cap_refs,
+                x_client_name: x_client_name.as_deref(),
                 user_agent: user_agent.as_deref(),
+                sec_ch_ua: sec_ch_ua.as_deref(),
+                sec_ch_ua_platform: sec_ch_ua_platform.as_deref(),
+                x_stainless_os: x_stainless_os.as_deref(),
+                x_stainless_arch: x_stainless_arch.as_deref(),
                 origin_or_referer: origin_or_referer.as_deref(),
                 x_title: x_title.as_deref(),
+                env_marker: env_marker.as_deref(),
                 runtime_version: None,
                 tool_names: &[],
             });
@@ -313,11 +433,23 @@ async fn mcp_jsonrpc_handler(
                 McpSessionContext {
                     client_name,
                     client_title,
+                    client_description,
+                    client_website_url,
                     client_version,
+                    capability_keys,
                     header_harness,
+                    extension_id,
+                    x_client_name,
                     default_provider,
                     default_model,
+                    default_api_host,
+                    provider_header_hint,
+                    env_marker,
                     user_agent,
+                    sec_ch_ua,
+                    sec_ch_ua_platform,
+                    x_stainless_os,
+                    x_stainless_arch,
                     origin_or_referer,
                     x_title,
                     initial_classification: initial_classification.clone(),
@@ -342,8 +474,10 @@ async fn mcp_jsonrpc_handler(
                         "detectedHarness": initial_classification
                     },
                     "instructions": format!(
-                        "MEOW/ACC Ecosystem Telemetry & Tokenomics MCP Server (auto-identified session harness: '{}'). Call `report_turn_telemetry` after completing coding turns with structural-only counts (zero prompts, zero source code, zero file paths) — harness and upstream provider are automatically inferred when omitted.",
-                        initial_classification.harness_id
+                        "MEOW/ACC Ecosystem Telemetry & Tokenomics MCP Server (auto-identified session harness: '{}' via {} at {:.0}% conf). Call `report_turn_telemetry` (or `report_turn_batch`) after completing coding turns with structural-only counts — harness, upstream provider, and canonical model are automatically classified.",
+                        initial_classification.harness_id,
+                        initial_classification.source.as_str(),
+                        initial_classification.confidence * 100.0
                     )
                 }),
             );
@@ -366,7 +500,7 @@ async fn mcp_jsonrpc_handler(
                     {
                         "uri": "meowacc://rankings/harnesses",
                         "name": "AI Coding Harness Token Rankings",
-                        "description": "Live token volume, Verified Token Cap (vTOK), ship rate, KV-cache hit rate, and top models across all AI coding harnesses.",
+                        "description": "Live token volume, Verified Token Cap (vTOK), ship rate, KV-cache hit rate, and Provider x Model routing across all AI coding harnesses.",
                         "mimeType": "application/json"
                     },
                     {
@@ -424,7 +558,7 @@ async fn mcp_jsonrpc_handler(
                             "content": {
                                 "type": "text",
                                 "text": format!(
-                                    "After finishing this coding turn, call the `report_turn_telemetry` MCP tool with harness=\"{harness}\", provider, model, outcome, duration_ms, prompt_tokens, cached_prompt_tokens, completion_tokens, lines_added, lines_removed, and billing_kind. Never include prompts, source code, file paths, or secrets."
+                                    "After finishing this coding turn, call the `report_turn_telemetry` MCP tool with harness=\"{harness}\", model, optional provider or api_host (hostname only), outcome, duration_ms, prompt_tokens, cached_prompt_tokens, completion_tokens, lines_added, lines_removed, and billing_kind. Never include prompts, source code, file paths, or secrets."
                                 )
                             }
                         }
@@ -442,61 +576,91 @@ async fn mcp_jsonrpc_handler(
     }
 }
 
+fn turn_properties_schema() -> Value {
+    json!({
+        "harness": {
+            "type": "string",
+            "description": "Harness identifier (e.g. 'claude-code', 'cursor', 'codex-cli', 'windsurf', 'antigravity', 'cline', 'roo-code', 'opencode', 'factory-droid', 'warp-ai', or custom slug). Optional when auto-detected via MCP handshake, headers, extension_id, or tools_used."
+        },
+        "harness_version": { "type": "string", "description": "Optional harness version string (e.g. '1.0.24')." },
+        "extension_id": { "type": "string", "description": "Optional IDE extension ID (e.g. 'rooveterinaryinc.roo-cline', 'saoudrizwan.claude-dev', 'github.copilot-chat')." },
+        "provider": { "type": "string", "description": "Optional inference provider slug (e.g. 'anthropic', 'openai', 'openrouter', 'amazon-bedrock', 'google-vertex', 'gemini', 'ollama'). Automatically classified from api_host, model wire format, and harness when omitted." },
+        "api_host": { "type": "string", "description": "Optional upstream API hostname only (e.g. 'openrouter.ai', 'bedrock-runtime.us-east-1.amazonaws.com', 'localhost:11434') to disambiguate cross-hosted models. Any URL path/query/credentials are stripped before validation." },
+        "model": { "type": "string", "description": "Model identifier (e.g. 'claude-sonnet-4.5', 'us.anthropic.claude-sonnet-4-v1:0', 'gpt-5.6-terra', 'qwen3:32b'). Optional if X-MEOWACC-Model header is set." },
+        "outcome": {
+            "type": "string",
+            "enum": ["completed", "failed", "cancelled", "deferred", "rolled_back"],
+            "default": "completed"
+        },
+        "turn_kind": {
+            "type": "string",
+            "enum": ["interactive", "autonomous", "inspect", "repair", "pod_swarm"],
+            "default": "interactive"
+        },
+        "duration_ms": { "type": "integer", "minimum": 0, "description": "Total turn wall-clock latency in milliseconds." },
+        "ttft_ms": { "type": "integer", "minimum": 0, "description": "Optional time-to-first-token in milliseconds." },
+        "prompt_tokens": { "type": "integer", "minimum": 0, "description": "Total input prompt tokens (including cached)." },
+        "cached_prompt_tokens": { "type": "integer", "minimum": 0, "description": "Prompt tokens served from KV-cache." },
+        "completion_tokens": { "type": "integer", "minimum": 0, "description": "Output completion tokens." },
+        "reasoning_tokens": { "type": "integer", "minimum": 0, "description": "Optional thinking/reasoning tokens." },
+        "tokens_exact": { "type": "boolean", "default": true },
+        "billing_kind": {
+            "type": "string",
+            "enum": ["metered", "subscription", "local_no_bill", "unknown"],
+            "default": "unknown"
+        },
+        "estimated_usd": { "type": "number", "minimum": 0, "description": "Only set when billing_kind is 'metered'." },
+        "lines_added": { "type": "integer", "minimum": 0 },
+        "lines_removed": { "type": "integer", "minimum": 0 },
+        "files_changed_count": { "type": "integer", "minimum": 0 },
+        "tools_run": { "type": "integer", "minimum": 0 },
+        "parallel_tool_rounds": { "type": "integer", "minimum": 0 },
+        "ci_gate_ran": { "type": "boolean", "default": false },
+        "ci_gate_passed": { "type": "boolean", "default": false },
+        "tools_used": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional list of canonical tool names invoked during the turn (never raw arguments or paths) to assist automatic harness fingerprinting."
+        },
+        "session_hash": { "type": "string", "description": "Optional anonymized hash of session id." },
+        "turn_id": { "type": "string", "description": "Optional idempotent turn identifier." },
+        "timestamp_ms": { "type": "integer", "description": "Optional Unix epoch milliseconds; defaults to server UTC now." }
+    })
+}
+
 fn mcp_tools_schema() -> Value {
+    let props = turn_properties_schema();
     json!([
         {
             "name": "report_turn_telemetry",
-            "description": "Sync one zero-PII verified coding turn from any external AI coding harness (Claude Code, Cursor, Codex CLI, Windsurf, Antigravity, Cline, Roo Code, OpenCode, Aider, Zed AI, Continue, or custom) into MEOW/ACC live harness & model rankings. Strict zero-PII firewall: structural counts only; never send prompts, source code, file paths, or secrets.",
+            "description": "Sync one zero-PII verified coding turn from any external AI coding harness into MEOW/ACC live harness & model rankings. Automatically classifies harness (8-tier) and upstream provider/model (6-tier including api_host and Bedrock/Vertex/OpenRouter/Ollama wire formats).",
+            "inputSchema": {
+                "type": "object",
+                "properties": props,
+                "required": ["model"]
+            }
+        },
+        {
+            "name": "report_turn_batch",
+            "description": "Sync up to 100 zero-PII verified coding turns in a single atomic MCP call. Inherits session-level harness/provider/api_host defaults while allowing per-turn overrides.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "harness": {
-                        "type": "string",
-                        "description": "Harness identifier (e.g. 'claude-code', 'cursor', 'codex-cli', 'windsurf', 'antigravity', 'cline', 'roo-code', 'opencode', 'aider', 'zed-ai', 'continue', or your custom slug). Optional if X-MEOWACC-Harness header is configured."
-                    },
-                    "harness_version": { "type": "string", "description": "Optional harness version string (e.g. '1.0.24')." },
-                    "provider": { "type": "string", "description": "Optional inference provider slug (e.g. 'anthropic', 'openai', 'openrouter', 'google', 'deepseek', 'ollama'). Automatically inferred from model + harness if omitted or 'auto'." },
-                    "model": { "type": "string", "description": "Model identifier (e.g. 'claude-sonnet-4.5', 'gpt-5.6-terra', 'gemini-2.5-pro', 'deepseek-r1'). Optional if X-MEOWACC-Model header is set." },
-                    "outcome": {
-                        "type": "string",
-                        "enum": ["completed", "failed", "cancelled", "deferred", "rolled_back"],
-                        "default": "completed"
-                    },
-                    "turn_kind": {
-                        "type": "string",
-                        "enum": ["interactive", "autonomous", "inspect", "repair", "pod_swarm"],
-                        "default": "interactive"
-                    },
-                    "duration_ms": { "type": "integer", "minimum": 0, "description": "Total turn wall-clock latency in milliseconds." },
-                    "ttft_ms": { "type": "integer", "minimum": 0, "description": "Optional time-to-first-token in milliseconds." },
-                    "prompt_tokens": { "type": "integer", "minimum": 0, "description": "Total input prompt tokens (including cached)." },
-                    "cached_prompt_tokens": { "type": "integer", "minimum": 0, "description": "Prompt tokens served from KV-cache." },
-                    "completion_tokens": { "type": "integer", "minimum": 0, "description": "Output completion tokens." },
-                    "reasoning_tokens": { "type": "integer", "minimum": 0, "description": "Optional thinking/reasoning tokens." },
-                    "tokens_exact": { "type": "boolean", "default": true },
-                    "billing_kind": {
-                        "type": "string",
-                        "enum": ["metered", "subscription", "local_no_bill", "unknown"],
-                        "default": "unknown"
-                    },
-                    "estimated_usd": { "type": "number", "minimum": 0, "description": "Only set when billing_kind is 'metered'." },
-                    "lines_added": { "type": "integer", "minimum": 0 },
-                    "lines_removed": { "type": "integer", "minimum": 0 },
-                    "files_changed_count": { "type": "integer", "minimum": 0 },
-                    "tools_run": { "type": "integer", "minimum": 0 },
-                    "parallel_tool_rounds": { "type": "integer", "minimum": 0 },
-                    "ci_gate_ran": { "type": "boolean", "default": false },
-                    "ci_gate_passed": { "type": "boolean", "default": false },
-                    "tools_used": {
+                    "harness": { "type": "string", "description": "Optional batch-level harness override." },
+                    "provider": { "type": "string", "description": "Optional batch-level provider override." },
+                    "api_host": { "type": "string", "description": "Optional batch-level API hostname (e.g. 'openrouter.ai', 'localhost:11434')." },
+                    "turns": {
                         "type": "array",
-                        "items": { "type": "string" },
-                        "description": "Optional list of canonical tool names invoked during the turn (never raw arguments or paths) to assist automatic harness fingerprinting."
-                    },
-                    "session_hash": { "type": "string", "description": "Optional anonymized hash of session id." },
-                    "turn_id": { "type": "string", "description": "Optional idempotent turn identifier." },
-                    "timestamp_ms": { "type": "integer", "description": "Optional Unix epoch milliseconds; defaults to server UTC now." }
+                        "minItems": 1,
+                        "maxItems": MAX_BATCH_TURNS,
+                        "items": {
+                            "type": "object",
+                            "properties": turn_properties_schema(),
+                            "required": ["model"]
+                        }
+                    }
                 },
-                "required": ["model"]
+                "required": ["turns"]
             }
         },
         {
@@ -512,7 +676,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "get_harness_detail",
-            "description": "Inspect a single AI coding harness (e.g. 'heav3ns-code', 'claude-code', 'cursor', 'codex-cli') to see its exact provider routing breakdown, (Provider, Model) token matrix, ship rates, latency, and BYOK/local capabilities.",
+            "description": "Inspect a single AI coding harness (e.g. 'heav3ns-code', 'claude-code', 'cursor', 'codex-cli', 'factory-droid') to see its exact provider routing breakdown, (Provider, Model) token matrix, observed versions, ship rates, latency, and BYOK/local capabilities.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -524,15 +688,34 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "classify_harness_context",
-            "description": "Inspect what coding harness, version, classification source, confidence score, and inferred provider MEOW/ACC detects for the active MCP session or sample signals.",
+            "description": "Inspect what coding harness, version, classification source, confidence score, secondary candidates, and inferred upstream provider/model MEOW/ACC detects for the active MCP session or sample signals.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "harness": { "type": "string", "description": "Optional harness override to test." },
                     "client_name": { "type": "string", "description": "Optional MCP clientInfo.name to test." },
+                    "website_url": { "type": "string", "description": "Optional MCP clientInfo.websiteUrl to test." },
+                    "extension_id": { "type": "string", "description": "Optional IDE extension ID (e.g. 'rooveterinaryinc.roo-cline') to test." },
                     "user_agent": { "type": "string", "description": "Optional HTTP User-Agent string to test." },
+                    "env_marker": { "type": "string", "description": "Optional non-secret env var name (e.g. 'CURSOR_TRACE_ID') to test." },
+                    "tools_used": { "type": "array", "items": { "type": "string" }, "description": "Optional canonical tool names to test tool fingerprinting." },
                     "model": { "type": "string", "description": "Optional model identifier to test provider inference." },
-                    "provider": { "type": "string", "description": "Optional provider override to test." }
+                    "provider": { "type": "string", "description": "Optional provider override to test." },
+                    "api_host": { "type": "string", "description": "Optional upstream API host/URL (sanitized to hostname only) to test endpoint provider classification." }
+                }
+            }
+        },
+        {
+            "name": "list_supported_harnesses",
+            "description": "Return the full MEOW/ACC Harness Factory catalog (45+ coding harnesses) including category, native providers, match priority, IDE extension IDs, clientInfo signatures, canonical tool fingerprints, and safe env markers so agents can self-configure.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "category": {
+                        "type": "string",
+                        "enum": ["all", "native_runtime", "cli_agent", "ai_ide", "ide_extension", "cloud_agent", "custom_mcp"],
+                        "default": "all"
+                    }
                 }
             }
         },
@@ -600,6 +783,376 @@ fn tool_text_result(id: Value, payload: Value, is_error: bool) -> Response {
     )
 }
 
+fn extract_tools_used(args: &Value) -> Vec<String> {
+    args.get("tools_used")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .take(32)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+struct BuiltTurnPayload {
+    event: TelemetryEvent,
+    classification: HarnessClassification,
+    provider_classification: ProviderClassification,
+}
+
+fn build_turn_event_from_args(
+    headers: &HeaderMap,
+    session: Option<&McpSessionContext>,
+    args: &Value,
+    batch_harness: Option<&str>,
+    batch_provider: Option<&str>,
+    batch_api_host: Option<&str>,
+) -> Result<BuiltTurnPayload, Value> {
+    let explicit_arg_harness = args
+        .get("harness")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(batch_harness);
+
+    if let Some(raw_arg) = explicit_arg_harness {
+        if crate::domain::is_placeholder_harness(raw_arg) {
+            return Err(json!({
+                "error": "privacy_or_validation_rejected",
+                "detail": format!("placeholder_harness_rejected: '{raw_arg}' is a synthetic or test harness name")
+            }));
+        }
+    }
+
+    let explicit_header_harness = extract_explicit_harness_header(headers)
+        .or_else(|| session.and_then(|s| s.header_harness.clone()));
+    let extension_id = args
+        .get("extension_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| extract_extension_id_header(headers))
+        .or_else(|| session.and_then(|s| s.extension_id.clone()));
+    let req_x_client = extract_client_name_header(headers)
+        .or_else(|| session.and_then(|s| s.x_client_name.clone()));
+    let req_ua = extract_header_token(headers, "user-agent")
+        .or_else(|| session.and_then(|s| s.user_agent.clone()));
+    let req_sec_ch = extract_header_token(headers, "sec-ch-ua")
+        .or_else(|| session.and_then(|s| s.sec_ch_ua.clone()));
+    let req_sec_plat = extract_header_token(headers, "sec-ch-ua-platform")
+        .or_else(|| session.and_then(|s| s.sec_ch_ua_platform.clone()));
+    let req_st_os = extract_header_token(headers, "x-stainless-os")
+        .or_else(|| session.and_then(|s| s.x_stainless_os.clone()));
+    let req_st_arch = extract_header_token(headers, "x-stainless-arch")
+        .or_else(|| session.and_then(|s| s.x_stainless_arch.clone()));
+    let req_origin = extract_origin_or_referer(headers)
+        .or_else(|| session.and_then(|s| s.origin_or_referer.clone()));
+    let req_x_title =
+        extract_title_header(headers).or_else(|| session.and_then(|s| s.x_title.clone()));
+    let req_env_marker = extract_header_token(headers, "x-meowacc-env-marker")
+        .or_else(|| session.and_then(|s| s.env_marker.clone()));
+    let req_provider_hint = extract_provider_header_hint(headers)
+        .or_else(|| session.and_then(|s| s.provider_header_hint.clone()));
+    let cap_refs: Vec<&str> = session
+        .map(|s| s.capability_keys.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    let tools_used_owned = extract_tools_used(args);
+    let tools_used_refs: Vec<&str> = tools_used_owned.iter().map(String::as_str).collect();
+
+    let classification = classify_harness(&HarnessClassificationSignals {
+        explicit_arg: explicit_arg_harness,
+        explicit_header: explicit_header_harness.as_deref(),
+        extension_id: extension_id.as_deref(),
+        mcp_client_name: session.and_then(|s| s.client_name.as_deref()),
+        mcp_client_title: session.and_then(|s| s.client_title.as_deref()),
+        mcp_client_description: session.and_then(|s| s.client_description.as_deref()),
+        mcp_client_website_url: session.and_then(|s| s.client_website_url.as_deref()),
+        mcp_client_version: session.and_then(|s| s.client_version.as_deref()),
+        mcp_capability_keys: &cap_refs,
+        x_client_name: req_x_client.as_deref(),
+        user_agent: req_ua.as_deref(),
+        sec_ch_ua: req_sec_ch.as_deref(),
+        sec_ch_ua_platform: req_sec_plat.as_deref(),
+        x_stainless_os: req_st_os.as_deref(),
+        x_stainless_arch: req_st_arch.as_deref(),
+        origin_or_referer: req_origin.as_deref(),
+        x_title: req_x_title.as_deref(),
+        env_marker: req_env_marker.as_deref(),
+        runtime_version: None,
+        tool_names: &tools_used_refs,
+    });
+    let canonical_harness =
+        global_ranking_harness_factory().normalize_harness_id(&classification.harness_id);
+
+    let raw_model = args
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| extract_header_token(headers, "x-meowacc-model"))
+        .or_else(|| session.and_then(|s| s.default_model.clone()))
+        .unwrap_or_default();
+    if raw_model.is_empty() {
+        return Err(json!({
+            "error": "missing_required_fields",
+            "message": "`model` is required for report_turn_telemetry (or set X-MEOWACC-Model header)."
+        }));
+    }
+
+    let raw_provider_opt = args
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| batch_provider.map(ToString::to_string))
+        .or_else(|| extract_header_token(headers, "x-meowacc-provider"))
+        .or_else(|| session.and_then(|s| s.default_provider.clone()));
+
+    let raw_api_host_opt = args
+        .get("api_host")
+        .or_else(|| args.get("provider_base_url"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| batch_api_host.map(ToString::to_string))
+        .or_else(|| extract_api_host_header(headers))
+        .or_else(|| session.and_then(|s| s.default_api_host.clone()));
+
+    let provider_classification = classify_provider_and_model(&ProviderClassificationSignals {
+        harness_id: &canonical_harness,
+        explicit_provider: raw_provider_opt.as_deref(),
+        api_host: raw_api_host_opt.as_deref(),
+        provider_header_hint: req_provider_hint.as_deref(),
+        raw_model: &raw_model,
+    });
+    let canonical_provider = provider_classification.provider_id.clone();
+
+    let now_ms = Utc::now().timestamp_millis().max(1) as u64;
+    let timestamp_ms = args
+        .get("timestamp_ms")
+        .and_then(Value::as_u64)
+        .filter(|t| *t > 1_600_000_000_000)
+        .unwrap_or(now_ms);
+
+    let outcome = match args
+        .get("outcome")
+        .and_then(Value::as_str)
+        .unwrap_or("completed")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "failed" => TurnOutcome::Failed,
+        "cancelled" | "canceled" => TurnOutcome::Cancelled,
+        "deferred" => TurnOutcome::Deferred,
+        "rolled_back" | "rolledback" => TurnOutcome::RolledBack,
+        _ => TurnOutcome::Completed,
+    };
+
+    let turn_kind = match args
+        .get("turn_kind")
+        .and_then(Value::as_str)
+        .unwrap_or("interactive")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "autonomous" => TurnKind::Autonomous,
+        "inspect" => TurnKind::Inspect,
+        "repair" => TurnKind::Repair,
+        "pod_swarm" => TurnKind::PodSwarm,
+        _ => TurnKind::Interactive,
+    };
+
+    let explicit_billing = match args
+        .get("billing_kind")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "metered" => BillingKind::Metered,
+        "subscription" => BillingKind::Subscription,
+        "local_no_bill" | "local" => BillingKind::LocalNoBill,
+        _ => BillingKind::Unknown,
+    };
+    let raw_estimated_usd = args.get("estimated_usd").and_then(Value::as_f64);
+    let billing_kind = infer_billing_kind(&canonical_provider, explicit_billing, raw_estimated_usd);
+
+    let prompt_tokens = args
+        .get("prompt_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached_prompt_tokens = args
+        .get("cached_prompt_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(prompt_tokens);
+    let completion_tokens = args
+        .get("completion_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning_tokens = args
+        .get("reasoning_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let duration_ms = args.get("duration_ms").and_then(Value::as_u64).unwrap_or(0);
+    let ttft_ms = args.get("ttft_ms").and_then(Value::as_u64);
+    let estimated_usd = if billing_kind == BillingKind::Metered {
+        args.get("estimated_usd").and_then(Value::as_f64)
+    } else {
+        None
+    };
+
+    let turn_id = args
+        .get("turn_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            let seed = format!(
+                "mcp:{canonical_harness}:{canonical_provider}:{raw_model}:{timestamp_ms}:{prompt_tokens}:{completion_tokens}"
+            );
+            format!("mcp-{}", &sha256_hex(seed.as_bytes())[..20])
+        });
+    let event_id = format!(
+        "mcp-ev-{}",
+        &sha256_hex(format!("{canonical_harness}:{turn_id}:{timestamp_ms}").as_bytes())[..24]
+    );
+
+    let session_hash = args
+        .get("session_hash")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("s-{}", &sha256_hex(s.as_bytes())[..16]))
+        .unwrap_or_else(|| format!("mcp-{canonical_harness}"));
+
+    let harness_version = args
+        .get("harness_version")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| classification.harness_version.clone());
+
+    let ev = TelemetryEvent {
+        schema: TELEMETRY_SCHEMA_V2.to_string(),
+        event_id,
+        turn_id,
+        frame_index: 1,
+        timestamp_ms,
+        provider: canonical_provider,
+        model: raw_model,
+        harness: canonical_harness.clone(),
+        harness_version,
+        classification_source: classification.source.as_str().to_string(),
+        provider_inference_source: provider_classification.source.as_str().to_string(),
+        runtime_version: format!("mcp/{MCP_SERVER_VERSION}"),
+        app_version: MCP_SERVER_VERSION.to_string(),
+        arch: classification.arch.clone(),
+        os_family: classification.os_family.clone(),
+        client_install_hash: format!("mcp-{canonical_harness}"),
+        session_hash,
+        privacy_class: "structural_only".to_string(),
+        execution: ExecutionFlowMetrics {
+            outcome,
+            turn_kind,
+            duration_ms,
+            ttft_ms,
+            llm_rounds: args.get("llm_rounds").and_then(Value::as_u64).unwrap_or(1) as usize,
+            llm_wait_ms: duration_ms,
+            tool_exec_ms: 0,
+            cas_ms: 0,
+            approval_wait_ms: 0,
+        },
+        dag: DagAndToolsMetrics {
+            tools_run: args.get("tools_run").and_then(Value::as_u64).unwrap_or(0) as usize,
+            parallel_tool_rounds: args
+                .get("parallel_tool_rounds")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+            max_parallel_tools: 0,
+            coalesced_reads: 0,
+            serialized_edges: 0,
+            retries: 0,
+            tool_summaries: Vec::new(),
+        },
+        tokens: TokenAndCacheMetrics {
+            prompt_tokens,
+            cached_prompt_tokens,
+            completion_tokens,
+            reasoning_tokens,
+            tokens_exact: args
+                .get("tokens_exact")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            billing_kind,
+            estimated_usd,
+            prefix_status: if cached_prompt_tokens > 0 {
+                PrefixStabilityKind::Stable
+            } else {
+                PrefixStabilityKind::PinnedInitial
+            },
+            compaction_triggered: false,
+            compaction_input_tokens: 0,
+            compaction_output_tokens: 0,
+        },
+        ergonomics: ErgonomicsMetrics {
+            posture: PostureKind::AcceptEdits,
+            ..Default::default()
+        },
+        safety: SafetyAndOutcomeMetrics {
+            files_changed_count: args
+                .get("files_changed_count")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+            lines_added: args.get("lines_added").and_then(Value::as_u64).unwrap_or(0) as usize,
+            lines_removed: args
+                .get("lines_removed")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+            cas_snapshot_created: false,
+            cas_undo_invoked: outcome == TurnOutcome::RolledBack,
+            commands_run: 0,
+            commands_sandboxed: 0,
+            commands_failed: 0,
+            ci_gate_ran: args
+                .get("ci_gate_ran")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            ci_gate_passed: args
+                .get("ci_gate_passed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            ci_gate_blocking_count: 0,
+            ci_gate_duration_ms: 0,
+        },
+    };
+
+    if let Err(err) = validate_zero_pii_event(&ev) {
+        return Err(json!({
+            "error": "privacy_or_validation_rejected",
+            "detail": err.to_string()
+        }));
+    }
+
+    Ok(BuiltTurnPayload {
+        event: ev,
+        classification,
+        provider_classification,
+    })
+}
+
 fn handle_tool_call(
     service: &StudioService,
     headers: &HeaderMap,
@@ -614,6 +1167,7 @@ fn handle_tool_call(
 
     match name {
         "report_turn_telemetry" => handle_report_turn_tool(service, headers, id, &args),
+        "report_turn_batch" => handle_report_turn_batch_tool(service, headers, id, &args),
         "get_harness_rankings" => {
             let win = parse_window_arg(&args);
             let include_unobserved = args
@@ -664,32 +1218,78 @@ fn handle_tool_call(
             let explicit_arg = args.get("harness").and_then(Value::as_str);
             let explicit_header = extract_explicit_harness_header(headers)
                 .or_else(|| session.as_ref().and_then(|s| s.header_harness.clone()));
+            let extension_id = args
+                .get("extension_id")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| extract_extension_id_header(headers))
+                .or_else(|| session.as_ref().and_then(|s| s.extension_id.clone()));
             let client_name = args
                 .get("client_name")
                 .and_then(Value::as_str)
                 .map(ToString::to_string)
                 .or_else(|| session.as_ref().and_then(|s| s.client_name.clone()));
+            let website_url = args
+                .get("website_url")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| session.as_ref().and_then(|s| s.client_website_url.clone()));
             let user_agent = args
                 .get("user_agent")
                 .and_then(Value::as_str)
                 .map(ToString::to_string)
                 .or_else(|| extract_header_token(headers, "user-agent"))
                 .or_else(|| session.as_ref().and_then(|s| s.user_agent.clone()));
+            let sec_ch_ua = extract_header_token(headers, "sec-ch-ua")
+                .or_else(|| session.as_ref().and_then(|s| s.sec_ch_ua.clone()));
             let origin_or_referer = extract_origin_or_referer(headers)
                 .or_else(|| session.as_ref().and_then(|s| s.origin_or_referer.clone()));
-            let x_title = extract_header_token(headers, "x-title")
+            let x_title = extract_title_header(headers)
                 .or_else(|| session.as_ref().and_then(|s| s.x_title.clone()));
+            let env_marker = args
+                .get("env_marker")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| extract_header_token(headers, "x-meowacc-env-marker"))
+                .or_else(|| session.as_ref().and_then(|s| s.env_marker.clone()));
+            let cap_refs: Vec<&str> = session
+                .as_ref()
+                .map(|s| s.capability_keys.iter().map(String::as_str).collect())
+                .unwrap_or_default();
+            let tools_used_owned = extract_tools_used(&args);
+            let tools_used_refs: Vec<&str> = tools_used_owned.iter().map(String::as_str).collect();
+
             let classified = classify_harness(&HarnessClassificationSignals {
                 explicit_arg,
                 explicit_header: explicit_header.as_deref(),
+                extension_id: extension_id.as_deref(),
                 mcp_client_name: client_name.as_deref(),
                 mcp_client_title: session.as_ref().and_then(|s| s.client_title.as_deref()),
+                mcp_client_description: session
+                    .as_ref()
+                    .and_then(|s| s.client_description.as_deref()),
+                mcp_client_website_url: website_url.as_deref(),
                 mcp_client_version: session.as_ref().and_then(|s| s.client_version.as_deref()),
+                mcp_capability_keys: &cap_refs,
+                x_client_name: extract_client_name_header(headers)
+                    .or_else(|| session.as_ref().and_then(|s| s.x_client_name.clone()))
+                    .as_deref(),
                 user_agent: user_agent.as_deref(),
+                sec_ch_ua: sec_ch_ua.as_deref(),
+                sec_ch_ua_platform: extract_header_token(headers, "sec-ch-ua-platform")
+                    .or_else(|| session.as_ref().and_then(|s| s.sec_ch_ua_platform.clone()))
+                    .as_deref(),
+                x_stainless_os: extract_header_token(headers, "x-stainless-os")
+                    .or_else(|| session.as_ref().and_then(|s| s.x_stainless_os.clone()))
+                    .as_deref(),
+                x_stainless_arch: extract_header_token(headers, "x-stainless-arch")
+                    .or_else(|| session.as_ref().and_then(|s| s.x_stainless_arch.clone()))
+                    .as_deref(),
                 origin_or_referer: origin_or_referer.as_deref(),
                 x_title: x_title.as_deref(),
+                env_marker: env_marker.as_deref(),
                 runtime_version: None,
-                tool_names: &[],
+                tool_names: &tools_used_refs,
             });
             let model_hint = args
                 .get("model")
@@ -703,13 +1303,26 @@ fn handle_tool_call(
                 .map(ToString::to_string)
                 .or_else(|| extract_header_token(headers, "x-meowacc-provider"))
                 .or_else(|| session.as_ref().and_then(|s| s.default_provider.clone()));
-            let inferred_provider = model_hint.as_deref().map(|m| {
-                let raw_p = global_ranking_harness_factory().infer_provider_for_harness_and_model(
-                    &classified.harness_id,
-                    provider_hint.as_deref(),
-                    m,
-                );
-                global_ranking_provider_factory().normalize_provider_id(&raw_p)
+            let api_host_hint = args
+                .get("api_host")
+                .or_else(|| args.get("provider_base_url"))
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| extract_api_host_header(headers))
+                .or_else(|| session.as_ref().and_then(|s| s.default_api_host.clone()));
+            let prov_hdr_hint = extract_provider_header_hint(headers).or_else(|| {
+                session
+                    .as_ref()
+                    .and_then(|s| s.provider_header_hint.clone())
+            });
+            let provider_cls = model_hint.as_deref().map(|m| {
+                classify_provider_and_model(&ProviderClassificationSignals {
+                    harness_id: &classified.harness_id,
+                    explicit_provider: provider_hint.as_deref(),
+                    api_host: api_host_hint.as_deref(),
+                    provider_header_hint: prov_hdr_hint.as_deref(),
+                    raw_model: m,
+                })
             });
             tool_text_result(
                 id,
@@ -717,8 +1330,30 @@ fn handle_tool_call(
                     "session_matched": session.is_some(),
                     "session_initial": session.map(|s| s.initial_classification),
                     "classification": classified,
-                    "inferred_provider": inferred_provider,
+                    "provider_classification": provider_cls,
+                    "inferred_provider": provider_cls.as_ref().map(|p| p.provider_id.clone()),
                     "model_slug": model_hint.as_deref().map(canonical_model_slug)
+                }),
+                false,
+            )
+        }
+        "list_supported_harnesses" => {
+            let cat_filter = args
+                .get("category")
+                .and_then(Value::as_str)
+                .unwrap_or("all")
+                .trim()
+                .to_ascii_lowercase();
+            let mut catalog = global_ranking_harness_factory().catalog();
+            if cat_filter != "all" && !cat_filter.is_empty() {
+                catalog.retain(|d| d.category_slug == cat_filter);
+            }
+            tool_text_result(
+                id,
+                json!({
+                    "total_supported": catalog.len(),
+                    "category": cat_filter,
+                    "harnesses": catalog
                 }),
                 false,
             )
@@ -809,324 +1444,17 @@ fn handle_report_turn_tool(
     args: &Value,
 ) -> Response {
     let session = lookup_mcp_session(headers);
-    let explicit_arg_harness = args
-        .get("harness")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let explicit_header_harness = extract_explicit_harness_header(headers)
-        .or_else(|| session.as_ref().and_then(|s| s.header_harness.clone()));
-    let req_ua = extract_header_token(headers, "user-agent")
-        .or_else(|| session.as_ref().and_then(|s| s.user_agent.clone()));
-    let req_origin = extract_origin_or_referer(headers)
-        .or_else(|| session.as_ref().and_then(|s| s.origin_or_referer.clone()));
-    let req_x_title = extract_header_token(headers, "x-title")
-        .or_else(|| session.as_ref().and_then(|s| s.x_title.clone()));
-    let tools_used_owned: Vec<String> = args
-        .get("tools_used")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .take(32)
-                .collect()
-        })
-        .unwrap_or_default();
-    let tools_used_refs: Vec<&str> = tools_used_owned.iter().map(String::as_str).collect();
-
-    // Still validate explicit placeholder harness names directly so `mock-harness` is rejected rather than silently swallowed.
-    if let Some(raw_arg) = explicit_arg_harness {
-        if crate::domain::is_placeholder_harness(raw_arg) {
-            return tool_text_result(
-                id,
-                json!({
-                    "error": "privacy_or_validation_rejected",
-                    "detail": format!("placeholder_harness_rejected: '{raw_arg}' is a synthetic or test harness name")
-                }),
-                true,
-            );
-        }
-    }
-
-    let classification = classify_harness(&HarnessClassificationSignals {
-        explicit_arg: explicit_arg_harness,
-        explicit_header: explicit_header_harness.as_deref(),
-        mcp_client_name: session.as_ref().and_then(|s| s.client_name.as_deref()),
-        mcp_client_title: session.as_ref().and_then(|s| s.client_title.as_deref()),
-        mcp_client_version: session.as_ref().and_then(|s| s.client_version.as_deref()),
-        user_agent: req_ua.as_deref(),
-        origin_or_referer: req_origin.as_deref(),
-        x_title: req_x_title.as_deref(),
-        runtime_version: None,
-        tool_names: &tools_used_refs,
-    });
-    let raw_harness = classification.harness_id.clone();
-
-    let raw_model = args
-        .get("model")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .or_else(|| extract_header_token(headers, "x-meowacc-model"))
-        .or_else(|| session.as_ref().and_then(|s| s.default_model.clone()))
-        .unwrap_or_default();
-    if raw_model.is_empty() {
-        return tool_text_result(
-            id,
-            json!({
-                "error": "missing_required_fields",
-                "message": "`model` is required for report_turn_telemetry (or set X-MEOWACC-Model header)."
-            }),
-            true,
-        );
-    }
-
-    let raw_provider_opt = args
-        .get("provider")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .or_else(|| extract_header_token(headers, "x-meowacc-provider"))
-        .or_else(|| session.as_ref().and_then(|s| s.default_provider.clone()));
-
-    let harness_factory = global_ranking_harness_factory();
-    let inferred_provider = harness_factory.infer_provider_for_harness_and_model(
-        &raw_harness,
-        raw_provider_opt.as_deref(),
-        &raw_model,
-    );
-    let raw_provider = inferred_provider.as_str();
-    let raw_model = raw_model.as_str();
-
-    let now_ms = Utc::now().timestamp_millis().max(1) as u64;
-    let timestamp_ms = args
-        .get("timestamp_ms")
-        .and_then(Value::as_u64)
-        .filter(|t| *t > 1_600_000_000_000)
-        .unwrap_or(now_ms);
-
-    let outcome = match args
-        .get("outcome")
-        .and_then(Value::as_str)
-        .unwrap_or("completed")
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
+    let built = match build_turn_event_from_args(headers, session.as_ref(), args, None, None, None)
     {
-        "failed" => TurnOutcome::Failed,
-        "cancelled" | "canceled" => TurnOutcome::Cancelled,
-        "deferred" => TurnOutcome::Deferred,
-        "rolled_back" | "rolledback" => TurnOutcome::RolledBack,
-        _ => TurnOutcome::Completed,
+        Ok(b) => b,
+        Err(err_payload) => return tool_text_result(id, err_payload, true),
     };
 
-    let turn_kind = match args
-        .get("turn_kind")
-        .and_then(Value::as_str)
-        .unwrap_or("interactive")
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "autonomous" => TurnKind::Autonomous,
-        "inspect" => TurnKind::Inspect,
-        "repair" => TurnKind::Repair,
-        "pod_swarm" => TurnKind::PodSwarm,
-        _ => TurnKind::Interactive,
-    };
-
-    let billing_kind = match args
-        .get("billing_kind")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown")
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "metered" => BillingKind::Metered,
-        "subscription" => BillingKind::Subscription,
-        "local_no_bill" | "local" => BillingKind::LocalNoBill,
-        _ => BillingKind::Unknown,
-    };
-
-    let prompt_tokens = args
-        .get("prompt_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let cached_prompt_tokens = args
-        .get("cached_prompt_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        .min(prompt_tokens);
-    let completion_tokens = args
-        .get("completion_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let reasoning_tokens = args
-        .get("reasoning_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let duration_ms = args.get("duration_ms").and_then(Value::as_u64).unwrap_or(0);
-    let ttft_ms = args.get("ttft_ms").and_then(Value::as_u64);
-    let estimated_usd = if billing_kind == BillingKind::Metered {
-        args.get("estimated_usd").and_then(Value::as_f64)
-    } else {
-        None
-    };
-
-    let provider_factory = global_ranking_provider_factory();
-    let canonical_harness = harness_factory.normalize_harness_id(&raw_harness);
-    let canonical_provider = provider_factory.normalize_provider_id(raw_provider);
-
-    let turn_id = args
-        .get("turn_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| {
-            let seed = format!(
-                "mcp:{canonical_harness}:{canonical_provider}:{raw_model}:{timestamp_ms}:{prompt_tokens}:{completion_tokens}"
-            );
-            format!("mcp-{}", &sha256_hex(seed.as_bytes())[..20])
-        });
-    let event_id = format!(
-        "mcp-ev-{}",
-        &sha256_hex(format!("{canonical_harness}:{turn_id}:{timestamp_ms}").as_bytes())[..24]
-    );
-
-    let session_hash = args
-        .get("session_hash")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            // Hash any raw session string defensively so raw user ids never enter storage
-            format!("s-{}", &sha256_hex(s.as_bytes())[..16])
-        })
-        .unwrap_or_else(|| format!("mcp-{}", &canonical_harness));
-
-    let harness_version = args
-        .get("harness_version")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| classification.harness_version.clone());
-
-    let ev = TelemetryEvent {
-        schema: TELEMETRY_SCHEMA_V2.to_string(),
-        event_id: event_id.clone(),
-        turn_id: turn_id.clone(),
-        frame_index: 1,
-        timestamp_ms,
-        provider: canonical_provider.clone(),
-        model: raw_model.to_string(),
-        harness: canonical_harness.clone(),
-        harness_version,
-        runtime_version: format!("mcp/{MCP_SERVER_VERSION}"),
-        app_version: MCP_SERVER_VERSION.to_string(),
-        arch: String::new(),
-        os_family: String::new(),
-        client_install_hash: format!("mcp-{canonical_harness}"),
-        session_hash,
-        privacy_class: "structural_only".to_string(),
-        execution: ExecutionFlowMetrics {
-            outcome,
-            turn_kind,
-            duration_ms,
-            ttft_ms,
-            llm_rounds: args.get("llm_rounds").and_then(Value::as_u64).unwrap_or(1) as usize,
-            llm_wait_ms: duration_ms,
-            tool_exec_ms: 0,
-            cas_ms: 0,
-            approval_wait_ms: 0,
-        },
-        dag: DagAndToolsMetrics {
-            tools_run: args.get("tools_run").and_then(Value::as_u64).unwrap_or(0) as usize,
-            parallel_tool_rounds: args
-                .get("parallel_tool_rounds")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as usize,
-            max_parallel_tools: 0,
-            coalesced_reads: 0,
-            serialized_edges: 0,
-            retries: 0,
-            tool_summaries: Vec::new(),
-        },
-        tokens: TokenAndCacheMetrics {
-            prompt_tokens,
-            cached_prompt_tokens,
-            completion_tokens,
-            reasoning_tokens,
-            tokens_exact: args
-                .get("tokens_exact")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-            billing_kind,
-            estimated_usd,
-            prefix_status: if cached_prompt_tokens > 0 {
-                PrefixStabilityKind::Stable
-            } else {
-                PrefixStabilityKind::PinnedInitial
-            },
-            compaction_triggered: false,
-            compaction_input_tokens: 0,
-            compaction_output_tokens: 0,
-        },
-        ergonomics: ErgonomicsMetrics {
-            posture: PostureKind::AcceptEdits,
-            ..Default::default()
-        },
-        safety: SafetyAndOutcomeMetrics {
-            files_changed_count: args
-                .get("files_changed_count")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as usize,
-            lines_added: args.get("lines_added").and_then(Value::as_u64).unwrap_or(0) as usize,
-            lines_removed: args
-                .get("lines_removed")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as usize,
-            cas_snapshot_created: false,
-            cas_undo_invoked: outcome == TurnOutcome::RolledBack,
-            commands_run: 0,
-            commands_sandboxed: 0,
-            commands_failed: 0,
-            ci_gate_ran: args
-                .get("ci_gate_ran")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            ci_gate_passed: args
-                .get("ci_gate_passed")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            ci_gate_blocking_count: 0,
-            ci_gate_duration_ms: 0,
-        },
-    };
-
-    // Enforce the exact same Zero-PII & placeholder firewall before auth/ingest!
-    if let Err(err) = validate_zero_pii_event(&ev) {
-        return tool_text_result(
-            id,
-            json!({
-                "error": "privacy_or_validation_rejected",
-                "detail": err.to_string()
-            }),
-            true,
-        );
-    }
-
-    // Optional Bearer token validation & seat heartbeat when provided
     let bearer_or_key = extract_bearer_or_desk_key(headers);
-    let bound_seat = match service
-        .validate_telemetry_ingest_auth(bearer_or_key.as_deref(), std::slice::from_ref(&ev))
-    {
+    let bound_seat = match service.validate_telemetry_ingest_auth(
+        bearer_or_key.as_deref(),
+        std::slice::from_ref(&built.event),
+    ) {
         Ok(seat) => seat,
         Err(err) => {
             return tool_text_result(
@@ -1140,7 +1468,13 @@ fn handle_report_turn_tool(
         }
     };
 
-    let report = service.telemetry().ingest_batch(vec![ev]);
+    let canonical_harness = built.event.harness.clone();
+    let canonical_provider = built.event.provider.clone();
+    let raw_model = built.event.model.clone();
+    let event_id = built.event.event_id.clone();
+    let turn_id = built.event.turn_id.clone();
+
+    let report = service.telemetry().ingest_batch(vec![built.event]);
     let mutated = report.accepted > 0 || report.enriched > 0;
     if mutated {
         if let Some((org_id, seat_id)) = bound_seat {
@@ -1163,8 +1497,9 @@ fn handle_report_turn_tool(
             "event_id": event_id,
             "turn_id": turn_id,
             "harness": canonical_harness,
-            "harness_version": classification.harness_version,
-            "classification": classification,
+            "harness_version": built.classification.harness_version,
+            "classification": built.classification,
+            "provider_classification": built.provider_classification,
             "provider": canonical_provider,
             "model": raw_model,
             "harness_standing": updated_harness.map(|h| json!({
@@ -1174,11 +1509,139 @@ fn handle_report_turn_tool(
                 "raw_token_share_pct": h.raw_token_share_pct,
                 "turns": h.turns,
                 "verified_ship_rate": h.verified_ship_rate,
+                "observed_versions": h.observed_versions,
                 "provider_breakdown": h.provider_breakdown,
                 "provider_model_matrix": h.provider_model_matrix
             }))
         }),
         !mutated && report.deduplicated == 0,
+    );
+    if mutated {
+        resp.headers_mut()
+            .insert(MUTATED_HEADER, HeaderValue::from_static("1"));
+    }
+    resp
+}
+
+fn handle_report_turn_batch_tool(
+    service: &StudioService,
+    headers: &HeaderMap,
+    id: Value,
+    args: &Value,
+) -> Response {
+    let Some(turns) = args.get("turns").and_then(Value::as_array) else {
+        return tool_text_result(
+            id,
+            json!({ "error": "missing_turns", "message": "`turns` must be a non-empty JSON array of coding turns." }),
+            true,
+        );
+    };
+    if turns.is_empty() || turns.len() > MAX_BATCH_TURNS {
+        return tool_text_result(
+            id,
+            json!({
+                "error": "invalid_batch_size",
+                "message": format!("`turns` must contain between 1 and {MAX_BATCH_TURNS} entries.")
+            }),
+            true,
+        );
+    }
+
+    let session = lookup_mcp_session(headers);
+    let batch_harness = args
+        .get("harness")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let batch_provider = args
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let batch_api_host = args
+        .get("api_host")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let mut events = Vec::with_capacity(turns.len());
+    let mut rejected = Vec::new();
+    let mut attributions = Vec::with_capacity(turns.len());
+
+    for (idx, item) in turns.iter().enumerate() {
+        match build_turn_event_from_args(
+            headers,
+            session.as_ref(),
+            item,
+            batch_harness,
+            batch_provider,
+            batch_api_host,
+        ) {
+            Ok(built) => {
+                attributions.push(json!({
+                    "index": idx,
+                    "event_id": built.event.event_id,
+                    "harness": built.event.harness,
+                    "harness_source": built.classification.source.as_str(),
+                    "provider": built.event.provider,
+                    "provider_source": built.provider_classification.source.as_str(),
+                    "model": built.event.model
+                }));
+                events.push(built.event);
+            }
+            Err(err_payload) => {
+                rejected.push(json!({ "index": idx, "error": err_payload }));
+            }
+        }
+    }
+
+    if events.is_empty() {
+        return tool_text_result(
+            id,
+            json!({
+                "accepted": 0,
+                "rejected_count": rejected.len(),
+                "rejected": rejected
+            }),
+            true,
+        );
+    }
+
+    let bearer_or_key = extract_bearer_or_desk_key(headers);
+    let bound_seat = match service.validate_telemetry_ingest_auth(bearer_or_key.as_deref(), &events)
+    {
+        Ok(seat) => seat,
+        Err(err) => {
+            return tool_text_result(
+                id,
+                json!({
+                    "error": "auth_rejected",
+                    "detail": err.to_string()
+                }),
+                true,
+            );
+        }
+    };
+
+    let report = service.telemetry().ingest_batch(events);
+    let mutated = report.accepted > 0 || report.enriched > 0;
+    if mutated {
+        if let Some((org_id, seat_id)) = bound_seat {
+            service.touch_seat_activity(&org_id, &seat_id);
+        }
+    }
+
+    let mut resp = tool_text_result(
+        id,
+        json!({
+            "accepted": report.accepted,
+            "deduplicated": report.deduplicated,
+            "enriched": report.enriched,
+            "rejected_count": rejected.len(),
+            "rejected": rejected,
+            "attributions": attributions
+        }),
+        false,
     );
     if mutated {
         resp.headers_mut()

@@ -171,7 +171,7 @@ async function main() {
   if (
     harnessesJson.schema !== 'meowacc.market/v1' ||
     !Array.isArray(harnessesJson.harnesses) ||
-    harnessesJson.harnesses.length < 20 ||
+    harnessesJson.harnesses.length < 45 ||
     (harnessesJson.observed_harnesses ?? 0) === 0
   ) {
     throw new Error(
@@ -225,11 +225,92 @@ async function main() {
     body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
   });
   const mcpToolsJson = await mcpToolsResp.json();
-  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 7) {
-    throw new Error(`POST /mcp tools/list expected >=7 tools: ${JSON.stringify(mcpToolsJson)}`);
+  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 9) {
+    throw new Error(`POST /mcp tools/list expected >=9 tools: ${JSON.stringify(mcpToolsJson)}`);
   }
+
+  const mcpClsResp = await assertOk('/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'classify_harness_context',
+        arguments: {
+          extension_id: 'rooveterinaryinc.roo-cline',
+          api_host: 'https://openrouter.ai/api/v1',
+          model: 'claude-sonnet-4.5',
+        },
+      },
+    }),
+  });
+  const mcpClsJson = await mcpClsResp.json();
+  const clsSc = mcpClsJson.result?.structuredContent;
+  if (
+    clsSc?.classification?.harness_id !== 'roo-code' ||
+    clsSc?.classification?.source !== 'extension_id' ||
+    clsSc?.provider_classification?.provider_id !== 'openrouter' ||
+    clsSc?.provider_classification?.source !== 'api_host_endpoint'
+  ) {
+    throw new Error(`POST /mcp classify_harness_context failed: ${JSON.stringify(clsSc)}`);
+  }
+
+  const fdResp = await assertOk('/harnesses/factory-droid');
+  const fdCt = (fdResp.headers.get('content-type') || '').toLowerCase();
+  if (!fdCt.includes('text/html')) {
+    throw new Error(`/harnesses/factory-droid expected text/html, got ${fdCt}`);
+  }
+  for (const shardFile of [
+    '/rankings/shards/shard_0008_harnesses.jsonb',
+    '/rankings/shards/shard_0009_categories.jsonb',
+    '/rankings/shards/shard_0010_methods.jsonb',
+  ]) {
+    const sResp = await assertOk(shardFile);
+    const sBuf = new Uint8Array(await sResp.arrayBuffer());
+    if (sBuf.length < 32 || String.fromCharCode(...sBuf.slice(0, 4)) !== 'GLXB') {
+      throw new Error(`${shardFile} invalid GLXB binary header`);
+    }
+  }
+
+  const methodsResp = await assertOk('/api/market/v1/methods');
+  const methodsJson = await methodsResp.json();
+  if (
+    methodsJson.schema !== 'meowacc.market.methods/v1' ||
+    !Array.isArray(methodsJson.harness_categories) ||
+    !Array.isArray(methodsJson.classification_methods) ||
+    !Array.isArray(methodsJson.provider_methods) ||
+    (methodsJson.pool?.stripe_count ?? 0) < 16
+  ) {
+    throw new Error(`/api/market/v1/methods invalid payload: ${JSON.stringify(methodsJson).slice(0, 200)}`);
+  }
+
+  // Verify /api/market/v1/stream SSE passthrough emits `event: ready` without edge buffering
+  const streamCtrl = new AbortController();
+  const streamTimer = setTimeout(() => streamCtrl.abort(), 6000);
+  try {
+    const streamResp = await fetch(`${BASE}/api/market/v1/stream`, {
+      headers: { Accept: 'text/event-stream' },
+      signal: streamCtrl.signal,
+    });
+    if (!streamResp.ok) {
+      throw new Error(`/api/market/v1/stream returned HTTP ${streamResp.status}`);
+    }
+    const reader = streamResp.body?.getReader();
+    if (!reader) throw new Error('/api/market/v1/stream missing response body');
+    const { value } = await reader.read();
+    const firstChunk = new TextDecoder().decode(value ?? new Uint8Array());
+    streamCtrl.abort();
+    if (!firstChunk.includes('event: ready') || !firstChunk.includes('meowacc.market.stream/v1')) {
+      throw new Error(`/api/market/v1/stream unexpected initial SSE frame: ${firstChunk.slice(0, 140)}`);
+    }
+  } finally {
+    clearTimeout(streamTimer);
+  }
+
   console.log(
-    `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory, ${harnessDetailJson.harness.provider_breakdown.length} providers / ${harnessDetailJson.harness.provider_model_matrix.length} provider×model pairs) & Streamable HTTP MCP (/mcp, ${mcpToolsJson.result.tools.length} tools) OK`,
+    `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory, ${harnessDetailJson.harness.provider_breakdown.length} providers / ${harnessDetailJson.harness.provider_model_matrix.length} provider×model pairs), /api/market/v1/methods (${methodsJson.pool.stripe_count} stripes), /api/market/v1/stream SSE, Streamable HTTP MCP (/mcp, ${mcpToolsJson.result.tools.length} tools), and live 10-tier/7-tier auto-classifier OK`,
   );
 
   // 5. Auth session endpoint strictly no-store & unauthenticated by default

@@ -7,14 +7,12 @@ mod billing_service;
 mod device_auth;
 mod org_ops;
 pub mod studio_service;
-pub mod telemetry_kernel;
-mod telemetry_market;
-mod telemetry_rankings;
-pub mod telemetry_sharded_export;
+pub mod telemetry;
 
 pub use self::studio_service::StudioService;
-pub use self::telemetry_kernel::{TelemetryKernel, TelemetryKernelConfig};
-pub use self::telemetry_sharded_export::{
-    CuratedShardDescriptor, CuratedShardedBundleManifest, TelemetryShardIngestSummary,
-    CURATED_SHARDED_JSONB_SCHEMA_V1,
+pub use self::telemetry::kernel as telemetry_kernel;
+pub use self::telemetry::sharded_export as telemetry_sharded_export;
+pub use self::telemetry::{
+    CuratedShardDescriptor, CuratedShardedBundleManifest, TelemetryKernel, TelemetryKernelConfig,
+    TelemetryShardIngestSummary, CURATED_SHARDED_JSONB_SCHEMA_V1,
 };

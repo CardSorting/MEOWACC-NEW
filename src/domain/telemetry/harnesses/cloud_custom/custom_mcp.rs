@@ -21,5 +21,10 @@ pub const fn adapter() -> StaticHarnessAdapter {
         config_path: "https://meowacc.com/mcp",
         summary: "Any bespoke in-house, CI, or open-source coding agent speaking MCP 2025-03-26.",
         aliases: &["custom", "mcp", "custom_mcp", "unknown-harness"],
+        match_priority: 1,
+        client_signatures: &[],
+        extension_ids: &[],
+        tool_fingerprints: &[],
+        env_markers: &[],
     })
 }

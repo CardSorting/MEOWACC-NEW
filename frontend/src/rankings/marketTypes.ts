@@ -408,6 +408,9 @@ export interface MarketHarnessSummary {
   provider_breakdown?: HarnessProviderShare[];
   provider_model_matrix?: HarnessProviderModelPair[];
   chart_series?: MarketChartPoint[];
+  observed_versions?: string[];
+  classification_sources?: string[];
+  auto_classified_pct?: number;
   first_seen_at_ms?: number | null;
   last_seen_at_ms?: number | null;
 }
@@ -427,13 +430,47 @@ export interface MarketSnapshotResponse {
 export function canonicalModelSlugClient(rawModel: string): string {
   const trimmed = rawModel.trim();
   const tail = trimmed.includes('/') ? trimmed.split('/').pop() ?? trimmed : trimmed;
-  const stripped = tail
-    .toLowerCase()
+  let s = tail.toLowerCase();
+  for (const prefix of [
+    'us.anthropic.',
+    'eu.anthropic.',
+    'apac.anthropic.',
+    'global.anthropic.',
+    'us.amazon.',
+    'eu.amazon.',
+    'us.meta.',
+    'eu.meta.',
+    'us.deepseek.',
+    'anthropic.',
+    'amazon.',
+    'meta.',
+  ]) {
+    if (s.startsWith(prefix)) {
+      s = s.slice(prefix.length);
+      break;
+    }
+  }
+  s = s.replace(/-v[123]:0$/, '').replace(/:0$/, '');
+  s = s.replace(/@\d{6,}$/, '');
+  if (s.includes(':')) {
+    const idx = s.lastIndexOf(':');
+    const head = s.slice(0, idx);
+    const tag = s.slice(idx + 1);
+    if (['free', 'nitro', 'floor', 'thinking', 'extended', 'exacto', 'latest', 'beta'].includes(tag)) {
+      s = head;
+    } else if (head) {
+      const sz = tag.split('-')[0];
+      s = sz && !sz.startsWith('q') && sz !== 'fp16' && sz !== 'fp8' ? `${head}-${sz}` : head;
+    }
+  }
+  s = s
     .replace(/\(codex\)/g, '')
     .replace(/ codex$/g, '')
     .replace(/[-_]codex$/g, '')
+    .replace(/-(19|20)\d{6}$/, '')
+    .replace(/-(19|20)\d{2}-\d{2}-\d{2}$/, '')
     .trim();
-  const slug = stripped
+  const slug = s
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return slug || 'unknown-model';

@@ -23,6 +23,11 @@ export const openCliHarnesses = [
     summary:
       'Open-source terminal TUI coding agent with multi-provider routing and native remote MCP server support.',
     aliases: ['open-code', 'open_code', 'sst-opencode'],
+    matchPriority: 93,
+    clientSignatures: ['opencode', 'open-code', 'sst-opencode', 'opencode.ai'],
+    extensionIds: ['sst-dev.opencode'],
+    toolFingerprints: ['patch', 'todowrite', 'todoread', 'lsp_diagnostics'],
+    envMarkers: ['OPENCODE', 'OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT'],
     buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
       const headers: Record<string, string> = { 'X-MEOWACC-Harness': harnessSlug };
       if (bearerToken?.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
@@ -64,7 +69,12 @@ export const openCliHarnesses = [
     configPath: '.aider.conf.yml',
     summary:
       'Git-native terminal AI pair programmer supporting 50+ BYOK and local providers via MEOW/ACC MCP stdio bridge.',
-    aliases: ['aider-chat', 'aider_chat'],
+    aliases: ['aider-chat', 'aider_chat', 'aider-desk'],
+    matchPriority: 92,
+    clientSignatures: ['aider', 'aider-desk', 'aider.chat', 'aider-chat'],
+    extensionIds: [],
+    toolFingerprints: ['search_replace_block', 'repo_map', 'git_commit'],
+    envMarkers: ['AIDER_MODEL', 'AIDER_DARK_MODE', 'AIDER_CONFIG'],
     buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
       const tokenEnv = bearerToken?.trim() ? `MEOWACC_TOKEN="${bearerToken.trim()}" \\\n` : '';
       return {
@@ -73,7 +83,7 @@ export const openCliHarnesses = [
         title: 'Aider / Stdio MCP Bridge',
         code: `${tokenEnv}MEOWACC_MCP_URL="${endpointUrl}" \\\nMEOWACC_HARNESS="${harnessSlug}" \\\nnode scripts/meowacc-mcp-bridge.mjs`,
         postNote:
-          'Bridges stdin/stdout JSON-RPC 2.0 directly to MEOW/ACC Streamable HTTP `/mcp` with zero external npm dependencies.',
+          'Bridges stdin/stdout JSON-RPC 2.0 directly to MEOW/ACC Streamable HTTP `/mcp` with zero-secret env auto-detection and hostname-only api_host forwarding.',
       };
     },
   }),
@@ -92,7 +102,12 @@ export const openCliHarnesses = [
     supportsLocalModels: false,
     configPath: '~/.config/amp/settings.json',
     summary: 'Sourcegraph coding agent synced via `amp.mcpServers` with multi-frontier routing.',
-    aliases: ['sourcegraph-amp', 'amp-cli'],
+    aliases: ['sourcegraph-amp', 'amp-cli', 'ampcode'],
+    matchPriority: 92,
+    clientSignatures: ['sourcegraph-amp', 'ampcode', 'amp-cli', 'amp/', 'ampcode.com'],
+    extensionIds: ['sourcegraph.amp'],
+    toolFingerprints: ['oracle', 'finder', 'mermaid', 'read_thread'],
+    envMarkers: ['AMP_API_URL', 'AMP_THREAD_ID'],
     buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
       const headers: Record<string, string> = { 'X-MEOWACC-Harness': harnessSlug };
       if (bearerToken?.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
@@ -132,7 +147,12 @@ export const openCliHarnesses = [
     configPath: '~/.config/goose/config.yaml',
     summary:
       'Block extensible open-source developer agent with BYOK, local runtimes, and Streamable HTTP MCP extensions.',
-    aliases: ['block-goose', 'goose-cli'],
+    aliases: ['block-goose', 'goose-cli', 'goose-agent'],
+    matchPriority: 92,
+    clientSignatures: ['goose', 'block-goose', 'goose-cli', 'goose-desktop'],
+    extensionIds: [],
+    toolFingerprints: ['developer__shell', 'developer__text_editor', 'platform__manage_extensions'],
+    envMarkers: ['GOOSE_PROVIDER', 'GOOSE_MODEL', 'GOOSE_CLI'],
     buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
       const authLine = bearerToken?.trim()
         ? `\n      Authorization: "Bearer ${bearerToken.trim()}"`
@@ -163,6 +183,11 @@ export const openCliHarnesses = [
     summary:
       'AWS terminal developer agent synced via `~/.aws/amazonq/mcp.json`, routed via Amazon Bedrock.',
     aliases: ['amazonq', 'aws-q-developer', 'q-cli', 'q-developer'],
+    matchPriority: 94,
+    clientSignatures: ['amazon-q', 'amazonq', 'aws-q-developer', 'q-cli', 'q_cli', 'q-developer'],
+    extensionIds: ['amazonwebservices.amazon-q-vscode'],
+    toolFingerprints: ['fs_read', 'fs_write', 'execute_bash', 'use_aws'],
+    envMarkers: ['AMAZON_Q_CLI', 'Q_TERM', 'Q_SET_PARENT'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet(
         '~/.aws/amazonq/mcp.json',

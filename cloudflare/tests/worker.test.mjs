@@ -380,4 +380,12 @@ test("worker routes /mcp and /.well-known/mcp.json to container and purges marke
   const h3 = await worker.fetch(new Request("https://meowacc.com/api/market/v1/harnesses"), env);
   assert.equal(h3.headers.get("x-market-cache"), "MISS");
   assert.equal(snapshotFetches, 2);
+
+  // /api/market/v1/stream SSE must bypass KV cache and pass directly to container
+  const sseResp = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/stream?category=cli_agent"),
+    env
+  );
+  assert.equal(sseResp.status, 200);
+  assert.equal(sseResp.headers.get("x-market-cache"), null);
 });

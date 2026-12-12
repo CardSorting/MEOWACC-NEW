@@ -327,6 +327,88 @@ export function HarnessDetailClient({ harnessId }: { harnessId: string }) {
               </div>
             </section>
 
+            {/* Factory Auto-Identification Fingerprint & Attribution Quality Card */}
+            <section className="cmc-plate">
+              <div className="cmc-plate__head">
+                <h2 className="cmc-plate__title">Auto-Classifier Fingerprints</h2>
+                <span className="cmc-tag">Priority {guide.matchPriority}</span>
+              </div>
+              <div className="cmc-drawer__kv-grid" style={{ marginTop: 6 }}>
+                <div className="cmc-drawer__kv">
+                  <span>Observed Versions</span>
+                  <strong>
+                    {harness?.observed_versions?.length
+                      ? harness.observed_versions.slice(0, 3).join(', ')
+                      : 'Awaiting live sync'}
+                  </strong>
+                </div>
+                <div className="cmc-drawer__kv">
+                  <span>Attribution Sources</span>
+                  <strong>
+                    {harness?.classification_sources?.length
+                      ? harness.classification_sources.slice(0, 3).join(', ')
+                      : '10-tier auto-detect'}
+                  </strong>
+                </div>
+              </div>
+              {guide.extensionIds.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <div className="cmc-cell-sub" style={{ marginBottom: 4 }}>
+                    IDE Extension IDs
+                  </div>
+                  <div className="cmc-catalog-chips">
+                    {guide.extensionIds.map((ext) => (
+                      <code key={ext} className="cmc-tag">
+                        {ext}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {guide.clientSignatures.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <div className="cmc-cell-sub" style={{ marginBottom: 4 }}>
+                    MCP clientInfo / User-Agent Signatures
+                  </div>
+                  <div className="cmc-catalog-chips">
+                    {guide.clientSignatures.slice(0, 6).map((sig) => (
+                      <code key={sig} className="cmc-tag">
+                        {sig}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {guide.toolFingerprints.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <div className="cmc-cell-sub" style={{ marginBottom: 4 }}>
+                    Canonical Tool Fingerprints
+                  </div>
+                  <div className="cmc-catalog-chips">
+                    {guide.toolFingerprints.slice(0, 5).map((tool) => (
+                      <code key={tool} className="cmc-tag cmc-tag--venues">
+                        {tool}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {guide.envMarkers.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <div className="cmc-cell-sub" style={{ marginBottom: 4 }}>
+                    Safe Bridge Env Markers (presence only)
+                  </div>
+                  <div className="cmc-catalog-chips">
+                    {guide.envMarkers.map((env) => (
+                      <code key={env} className="cmc-tag">
+                        {env}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
             {/* Pre-selected Harness MCP Config */}
             <section className="cmc-plate">
               <div className="cmc-plate__head">

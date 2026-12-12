@@ -4,6 +4,10 @@ import { CLI_AGENT_HARNESS_MODULES } from './cli-agents';
 import { CLOUD_CUSTOM_HARNESS_MODULES } from './cloud-custom';
 import { IDE_EXTENSION_HARNESS_MODULES } from './ide-extensions';
 import { NATIVE_HARNESS_MODULES } from './native';
+import {
+  classifyProviderAndModelClient,
+  type ProviderClassificationPreview,
+} from './providerClassifier';
 import type {
   HarnessMcpSetupOptions,
   HarnessMcpSetupSnippet,
@@ -13,6 +17,7 @@ import type {
 
 export * from './types';
 export * from './classifier';
+export * from './providerClassifier';
 
 function normalizeHarnessLookup(raw: string): string {
   return raw
@@ -23,7 +28,7 @@ function normalizeHarnessLookup(raw: string): string {
 }
 
 /**
- * Modular Frontend Harness Factory (1:1 mirror of Rust `RankingHarnessFactory`).
+ * Modular Frontend Harness Factory (1:1 mirror of Rust `RankingHarnessFactory`, 39 harnesses).
  */
 export class RankingHarnessFactory {
   private readonly guides = new Map<string, RankingHarnessGuide>();
@@ -56,10 +61,7 @@ export class RankingHarnessFactory {
 
   getGuide(raw: string): RankingHarnessGuide {
     const id = this.normalizeId(raw);
-    return (
-      this.guides.get(id) ??
-      this.guides.get('custom-mcp')!
-    );
+    return this.guides.get(id) ?? this.guides.get('custom-mcp')!;
   }
 
   catalogGuides(): RankingHarnessGuide[] {
@@ -83,61 +85,31 @@ export class RankingHarnessFactory {
     });
   }
 
-  /**
-   * 1:1 mirror of Rust `RankingHarnessFactory::infer_provider_for_harness_and_model`:
-   * predicts the exact canonical upstream provider exchange from `(harness, rawProvider, model)`.
-   */
+  classifyProviderForHarnessAndModel(
+    rawHarness: string,
+    rawProvider: string | undefined,
+    rawModel: string,
+    apiHost?: string,
+  ): ProviderClassificationPreview {
+    const harnessId = this.normalizeId(rawHarness);
+    const guide = this.getGuide(harnessId);
+    return classifyProviderAndModelClient({
+      harnessId,
+      explicitProvider: rawProvider,
+      apiHost,
+      rawModel,
+      harnessDefaultProvider: guide.nativeProviders[0] ?? 'openrouter',
+    });
+  }
+
   inferProviderForHarnessAndModel(
     rawHarness: string,
     rawProvider: string | undefined,
     rawModel: string,
+    apiHost?: string,
   ): string {
-    const explicit = (rawProvider ?? '').trim();
-    const explicitLower = explicit.toLowerCase();
-    if (
-      explicit &&
-      explicitLower !== 'auto' &&
-      explicitLower !== 'default' &&
-      explicitLower !== 'unknown' &&
-      explicitLower !== 'none'
-    ) {
-      return explicitLower;
-    }
-
-    const harnessId = this.normalizeId(rawHarness);
-    const m = rawModel.trim().toLowerCase();
-    if (m.includes('/')) {
-      const vendor = m.split('/')[0];
-      if (vendor === 'google') return 'gemini';
-      if (vendor === 'x-ai') return 'xai';
-      if (vendor === 'mistralai') return 'mistral';
-      if (vendor === 'meta-llama') return 'openrouter';
-      if (
-        ['anthropic', 'openai', 'gemini', 'deepseek', 'xai', 'mistral', 'qwen', 'cohere'].includes(
-          vendor,
-        )
-      ) {
-        return vendor;
-      }
-    }
-    if (m.includes('claude')) return 'anthropic';
-    if (m.includes('codex') || (harnessId === 'codex-cli' && m.includes('gpt'))) {
-      return 'openai-codex';
-    }
-    if (m.includes('gpt') || /^o[0-9]/.test(m)) return 'openai';
-    if (m.includes('gemini')) return 'gemini';
-    if (m.includes('deepseek')) return 'deepseek';
-    if (m.includes('grok')) return 'xai';
-    if (m.includes('mistral') || m.includes('codestral') || m.includes('devstral')) {
-      return 'mistral';
-    }
-    if (m.includes('qwen')) return 'qwen';
-    if (m.includes('kimi')) return 'moonshot';
-    if (m.includes('glm')) return 'zhipu';
-    if (m.includes('llama') || m.includes(':latest')) return 'ollama';
-
-    const guide = this.getGuide(harnessId);
-    return guide.nativeProviders[0] ?? 'openrouter';
+    return this.classifyProviderForHarnessAndModel(rawHarness, rawProvider, rawModel, apiHost)
+      .providerId;
   }
 }
 

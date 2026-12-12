@@ -70,6 +70,8 @@ fn make_turn(
         model: model.to_string(),
         harness: "heav3ns-code".to_string(),
         harness_version: "16.4.9".to_string(),
+        classification_source: "native_glxb".to_string(),
+        provider_inference_source: "explicit_provider".to_string(),
         runtime_version: "1.1.2".to_string(),
         app_version: "16.4.9".to_string(),
         arch: "arm64".to_string(),

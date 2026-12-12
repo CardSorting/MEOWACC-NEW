@@ -1,0 +1,201 @@
+// [LAYER: UI]
+import {
+  buildStandardJsonMcpSnippet,
+  defineHarnessModule,
+  PROVIDER_STRATEGY_LABELS,
+} from '../types';
+
+export const terminalSpecialistHarnesses = [
+  defineHarnessModule({
+    id: 'factory-droid',
+    displayName: 'Factory Droid',
+    monogram: 'FD',
+    colorHex: '#f59e0b',
+    category: 'CLI Agent',
+    categorySlug: 'cli_agent',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'multi_provider_router',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
+    nativeProviders: ['anthropic', 'openai', 'gemini', 'fireworks'],
+    supportsByok: true,
+    supportsLocalModels: false,
+    configPath: '~/.factory/mcp.json',
+    summary:
+      'Factory autonomous terminal coding Droid synced via `~/.factory/mcp.json` across frontier model fleets.',
+    aliases: ['droid', 'factory', 'factory-cli', 'factory_droid'],
+    matchPriority: 94,
+    clientSignatures: ['factory-droid', 'factory.ai', 'droid-cli', 'droid/'],
+    extensionIds: ['factory.droid'],
+    toolFingerprints: ['Create', 'Execute', 'ApplyPatch', 'FetchUrl'],
+    envMarkers: ['FACTORY_DROID', 'DROID_SESSION_ID'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet('~/.factory/mcp.json', 'Factory Droid MCP Config', 'mcpServers', opts, {
+        key: 'type',
+        value: 'http',
+      }),
+  }),
+  defineHarnessModule({
+    id: 'warp-ai',
+    displayName: 'Warp AI',
+    monogram: 'WP',
+    colorHex: '#01a4ff',
+    category: 'CLI Agent',
+    categorySlug: 'cli_agent',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'multi_provider_router',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
+    nativeProviders: ['anthropic', 'openai', 'gemini'],
+    supportsByok: false,
+    supportsLocalModels: false,
+    configPath: 'Warp Settings -> AI -> MCP Servers',
+    summary:
+      'Warp Agentic Development Environment terminal with native Streamable HTTP MCP servers and multi-model orchestration.',
+    aliases: ['warp', 'warp-terminal', 'warp-ade', 'warp_ai'],
+    matchPriority: 92,
+    clientSignatures: ['warp-ai', 'warp-terminal', 'warp.dev', 'warp/'],
+    extensionIds: [],
+    toolFingerprints: ['run_shell_command', 'read_files', 'apply_file_diffs'],
+    envMarkers: ['WARP_IS_LOCAL_SHELL_SESSION', 'WARP_HONOR_PS1'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet(
+        'Warp Settings -> AI -> MCP Servers',
+        'Warp AI MCP Server',
+        'mcpServers',
+        opts,
+        { key: 'type', value: 'http' },
+      ),
+  }),
+  defineHarnessModule({
+    id: 'qwen-code',
+    displayName: 'Qwen Code',
+    monogram: 'QW',
+    colorHex: '#615ced',
+    category: 'CLI Agent',
+    categorySlug: 'cli_agent',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'lab_first_byok',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.lab_first_byok,
+    nativeProviders: ['qwen', 'openrouter', 'openai', 'ollama'],
+    supportsByok: true,
+    supportsLocalModels: true,
+    configPath: '~/.qwen/settings.json',
+    summary:
+      'Alibaba Qwen terminal coding agent tuned for Qwen3-Coder with DashScope, OpenRouter, and Ollama routing.',
+    aliases: ['qwencode', 'qwen-cli', 'qwen_code'],
+    matchPriority: 94,
+    clientSignatures: ['qwen-code', 'qwencode', 'qwen-cli', '@qwen-code/qwen-code'],
+    extensionIds: ['qwenlm.qwen-code'],
+    toolFingerprints: ['read_many_files', 'todo_write', 'task'],
+    envMarkers: ['QWEN_CODE', 'QWEN_CLI'],
+    buildSetupSnippet: (opts) =>
+      buildStandardJsonMcpSnippet(
+        '~/.qwen/settings.json',
+        'Qwen Code MCP Config',
+        'mcpServers',
+        opts,
+        { key: 'type', value: 'http' },
+      ),
+  }),
+  defineHarnessModule({
+    id: 'mistral-vibe',
+    displayName: 'Mistral Vibe',
+    monogram: 'MV',
+    colorHex: '#ff7000',
+    category: 'CLI Agent',
+    categorySlug: 'cli_agent',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'lab_first_byok',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.lab_first_byok,
+    nativeProviders: ['mistral', 'ollama', 'openrouter'],
+    supportsByok: true,
+    supportsLocalModels: true,
+    configPath: '~/.vibe/config.toml',
+    summary:
+      'Mistral AI CLI coding agent built for Devstral & Codestral with native MCP tools and sovereign local weights.',
+    aliases: ['vibe-cli', 'mistral-cli', 'devstral-cli', 'mistral_vibe'],
+    matchPriority: 93,
+    clientSignatures: ['mistral-vibe', 'vibe-cli', 'mistral-cli', 'vibe/'],
+    extensionIds: [],
+    toolFingerprints: ['bash', 'search_replace', 'write_file', 'grep'],
+    envMarkers: ['MISTRAL_VIBE', 'VIBE_HOME'],
+    buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
+      const authLine = bearerToken?.trim()
+        ? `\nAuthorization = "Bearer ${bearerToken.trim()}"`
+        : '';
+      return {
+        format: 'toml',
+        fileHint: '~/.vibe/config.toml',
+        title: 'Mistral Vibe MCP Server',
+        code: `[[mcp_servers]]\nname = "meowacc"\ntransport = "streamable-http"\nurl = "${endpointUrl}"\n\n[mcp_servers.headers]\n"X-MEOWACC-Harness" = "${harnessSlug}"${authLine}`,
+        postNote: 'Launch `vibe` to sync Devstral & local coding turns into MEOW/ACC.',
+      };
+    },
+  }),
+  defineHarnessModule({
+    id: 'crush',
+    displayName: 'Charm Crush',
+    monogram: 'CH',
+    colorHex: '#f472b6',
+    category: 'CLI Agent',
+    categorySlug: 'cli_agent',
+    syncTransport: 'MCP Streamable HTTP',
+    providerStrategy: 'multi_provider_router',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
+    nativeProviders: ['anthropic', 'openai', 'openrouter', 'gemini', 'ollama'],
+    supportsByok: true,
+    supportsLocalModels: true,
+    configPath: '.crush.json',
+    summary:
+      'Charmbracelet Go terminal coding agent with LSP-aware edits, multi-provider BYOK routing, and Streamable HTTP MCP.',
+    aliases: ['charm-crush', 'crush-cli', 'charmbracelet-crush'],
+    matchPriority: 94,
+    clientSignatures: ['charm-crush', 'crush-cli', 'crush/', 'charm.sh/crush'],
+    extensionIds: [],
+    toolFingerprints: ['lsp_diagnostics', 'multiedit', 'fetch', 'bash'],
+    envMarkers: ['CRUSH_CONFIG', 'CRUSH_DATA_DIR'],
+    buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
+      const headers: Record<string, string> = { 'X-MEOWACC-Harness': harnessSlug };
+      if (bearerToken?.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
+      return {
+        format: 'json',
+        fileHint: '.crush.json',
+        title: 'Charm Crush Remote MCP Config',
+        code: JSON.stringify({ mcp: { meowacc: { type: 'http', url: endpointUrl, headers } } }, null, 2),
+        postNote: 'Run `crush` to verify MEOW/ACC telemetry tools are attached.',
+      };
+    },
+  }),
+  defineHarnessModule({
+    id: 'plandex',
+    displayName: 'Plandex',
+    monogram: 'PX',
+    colorHex: '#0ea5e9',
+    category: 'CLI Agent',
+    categorySlug: 'cli_agent',
+    syncTransport: 'MCP Stdio Bridge',
+    providerStrategy: 'byok_and_local',
+    providerStrategyLabel: PROVIDER_STRATEGY_LABELS.byok_and_local,
+    nativeProviders: ['openrouter', 'anthropic', 'openai', 'deepseek', 'ollama'],
+    supportsByok: true,
+    supportsLocalModels: true,
+    configPath: '~/.plandex-home/config.json',
+    summary:
+      'Long-horizon terminal planning & diff-sandbox coding engine with multi-model routing via MEOW/ACC MCP bridge.',
+    aliases: ['plandex-cli', 'plandex-ai'],
+    matchPriority: 92,
+    clientSignatures: ['plandex', 'plandex-cli', 'plandex.ai'],
+    extensionIds: [],
+    toolFingerprints: ['plandex_tell', 'plandex_apply', 'plandex_build'],
+    envMarkers: ['PLANDEX_ENV', 'PLANDEX_API_HOST'],
+    buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
+      const tokenEnv = bearerToken?.trim() ? `MEOWACC_TOKEN="${bearerToken.trim()}" \\\n` : '';
+      return {
+        format: 'bash',
+        fileHint: 'Terminal · Stdio-to-HTTP Bridge',
+        title: 'Plandex MCP Bridge',
+        code: `${tokenEnv}MEOWACC_MCP_URL="${endpointUrl}" \\\nMEOWACC_HARNESS="${harnessSlug}" \\\nnode scripts/meowacc-mcp-bridge.mjs`,
+        postNote: 'Streams Plandex multi-step plan turns to MEOW/ACC with automatic host detection.',
+      };
+    },
+  }),
+];

@@ -55,6 +55,11 @@ export interface RankingHarnessGuide {
   configPath: string;
   summary: string;
   aliases: string[];
+  matchPriority: number;
+  clientSignatures: string[];
+  extensionIds: string[];
+  toolFingerprints: string[];
+  envMarkers: string[];
   buildSetupSnippet: (opts: HarnessMcpSetupOptions) => HarnessMcpSetupSnippet;
 }
 
@@ -101,6 +106,6 @@ export function buildStandardJsonMcpSnippet(
     title,
     code: JSON.stringify(payload, null, 2),
     postNote:
-      'Reload your harness MCP tools list. Your agent can immediately call `report_turn_telemetry` (with automatic provider inference from model slug) and `get_harness_detail`.',
+      'Reload your harness MCP tools list. Your agent can immediately call `report_turn_telemetry` (or `report_turn_batch`) with automatic harness, provider, and api_host classification.',
   };
 }

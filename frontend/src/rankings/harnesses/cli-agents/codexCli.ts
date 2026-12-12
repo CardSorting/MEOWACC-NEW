@@ -18,6 +18,11 @@ export const codexCliHarness = defineHarnessModule({
   summary:
     'OpenAI local coding agent synced via `[mcp_servers.meowacc]`; routes through OpenAI Codex subscription, OpenAI Responses API, Azure, or local runtimes.',
   aliases: ['codex', 'openai-codex', 'openai-codex-cli', 'codex_cli'],
+  matchPriority: 96,
+  clientSignatures: ['codex-cli', 'codex-mcp', 'codex-rs', 'codex_cli_rs', 'openai-codex', 'codex/'],
+  extensionIds: ['openai.chatgpt'],
+  toolFingerprints: ['apply_patch', 'shell_command', 'update_plan', 'exec_command'],
+  envMarkers: ['CODEX_HOME', 'CODEX_SANDBOX', 'CODEX_THREAD_ID'],
   buildSetupSnippet: ({ endpointUrl, harnessSlug, bearerToken }) => {
     const authLine = bearerToken?.trim()
       ? `\n"Authorization" = "Bearer ${bearerToken.trim()}"`

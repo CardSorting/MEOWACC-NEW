@@ -23,9 +23,11 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::core::StudioService;
 use crate::domain::{
-    clamp_window_for_tier, redact_economics_for_public_tape, redact_ranking_for_public_tape,
-    redact_trends_for_public_tape, CuratedModelsQuery, DataTier, EntitlementInfo, RankingWindow,
-    RankingsQuery, TelemetryEvent, TelemetryQuery, RANKINGS_COMPARE_SCHEMA_V1,
+    clamp_window_for_tier, classify_harness, classify_provider_and_model,
+    redact_economics_for_public_tape, redact_ranking_for_public_tape,
+    redact_trends_for_public_tape, CuratedModelsQuery, DataTier, EntitlementInfo,
+    HarnessClassificationSignals, HarnessClassificationSource, ProviderClassificationSignals,
+    RankingWindow, RankingsQuery, TelemetryEvent, TelemetryQuery, RANKINGS_COMPARE_SCHEMA_V1,
     RANKINGS_DRIFT_SCHEMA_V1, RANKINGS_ECONOMICS_SCHEMA_V1, RANKINGS_MODELS_SCHEMA_V1,
     RANKINGS_OVERVIEW_SCHEMA_V1, RANKINGS_PROVIDERS_SCHEMA_V1, RANKINGS_SCHEDULE_SCHEMA_V1,
     RANKINGS_TELEMETRY_SCHEMA_V1, TELEMETRY_SCHEMA_V2,
@@ -190,6 +192,118 @@ enum IngestPayload {
     Single(Box<TelemetryEvent>),
 }
 
+fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// Applies the Factory-driven 8-tier harness auto-classifier and 6-tier provider/endpoint
+/// classifier to JSON `/api/telemetry/ingest` events when harness or provider is omitted/generic,
+/// preserving `"heav3ns-code"` default for native `HEAV3NS-MICRO` receipts with no external headers.
+fn enrich_ingested_events_with_classifiers(headers: &HeaderMap, events: &mut [TelemetryEvent]) {
+    let hdr_harness = header_str(headers, "x-meowacc-harness")
+        .or_else(|| header_str(headers, "x-agent-harness"))
+        .or_else(|| header_str(headers, "x-client-harness"));
+    let hdr_ext =
+        header_str(headers, "x-extension-id").or_else(|| header_str(headers, "x-vscode-extension"));
+    let hdr_ua = header_str(headers, "user-agent");
+    let hdr_sec_ch = header_str(headers, "sec-ch-ua");
+    let hdr_origin = header_str(headers, "http-referer")
+        .or_else(|| header_str(headers, "referer"))
+        .or_else(|| header_str(headers, "origin"));
+    let hdr_title =
+        header_str(headers, "x-title").or_else(|| header_str(headers, "x-openrouter-title"));
+    let hdr_env = header_str(headers, "x-meowacc-env-marker");
+    let hdr_api_host = header_str(headers, "x-meowacc-api-host")
+        .or_else(|| header_str(headers, "x-provider-host"));
+
+    for ev in events.iter_mut() {
+        let raw_harness = ev.harness.trim();
+        let harness_missing_or_generic = raw_harness.is_empty()
+            || matches!(
+                raw_harness.to_ascii_lowercase().as_str(),
+                "auto" | "default" | "unknown" | "custom-mcp"
+            );
+        if harness_missing_or_generic {
+            let tool_refs: Vec<&str> = ev
+                .dag
+                .tool_summaries
+                .iter()
+                .map(|t| t.name.as_str())
+                .collect();
+            let classified = classify_harness(&HarnessClassificationSignals {
+                explicit_arg: None,
+                explicit_header: hdr_harness,
+                extension_id: hdr_ext,
+                mcp_client_name: None,
+                mcp_client_title: None,
+                mcp_client_description: None,
+                mcp_client_website_url: None,
+                mcp_client_version: None,
+                mcp_capability_keys: &[],
+                x_client_name: header_str(headers, "x-client-name")
+                    .or_else(|| header_str(headers, "x-app-name")),
+                user_agent: hdr_ua,
+                sec_ch_ua: hdr_sec_ch,
+                sec_ch_ua_platform: header_str(headers, "sec-ch-ua-platform"),
+                x_stainless_os: header_str(headers, "x-stainless-os"),
+                x_stainless_arch: header_str(headers, "x-stainless-arch"),
+                origin_or_referer: hdr_origin,
+                x_title: hdr_title,
+                env_marker: hdr_env,
+                runtime_version: if ev.runtime_version.trim().is_empty() {
+                    None
+                } else {
+                    Some(ev.runtime_version.trim())
+                },
+                tool_names: &tool_refs,
+            });
+            if classified.source != HarnessClassificationSource::Fallback {
+                ev.harness = classified.harness_id;
+                if ev.harness_version.trim().is_empty() && !classified.harness_version.is_empty() {
+                    ev.harness_version = classified.harness_version;
+                }
+                if ev.os_family.trim().is_empty() && !classified.os_family.is_empty() {
+                    ev.os_family = classified.os_family;
+                }
+                if ev.arch.trim().is_empty() && !classified.arch.is_empty() {
+                    ev.arch = classified.arch;
+                }
+                if ev.classification_source.trim().is_empty() {
+                    ev.classification_source = classified.source.as_str().to_string();
+                }
+            }
+        }
+
+        let raw_provider = ev.provider.trim();
+        let provider_missing_or_generic = raw_provider.is_empty()
+            || matches!(
+                raw_provider.to_ascii_lowercase().as_str(),
+                "auto" | "default" | "unknown"
+            );
+        if (provider_missing_or_generic || hdr_api_host.is_some()) && !ev.model.trim().is_empty() {
+            let p_cls = classify_provider_and_model(&ProviderClassificationSignals {
+                harness_id: &ev.harness,
+                explicit_provider: if provider_missing_or_generic {
+                    None
+                } else {
+                    Some(raw_provider)
+                },
+                api_host: hdr_api_host,
+                provider_header_hint: None,
+                raw_model: &ev.model,
+            });
+            ev.provider = p_cls.provider_id;
+            if ev.provider_inference_source.trim().is_empty() {
+                ev.provider_inference_source = p_cls.source.as_str().to_string();
+            }
+        }
+    }
+}
+
 async fn ingest_telemetry_handler(
     State(service): State<StudioService>,
     headers: HeaderMap,
@@ -280,11 +394,14 @@ async fn ingest_telemetry_handler(
         }
     };
 
-    let events = match parsed {
+    let mut events = match parsed {
         IngestPayload::Envelope { events } => events,
         IngestPayload::Batch(batch) => batch,
         IngestPayload::Single(one) => vec![*one],
     };
+
+    // Enrich any JSON events missing harness or provider via the same Factory-driven auto-classifiers used on `/mcp`.
+    enrich_ingested_events_with_classifiers(&headers, &mut events);
 
     let bound_seat = match service.validate_telemetry_ingest_auth(bearer_or_key.as_deref(), &events)
     {
@@ -314,6 +431,10 @@ async fn ingest_telemetry_handler(
 struct StreamFilter {
     provider: Option<String>,
     model: Option<String>,
+    harness: Option<String>,
+    category: Option<String>,
+    method: Option<String>,
+    provider_method: Option<String>,
     tier: Option<String>,
 }
 
@@ -331,13 +452,28 @@ async fn stream_telemetry_handler(
     let mut rx = service.telemetry().subscribe();
     let provider_filter = filter.provider.map(|s| s.trim().to_ascii_lowercase());
     let model_filter = filter.model.map(|s| s.trim().to_ascii_lowercase());
+    let harness_filter = filter.harness.map(|s| s.trim().to_ascii_lowercase());
+    let category_filter = filter.category.map(|s| s.trim().to_ascii_lowercase());
+    let method_filter = filter.method.map(|s| s.trim().to_ascii_lowercase());
+    let provider_method_filter = filter
+        .provider_method
+        .map(|s| s.trim().to_ascii_lowercase());
+    let harness_factory = crate::domain::global_ranking_harness_factory();
 
     let s = stream! {
-        // Emit initial ready frame so clients immediately verify stream health.
+        // Emit initial ready frame so clients immediately verify stream health & active filters.
         let init_payload = json!({
             "schema": TELEMETRY_SCHEMA_V2,
             "tier": DataTier::ProDesk,
             "connected": true,
+            "filters": {
+                "provider": provider_filter,
+                "model": model_filter,
+                "harness": harness_filter,
+                "category": category_filter,
+                "method": method_filter,
+                "provider_method": provider_method_filter,
+            }
         })
         .to_string();
         yield Ok::<Event, Infallible>(Event::default().event("ready").data(init_payload));
@@ -352,6 +488,41 @@ async fn stream_telemetry_handler(
                     }
                     if let Some(ref mf) = model_filter {
                         if !ev.model.eq_ignore_ascii_case(mf) {
+                            continue;
+                        }
+                    }
+                    if let Some(ref hf) = harness_filter {
+                        let norm_h = harness_factory.normalize_harness_id(&ev.harness);
+                        if !norm_h.eq_ignore_ascii_case(hf) {
+                            continue;
+                        }
+                    }
+                    if let Some(ref cf) = category_filter {
+                        let resolved_h = harness_factory.resolve(&ev.harness);
+                        let tk = ev.execution.turn_kind.as_str();
+                        if !resolved_h.category_slug.eq_ignore_ascii_case(cf)
+                            && !tk.eq_ignore_ascii_case(cf)
+                        {
+                            continue;
+                        }
+                    }
+                    if let Some(ref meth) = method_filter {
+                        let actual = if ev.classification_source.trim().is_empty() {
+                            "native_glxb"
+                        } else {
+                            ev.classification_source.trim()
+                        };
+                        if !actual.eq_ignore_ascii_case(meth) {
+                            continue;
+                        }
+                    }
+                    if let Some(ref pm) = provider_method_filter {
+                        let actual = if ev.provider_inference_source.trim().is_empty() {
+                            "explicit_provider"
+                        } else {
+                            ev.provider_inference_source.trim()
+                        };
+                        if !actual.eq_ignore_ascii_case(pm) {
                             continue;
                         }
                     }
@@ -938,12 +1109,13 @@ async fn rankings_sync_status_handler(State(service): State<StudioService>) -> R
         .into_response()
 }
 
-/// Public, zero-PII aggregate revision pulse SSE stream (`GET /api/rankings/events`).
-/// Emits ONLY public aggregate counters (`revision`, `observed_turns`, `observed_models`)
-/// so PublicTape & ProDesk browsers refresh live without ever exposing raw turn payloads.
+/// Public, zero-PII micro-batch coalesced revision pulse SSE stream (`GET /api/rankings/events`).
+/// Coalesces bursts within 150ms into a single crisp pulse carrying ONLY public aggregate counters
+/// (`revision`, `observed_turns`, `observed_models`, `categories_touched`, `methods_touched`, `pool`).
 async fn rankings_events_sse_handler(State(service): State<StudioService>) -> Response {
     let mut rx = service.telemetry().subscribe();
     let telemetry = service.telemetry().clone();
+    let harness_factory = crate::domain::global_ranking_harness_factory();
 
     let s = stream! {
         let meta = telemetry.schedule_metadata();
@@ -952,18 +1124,55 @@ async fn rankings_events_sse_handler(State(service): State<StudioService>) -> Re
             "revision": meta.revision,
             "observed_turns": meta.observed_turns,
             "observed_models": meta.observed_models,
+            "pool": telemetry.pool_stats(),
             "connected": true,
         })
         .to_string();
         yield Ok::<Event, Infallible>(Event::default().event("ready").data(ready_payload));
 
-        while let Ok(_) | Err(RecvError::Lagged(_)) = rx.recv().await {
+        loop {
+            let first = rx.recv().await;
+            let mut batch_turns = 0u64;
+            let mut cats = std::collections::BTreeSet::new();
+            let mut methods = std::collections::BTreeSet::new();
+            match first {
+                Ok(ev) => {
+                    batch_turns += 1;
+                    cats.insert(harness_factory.resolve(&ev.harness).category_slug);
+                    methods.insert(if ev.classification_source.trim().is_empty() {
+                        "native_glxb".to_string()
+                    } else {
+                        ev.classification_source.clone()
+                    });
+                }
+                Err(RecvError::Lagged(skipped)) => {
+                    batch_turns = batch_turns.saturating_add(skipped);
+                }
+                Err(RecvError::Closed) => break,
+            }
+
+            // Coalesce burst arrivals over 150ms into one batched pulse frame.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            while let Ok(ev) = rx.try_recv() {
+                batch_turns += 1;
+                cats.insert(harness_factory.resolve(&ev.harness).category_slug);
+                methods.insert(if ev.classification_source.trim().is_empty() {
+                    "native_glxb".to_string()
+                } else {
+                    ev.classification_source.clone()
+                });
+            }
+
             let cur = telemetry.schedule_metadata();
             let pulse = json!({
                 "schema": "meowacc.rankings.pulse/v1",
                 "revision": cur.revision,
                 "observed_turns": cur.observed_turns,
                 "observed_models": cur.observed_models,
+                "batch_turns": batch_turns,
+                "categories_touched": cats.into_iter().collect::<Vec<_>>(),
+                "methods_touched": methods.into_iter().collect::<Vec<_>>(),
+                "pool": telemetry.pool_stats(),
                 "updated_at_ms": cur.last_ingest_at_ms,
             })
             .to_string();

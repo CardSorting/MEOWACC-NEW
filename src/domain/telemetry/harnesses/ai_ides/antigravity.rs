@@ -21,5 +21,22 @@ pub const fn adapter() -> StaticHarnessAdapter {
         config_path: "~/.gemini/antigravity/mcp_config.json",
         summary: "Google DeepMind agentic IDE & CLI synced natively via MCP Streamable HTTP across Gemini and frontier partner models.",
         aliases: &["antigravity-ide", "agy", "agy-cli", "google-antigravity"],
+        match_priority: 97,
+        client_signatures: &[
+            "antigravity",
+            "agy-cli",
+            "agy/",
+            "google-antigravity",
+            "antigravity-ide",
+        ],
+        extension_ids: &["google.antigravity"],
+        tool_fingerprints: &[
+            "invoke_subagent",
+            "run_workflow",
+            "update_steps",
+            "update_focus",
+            "call_mcp_tool",
+        ],
+        env_markers: &["ANTIGRAVITY_AGENT", "AGY_SESSION_ID", "AGY_ACCOUNT"],
     })
 }

@@ -394,7 +394,7 @@ function retainSharedSse(): () => void {
   }
   if (!sharedEventSource) {
     try {
-      const es = new EventSource('/api/rankings/events');
+      const es = new EventSource('/api/market/v1/stream');
       const onLiveEvent = () => {
         if (sseDebounceTimer) clearTimeout(sseDebounceTimer);
         sseDebounceTimer = setTimeout(() => {
@@ -402,8 +402,10 @@ function retainSharedSse(): () => void {
           void fetchMarketWindow('all', { force: true });
           if (state.signals !== null) void fetchMarketSignals(true);
           if (state.snapshotsAudit !== null) void fetchMarketSnapshotsAudit(true);
-        }, 500);
+        }, 300);
       };
+      es.addEventListener('market_delta', onLiveEvent);
+      es.addEventListener('revision_pulse', onLiveEvent);
       es.addEventListener('turn_ingested', onLiveEvent);
       es.addEventListener('snapshot_published', onLiveEvent);
       sharedEventSource = es;

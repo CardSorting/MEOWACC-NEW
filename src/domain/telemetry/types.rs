@@ -278,6 +278,10 @@ pub struct TelemetryEvent {
     pub harness: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub harness_version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub classification_source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider_inference_source: String,
     #[serde(default)]
     pub runtime_version: String,
     #[serde(default)]
@@ -308,6 +312,22 @@ impl TelemetryEvent {
     pub fn partition_key(&self) -> String {
         format!(
             "{}:{}",
+            self.provider.trim().to_ascii_lowercase(),
+            self.model.trim().to_ascii_lowercase()
+        )
+    }
+
+    /// Category- and harness-aware composite partition key for high-density GLXB shard clustering.
+    pub fn category_partition_key(&self, harness_category_slug: &str) -> String {
+        let h = if self.harness.trim().is_empty() {
+            "heav3ns-code".to_string()
+        } else {
+            self.harness.trim().to_ascii_lowercase()
+        };
+        format!(
+            "{}:{}:{}:{}",
+            harness_category_slug.trim().to_ascii_lowercase(),
+            h,
             self.provider.trim().to_ascii_lowercase(),
             self.model.trim().to_ascii_lowercase()
         )

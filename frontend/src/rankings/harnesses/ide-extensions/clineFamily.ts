@@ -23,6 +23,11 @@ export const clineFamilyHarnesses = [
     summary:
       'Autonomous VS Code coding agent with BYOK/OpenRouter/local routing and native Streamable HTTP MCP reporting.',
     aliases: ['claude-dev', 'cline-vscode'],
+    matchPriority: 90,
+    clientSignatures: ['cline', 'claude-dev', 'saoudrizwan', 'cline.bot'],
+    extensionIds: ['saoudrizwan.claude-dev'],
+    toolFingerprints: ['attempt_completion', 'replace_in_file', 'ask_followup_question', 'execute_command'],
+    envMarkers: ['CLINE_ACTIVE', 'CLINE_TASK_ID'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet(
         'cline_mcp_settings.json',
@@ -49,6 +54,11 @@ export const clineFamilyHarnesses = [
     summary:
       'Multi-mode agentic VS Code extension synced via `.roo/mcp.json` with per-mode provider profiles.',
     aliases: ['roo', 'roocode', 'roo-cline', 'roo_code'],
+    matchPriority: 96,
+    clientSignatures: ['roo-code', 'roo-cline', 'roocode', 'rooveterinaryinc', 'roocode.com'],
+    extensionIds: ['rooveterinaryinc.roo-cline'],
+    toolFingerprints: ['switch_mode', 'new_task', 'apply_diff', 'insert_content'],
+    envMarkers: ['ROO_CODE', 'ROO_MODE'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet('.roo/mcp.json', 'Roo Code MCP Config', 'mcpServers', opts, {
         key: 'type',
@@ -72,6 +82,11 @@ export const clineFamilyHarnesses = [
     summary:
       'Agentic IDE extension supporting multi-provider routing and live MEOW/ACC MCP turn telemetry.',
     aliases: ['kilo', 'kilocode', 'kilo_code'],
+    matchPriority: 96,
+    clientSignatures: ['kilo-code', 'kilocode', 'kilocode.ai'],
+    extensionIds: ['kilocode.kilo-code'],
+    toolFingerprints: ['switch_mode', 'attempt_completion', 'kilo_task'],
+    envMarkers: ['KILOCODE_ACTIVE'],
     buildSetupSnippet: (opts) =>
       buildStandardJsonMcpSnippet(
         '.kilocode/mcp.json',

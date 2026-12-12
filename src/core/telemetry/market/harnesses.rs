@@ -1,0 +1,663 @@
+// [LAYER: CORE]
+//! AI Coding Harness leaderboard & bidirectional Harness x Provider x Model matrix.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::core::telemetry::kernel::TelemetryKernel;
+use crate::core::telemetry::market::{select_adaptive_chart_series, BucketAccum};
+use crate::domain::{
+    canonical_model_display_name, canonical_model_slug, derive_model_ticker,
+    global_ranking_harness_factory, HarnessProviderModelPair, HarnessProviderShare,
+    HarnessTopModel, MarketHarnessSummary, MarketHarnessesResponse, RankingWindow, TelemetryEvent,
+    TurnOutcome,
+};
+
+impl TelemetryKernel {
+    /// Returns the dedicated `/api/market/v1/harnesses` ecosystem leaderboard powered by `RankingHarnessFactory`.
+    pub fn market_harnesses(&self, window: RankingWindow) -> MarketHarnessesResponse {
+        let snap = self.market_snapshot(window);
+        let observed_harnesses = snap.harnesses.iter().filter(|h| h.observed_live).count();
+        let catalog_harnesses = global_ranking_harness_factory().len();
+        let total_raw_tokens: u64 = snap.harnesses.iter().map(|h| h.raw_token_volume).sum();
+        let total_verified_cap: u64 = snap.harnesses.iter().map(|h| h.verified_token_cap).sum();
+        let total_turns: u64 = snap.harnesses.iter().map(|h| h.turns).sum();
+        let external_raw_tokens: u64 = snap
+            .harnesses
+            .iter()
+            .filter(|h| h.id != "heav3ns-code")
+            .map(|h| h.raw_token_volume)
+            .sum();
+        let external_mcp_share_pct = if total_raw_tokens > 0 {
+            ((external_raw_tokens as f64 / total_raw_tokens as f64) * 1000.0).round() / 10.0
+        } else {
+            0.0
+        };
+
+        MarketHarnessesResponse {
+            schema: snap.schema,
+            window: snap.window,
+            schedule: snap.schedule,
+            observed_harnesses,
+            catalog_harnesses,
+            total_raw_tokens,
+            total_verified_cap,
+            total_turns,
+            external_mcp_share_pct,
+            harnesses: snap.harnesses,
+        }
+    }
+}
+
+#[derive(Default)]
+struct HarnessProviderAccum {
+    display_name: String,
+    monogram: String,
+    color_hex: String,
+    wire_protocol: String,
+    turns: u64,
+    completed_turns: u64,
+    prompt_tokens: u64,
+    cached_tokens: u64,
+    completion_tokens: u64,
+    durations_ms: Vec<u64>,
+    model_slugs: BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct HarnessPairAccum {
+    provider: String,
+    provider_display_name: String,
+    provider_monogram: String,
+    provider_color: String,
+    model_slug: String,
+    model_display_name: String,
+    model_ticker: String,
+    turns: u64,
+    completed_turns: u64,
+    prompt_tokens: u64,
+    cached_tokens: u64,
+    completion_tokens: u64,
+    verified_lines_changed: u64,
+    durations_ms: Vec<u64>,
+}
+
+#[derive(Default)]
+struct HarnessAccum {
+    turns: u64,
+    completed_turns: u64,
+    failed_or_undone: u64,
+    fresh_prompt_tokens: u64,
+    cached_prompt_tokens: u64,
+    completion_tokens: u64,
+    reasoning_tokens: u64,
+    verified_lines_changed: u64,
+    metered_usd_total: f64,
+    durations_ms: Vec<u64>,
+    providers: HashMap<String, HarnessProviderAccum>,
+    pairs: HashMap<(String, String), HarnessPairAccum>,
+    day_buckets: BTreeMap<u64, BucketAccum>,
+    hour_buckets: BTreeMap<u64, BucketAccum>,
+    fine_buckets: BTreeMap<u64, BucketAccum>,
+    observed_versions: BTreeSet<String>,
+    classification_sources: BTreeSet<String>,
+    auto_classified_turns: u64,
+    first_seen_at_ms: Option<u64>,
+    last_seen_at_ms: Option<u64>,
+}
+
+fn percentile_u64(sorted: &[u64], pct: f64) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let idx = ((sorted.len().saturating_sub(1) as f64) * pct.clamp(0.0, 1.0)).round() as usize;
+    sorted[idx.min(sorted.len() - 1)]
+}
+
+pub(super) fn build_market_harnesses(
+    events: &[TelemetryEvent],
+    provider_factory: &crate::domain::RankingProviderFactory,
+) -> Vec<MarketHarnessSummary> {
+    let harness_factory = global_ranking_harness_factory();
+    let mut grouped: HashMap<String, HarnessAccum> = HashMap::new();
+
+    for ev in events {
+        let h_id = harness_factory.normalize_harness_id(&ev.harness);
+        let acc = grouped.entry(h_id).or_default();
+        acc.turns += 1;
+        if !ev.harness_version.trim().is_empty() {
+            acc.observed_versions
+                .insert(ev.harness_version.trim().to_string());
+        }
+        let cls_src = if ev.classification_source.trim().is_empty() {
+            if ev.harness.trim().is_empty() || ev.harness.eq_ignore_ascii_case("heav3ns-code") {
+                "native_glxb"
+            } else {
+                "explicit_arg"
+            }
+        } else {
+            ev.classification_source.trim()
+        };
+        acc.classification_sources.insert(cls_src.to_string());
+        if !matches!(cls_src, "fallback" | "explicit_arg" | "native_glxb") {
+            acc.auto_classified_turns += 1;
+        }
+
+        let shipped = ev.execution.outcome == TurnOutcome::Completed
+            && !ev.safety.cas_undo_invoked
+            && (!ev.safety.ci_gate_ran || ev.safety.ci_gate_passed);
+        let ev_lines = if shipped {
+            (ev.safety.lines_added + ev.safety.lines_removed) as u64
+        } else {
+            0
+        };
+        if shipped {
+            acc.completed_turns += 1;
+            acc.verified_lines_changed = acc.verified_lines_changed.saturating_add(ev_lines);
+        } else {
+            acc.failed_or_undone += 1;
+        }
+
+        let cached = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
+        let fresh = ev.tokens.prompt_tokens.saturating_sub(cached);
+
+        acc.fresh_prompt_tokens = acc.fresh_prompt_tokens.saturating_add(fresh);
+        acc.cached_prompt_tokens = acc.cached_prompt_tokens.saturating_add(cached);
+        acc.completion_tokens = acc
+            .completion_tokens
+            .saturating_add(ev.tokens.completion_tokens);
+        acc.reasoning_tokens = acc
+            .reasoning_tokens
+            .saturating_add(ev.tokens.reasoning_tokens);
+        if let Some(usd) = ev.tokens.estimated_usd {
+            if usd.is_finite() && usd >= 0.0 {
+                acc.metered_usd_total += usd;
+            }
+        }
+        if ev.execution.duration_ms > 0 {
+            acc.durations_ms.push(ev.execution.duration_ms);
+        }
+
+        let norm_p = provider_factory.normalize_provider_id(&ev.provider);
+        let resolved_m = provider_factory.resolve_model(&norm_p, &ev.model);
+        let slug = canonical_model_slug(&resolved_m.model_id);
+        let display_name = canonical_model_display_name(&resolved_m.model_display_name);
+        let ticker = derive_model_ticker(&norm_p, &resolved_m.model_id);
+
+        let prov_acc =
+            acc.providers
+                .entry(norm_p.clone())
+                .or_insert_with(|| HarnessProviderAccum {
+                    display_name: resolved_m.provider_display_name.clone(),
+                    monogram: resolved_m.provider_monogram.clone(),
+                    color_hex: resolved_m.provider_color.clone(),
+                    wire_protocol: resolved_m.wire_protocol.as_str().to_string(),
+                    ..Default::default()
+                });
+        prov_acc.turns += 1;
+        if shipped {
+            prov_acc.completed_turns += 1;
+        }
+        prov_acc.prompt_tokens = prov_acc
+            .prompt_tokens
+            .saturating_add(ev.tokens.prompt_tokens);
+        prov_acc.cached_tokens = prov_acc.cached_tokens.saturating_add(cached);
+        prov_acc.completion_tokens = prov_acc
+            .completion_tokens
+            .saturating_add(ev.tokens.completion_tokens);
+        if ev.execution.duration_ms > 0 {
+            prov_acc.durations_ms.push(ev.execution.duration_ms);
+        }
+        prov_acc.model_slugs.insert(slug.clone());
+
+        let pair_acc = acc
+            .pairs
+            .entry((norm_p.clone(), slug.clone()))
+            .or_insert_with(|| HarnessPairAccum {
+                provider: norm_p.clone(),
+                provider_display_name: resolved_m.provider_display_name.clone(),
+                provider_monogram: resolved_m.provider_monogram.clone(),
+                provider_color: resolved_m.provider_color.clone(),
+                model_slug: slug.clone(),
+                model_display_name: display_name.clone(),
+                model_ticker: ticker.clone(),
+                ..Default::default()
+            });
+        pair_acc.turns += 1;
+        if shipped {
+            pair_acc.completed_turns += 1;
+            pair_acc.verified_lines_changed =
+                pair_acc.verified_lines_changed.saturating_add(ev_lines);
+        }
+        pair_acc.prompt_tokens = pair_acc
+            .prompt_tokens
+            .saturating_add(ev.tokens.prompt_tokens);
+        pair_acc.cached_tokens = pair_acc.cached_tokens.saturating_add(cached);
+        pair_acc.completion_tokens = pair_acc
+            .completion_tokens
+            .saturating_add(ev.tokens.completion_tokens);
+        if ev.execution.duration_ms > 0 {
+            pair_acc.durations_ms.push(ev.execution.duration_ms);
+        }
+
+        let day_bucket = (ev.timestamp_ms / (24 * 3_600_000)) * (24 * 3_600_000);
+        let hour_bucket = (ev.timestamp_ms / 3_600_000) * 3_600_000;
+        let fine_bucket = (ev.timestamp_ms / 600_000) * 600_000;
+        acc.day_buckets.entry(day_bucket).or_default().record(ev);
+        acc.hour_buckets.entry(hour_bucket).or_default().record(ev);
+        acc.fine_buckets.entry(fine_bucket).or_default().record(ev);
+
+        acc.first_seen_at_ms = Some(match acc.first_seen_at_ms {
+            Some(prev) => prev.min(ev.timestamp_ms),
+            None => ev.timestamp_ms,
+        });
+        acc.last_seen_at_ms = Some(match acc.last_seen_at_ms {
+            Some(prev) => prev.max(ev.timestamp_ms),
+            None => ev.timestamp_ms,
+        });
+    }
+
+    let mut total_raw_all: u64 = 0;
+    let mut total_cap_all: u64 = 0;
+    let mut raw_entries: Vec<MarketHarnessSummary> = Vec::new();
+    let mut seen_ids: BTreeSet<String> = BTreeSet::new();
+
+    for desc in harness_factory.catalog() {
+        seen_ids.insert(desc.id.clone());
+        let entry = materialize_harness_summary(
+            desc.id.clone(),
+            desc.display_name,
+            desc.monogram,
+            desc.color_hex,
+            desc.category,
+            desc.category_slug,
+            desc.sync_transport,
+            desc.provider_strategy,
+            desc.provider_strategy_label,
+            desc.native_providers,
+            desc.supports_byok,
+            desc.supports_local_models,
+            desc.config_path,
+            desc.summary,
+            grouped.remove(&desc.id),
+        );
+        total_raw_all = total_raw_all.saturating_add(entry.raw_token_volume);
+        total_cap_all = total_cap_all.saturating_add(entry.verified_token_cap);
+        raw_entries.push(entry);
+    }
+
+    for (custom_id, acc) in grouped {
+        if seen_ids.contains(&custom_id) {
+            continue;
+        }
+        let meta = harness_factory.resolve(&custom_id);
+        let entry = materialize_harness_summary(
+            meta.id,
+            meta.display_name,
+            meta.monogram,
+            meta.color_hex,
+            meta.category,
+            meta.category_slug,
+            meta.sync_transport,
+            meta.provider_strategy,
+            meta.provider_strategy_label,
+            meta.native_providers,
+            meta.supports_byok,
+            meta.supports_local_models,
+            meta.config_path,
+            meta.summary,
+            Some(acc),
+        );
+        total_raw_all = total_raw_all.saturating_add(entry.raw_token_volume);
+        total_cap_all = total_cap_all.saturating_add(entry.verified_token_cap);
+        raw_entries.push(entry);
+    }
+
+    for entry in &mut raw_entries {
+        entry.raw_token_share_pct = if total_raw_all > 0 {
+            ((entry.raw_token_volume as f64 / total_raw_all as f64) * 1000.0).round() / 10.0
+        } else {
+            0.0
+        };
+        entry.verified_cap_share_pct = if total_cap_all > 0 {
+            ((entry.verified_token_cap as f64 / total_cap_all as f64) * 1000.0).round() / 10.0
+        } else {
+            0.0
+        };
+    }
+
+    raw_entries.sort_by(|a, b| {
+        b.observed_live
+            .cmp(&a.observed_live)
+            .then(b.raw_token_volume.cmp(&a.raw_token_volume))
+            .then(b.verified_token_cap.cmp(&a.verified_token_cap))
+            .then(b.turns.cmp(&a.turns))
+            .then(a.display_name.cmp(&b.display_name))
+    });
+
+    let mut live_rank = 0usize;
+    for entry in &mut raw_entries {
+        if entry.observed_live {
+            live_rank += 1;
+            entry.rank_harness = Some(live_rank);
+        } else {
+            entry.rank_harness = None;
+        }
+    }
+
+    raw_entries
+}
+
+#[allow(clippy::too_many_arguments)]
+fn materialize_harness_summary(
+    id: String,
+    display_name: String,
+    monogram: String,
+    color_hex: String,
+    category: String,
+    category_slug: String,
+    sync_transport: String,
+    provider_strategy: String,
+    provider_strategy_label: String,
+    native_providers: Vec<String>,
+    supports_byok: bool,
+    supports_local_models: bool,
+    config_path: String,
+    summary: String,
+    acc_opt: Option<HarnessAccum>,
+) -> MarketHarnessSummary {
+    let Some(mut acc) = acc_opt else {
+        return MarketHarnessSummary {
+            id,
+            display_name,
+            monogram,
+            color_hex,
+            category,
+            category_slug,
+            sync_transport,
+            provider_strategy,
+            provider_strategy_label,
+            native_providers,
+            supports_byok,
+            supports_local_models,
+            config_path,
+            summary,
+            observed_live: false,
+            rank_harness: None,
+            turns: 0,
+            completed_turns: 0,
+            verified_ship_rate: 0.0,
+            verified_token_cap: 0,
+            verified_cap_share_pct: 0.0,
+            raw_token_volume: 0,
+            raw_token_share_pct: 0.0,
+            fresh_prompt_tokens: 0,
+            cached_prompt_tokens: 0,
+            completion_tokens: 0,
+            reasoning_tokens: 0,
+            avg_kv_cache_hit_rate: 0.0,
+            median_p50_ms: 0,
+            p95_ms: 0,
+            verified_lines_changed: 0,
+            tokens_per_turn: 0,
+            velocity_score: 0.0,
+            failure_waste_tax_pct: None,
+            metered_usd_total: 0.0,
+            unique_models_count: 0,
+            unique_providers_count: 0,
+            top_models: Vec::new(),
+            top_providers: Vec::new(),
+            provider_breakdown: Vec::new(),
+            provider_model_matrix: Vec::new(),
+            chart_series: Vec::new(),
+            observed_versions: Vec::new(),
+            classification_sources: Vec::new(),
+            auto_classified_pct: 0.0,
+            first_seen_at_ms: None,
+            last_seen_at_ms: None,
+        };
+    };
+
+    let observed_live = acc.turns > 0;
+    let prompt_total = acc
+        .fresh_prompt_tokens
+        .saturating_add(acc.cached_prompt_tokens);
+    let raw_token_volume = prompt_total.saturating_add(acc.completion_tokens);
+    let verified_ship_rate = if observed_live {
+        acc.completed_turns as f64 / acc.turns as f64
+    } else {
+        0.0
+    };
+    let avg_kv_cache_hit_rate = if prompt_total > 0 {
+        acc.cached_prompt_tokens as f64 / prompt_total as f64
+    } else {
+        0.0
+    };
+
+    acc.durations_ms.sort_unstable();
+    let median_p50_ms = percentile_u64(&acc.durations_ms, 0.50);
+    let p95_ms = percentile_u64(&acc.durations_ms, 0.95);
+    let tokens_per_turn = if observed_live {
+        raw_token_volume / acc.turns
+    } else {
+        0
+    };
+
+    let failure_waste_tax_pct = if observed_live {
+        Some(((acc.failed_or_undone as f64 / acc.turns as f64) * 1000.0).round() / 10.0)
+    } else {
+        None
+    };
+
+    let speed_factor = if median_p50_ms == 0 {
+        0.5
+    } else {
+        (1.0 - ((median_p50_ms as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
+    };
+    let velocity_score = if observed_live {
+        (((verified_ship_rate * 55.0 + avg_kv_cache_hit_rate * 25.0 + speed_factor * 20.0)
+            .clamp(0.0, 100.0))
+            * 10.0)
+            .round()
+            / 10.0
+    } else {
+        0.0
+    };
+    let vel_mult = 0.5 + 0.5 * (velocity_score / 100.0);
+    let verified_token_cap =
+        ((raw_token_volume as f64) * verified_ship_rate * vel_mult).round() as u64;
+
+    let mut provider_breakdown: Vec<HarnessProviderShare> = acc
+        .providers
+        .into_iter()
+        .map(|(prov_id, mut p)| {
+            let p_raw = p.prompt_tokens.saturating_add(p.completion_tokens);
+            let p_ship = if p.turns > 0 {
+                p.completed_turns as f64 / p.turns as f64
+            } else {
+                0.0
+            };
+            let p_cache = if p.prompt_tokens > 0 {
+                p.cached_tokens as f64 / p.prompt_tokens as f64
+            } else {
+                0.0
+            };
+            p.durations_ms.sort_unstable();
+            let p_p50 = percentile_u64(&p.durations_ms, 0.50);
+            let p_speed = if p_p50 == 0 {
+                0.5
+            } else {
+                (1.0 - ((p_p50 as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
+            };
+            let p_vel = (p_ship * 55.0 + p_cache * 25.0 + p_speed * 20.0).clamp(0.0, 100.0);
+            let p_cap = ((p_raw as f64) * p_ship * (0.5 + 0.5 * (p_vel / 100.0))).round() as u64;
+            let p_share = if raw_token_volume > 0 {
+                ((p_raw as f64 / raw_token_volume as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            HarnessProviderShare {
+                provider: prov_id,
+                provider_display_name: p.display_name,
+                provider_monogram: p.monogram,
+                provider_color: p.color_hex,
+                wire_protocol: p.wire_protocol,
+                turns: p.turns,
+                completed_turns: p.completed_turns,
+                verified_ship_rate: p_ship,
+                raw_token_volume: p_raw,
+                raw_token_share_pct: p_share,
+                verified_token_cap: p_cap,
+                avg_kv_cache_hit_rate: p_cache,
+                median_p50_ms: p_p50,
+                unique_models_count: p.model_slugs.len(),
+            }
+        })
+        .collect();
+    provider_breakdown.sort_by(|a, b| {
+        b.raw_token_volume
+            .cmp(&a.raw_token_volume)
+            .then(b.turns.cmp(&a.turns))
+            .then(a.provider.cmp(&b.provider))
+    });
+    let unique_providers_count = provider_breakdown.len();
+    let top_providers: Vec<String> = provider_breakdown
+        .iter()
+        .take(3)
+        .map(|p| p.provider.clone())
+        .collect();
+
+    let mut distinct_models = BTreeSet::new();
+    let mut provider_model_matrix: Vec<HarnessProviderModelPair> = acc
+        .pairs
+        .into_values()
+        .map(|mut pair| {
+            distinct_models.insert(pair.model_slug.clone());
+            let m_raw = pair.prompt_tokens.saturating_add(pair.completion_tokens);
+            let m_ship = if pair.turns > 0 {
+                pair.completed_turns as f64 / pair.turns as f64
+            } else {
+                0.0
+            };
+            let m_cache = if pair.prompt_tokens > 0 {
+                pair.cached_tokens as f64 / pair.prompt_tokens as f64
+            } else {
+                0.0
+            };
+            pair.durations_ms.sort_unstable();
+            let m_p50 = percentile_u64(&pair.durations_ms, 0.50);
+            let m_speed = if m_p50 == 0 {
+                0.5
+            } else {
+                (1.0 - ((m_p50 as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
+            };
+            let m_vel = (m_ship * 55.0 + m_cache * 25.0 + m_speed * 20.0).clamp(0.0, 100.0);
+            let m_cap = ((m_raw as f64) * m_ship * (0.5 + 0.5 * (m_vel / 100.0))).round() as u64;
+            let m_share = if raw_token_volume > 0 {
+                ((m_raw as f64 / raw_token_volume as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            HarnessProviderModelPair {
+                key: format!("{}:{}", pair.provider, pair.model_slug),
+                provider: pair.provider,
+                provider_display_name: pair.provider_display_name,
+                provider_monogram: pair.provider_monogram,
+                provider_color: pair.provider_color,
+                model_slug: pair.model_slug,
+                model_display_name: pair.model_display_name,
+                model_ticker: pair.model_ticker,
+                turns: pair.turns,
+                completed_turns: pair.completed_turns,
+                verified_ship_rate: m_ship,
+                raw_token_volume: m_raw,
+                raw_token_share_pct: m_share,
+                verified_token_cap: m_cap,
+                avg_kv_cache_hit_rate: m_cache,
+                median_p50_ms: m_p50,
+                verified_lines_changed: pair.verified_lines_changed,
+            }
+        })
+        .collect();
+    provider_model_matrix.sort_by(|a, b| {
+        b.raw_token_volume
+            .cmp(&a.raw_token_volume)
+            .then(b.turns.cmp(&a.turns))
+            .then(a.key.cmp(&b.key))
+    });
+    let unique_models_count = distinct_models.len();
+
+    let top_models: Vec<HarnessTopModel> = provider_model_matrix
+        .iter()
+        .take(4)
+        .map(|pm| HarnessTopModel {
+            slug: pm.model_slug.clone(),
+            display_name: pm.model_display_name.clone(),
+            ticker: pm.model_ticker.clone(),
+            provider: pm.provider.clone(),
+            provider_display_name: pm.provider_display_name.clone(),
+            raw_token_volume: pm.raw_token_volume,
+            raw_token_share_pct: pm.raw_token_share_pct,
+            turns: pm.turns,
+        })
+        .collect();
+
+    let chart_series = select_adaptive_chart_series(
+        Some(&acc.day_buckets),
+        Some(&acc.hour_buckets),
+        Some(&acc.fine_buckets),
+    );
+
+    MarketHarnessSummary {
+        id,
+        display_name,
+        monogram,
+        color_hex,
+        category,
+        category_slug,
+        sync_transport,
+        provider_strategy,
+        provider_strategy_label,
+        native_providers,
+        supports_byok,
+        supports_local_models,
+        config_path,
+        summary,
+        observed_live,
+        rank_harness: None,
+        turns: acc.turns,
+        completed_turns: acc.completed_turns,
+        verified_ship_rate,
+        verified_token_cap,
+        verified_cap_share_pct: 0.0,
+        raw_token_volume,
+        raw_token_share_pct: 0.0,
+        fresh_prompt_tokens: acc.fresh_prompt_tokens,
+        cached_prompt_tokens: acc.cached_prompt_tokens,
+        completion_tokens: acc.completion_tokens,
+        reasoning_tokens: acc.reasoning_tokens,
+        avg_kv_cache_hit_rate,
+        median_p50_ms,
+        p95_ms,
+        verified_lines_changed: acc.verified_lines_changed,
+        tokens_per_turn,
+        velocity_score,
+        failure_waste_tax_pct,
+        metered_usd_total: (acc.metered_usd_total * 10_000.0).round() / 10_000.0,
+        unique_models_count,
+        unique_providers_count,
+        top_models,
+        top_providers,
+        provider_breakdown,
+        provider_model_matrix,
+        chart_series,
+        observed_versions: acc.observed_versions.into_iter().take(6).collect(),
+        classification_sources: acc.classification_sources.into_iter().take(6).collect(),
+        auto_classified_pct: if observed_live {
+            ((acc.auto_classified_turns as f64 / acc.turns as f64) * 1000.0).round() / 10.0
+        } else {
+            0.0
+        },
+        first_seen_at_ms: acc.first_seen_at_ms,
+        last_seen_at_ms: acc.last_seen_at_ms,
+    }
+}
