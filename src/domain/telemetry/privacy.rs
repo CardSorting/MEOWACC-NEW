@@ -5,6 +5,7 @@
 //! and untruthful billing numbers are rejected before entering buffers, streams, or shards.
 
 use crate::domain::errors::StudioError;
+use crate::domain::telemetry::harnesses::is_placeholder_harness;
 use crate::domain::telemetry::types::{BillingKind, TelemetryEvent, TELEMETRY_SCHEMA_V2};
 
 const MAX_SHORT_FIELD_LEN: usize = 96;
@@ -141,6 +142,14 @@ pub fn validate_zero_pii_event(event: &TelemetryEvent) -> Result<(), StudioError
             event.provider, event.model
         )));
     }
+    validate_structural_token("harness", &event.harness, false)?;
+    if is_placeholder_harness(&event.harness) {
+        return Err(StudioError::BadRequest(format!(
+            "placeholder_harness_rejected: '{}' is a synthetic or test harness name",
+            event.harness
+        )));
+    }
+    validate_structural_token("harnessVersion", &event.harness_version, false)?;
     validate_structural_token("runtimeVersion", &event.runtime_version, false)?;
     validate_structural_token("appVersion", &event.app_version, false)?;
     validate_structural_token("arch", &event.arch, false)?;

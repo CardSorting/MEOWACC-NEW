@@ -2,22 +2,20 @@
 import type { Metadata } from 'next';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
-import { RankingsModelsClient } from '@/components/rankings/RankingsModelsClient';
+import { LegacyAnalyticsRedirect } from '@/components/rankings/LegacyAnalyticsRedirect';
 import '../rankings.css';
-import '../rankings-shell.css';
 
 export const metadata: Metadata = {
-  title: 'Model Velocity Leaderboard — Curated Rankings | MEOW/ACC',
-  description:
-    'Filterable multi-lens coding model rankings powered by scheduled HEAV3NS-MICRO telemetry: verified ship rate, p50/p95 latency, prompt-cache discipline, and 5-pillar attribution.',
-  alternates: { canonical: '/rankings/models' },
+  title: 'Model Velocity Leaderboard — Moved to Analytics | MEOW/ACC',
+  alternates: { canonical: '/analytics/models' },
+  robots: { index: false, follow: true },
 };
 
-export default function RankingsModelsPage() {
+export default function LegacyRankingsModelsPage() {
   return (
     <>
-      <StudioHeader tone="blush" current="rankings" />
-      <RankingsModelsClient />
+      <StudioHeader tone="blush" current="analytics" />
+      <LegacyAnalyticsRedirect to="/analytics/models" label="Model Velocity Leaderboard" />
       <StudioFooter />
     </>
   );

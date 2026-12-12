@@ -33,6 +33,8 @@ export function sanitizeAuthReturnTo(raw: string | null | undefined, fallback = 
     pathOnly.startsWith('/pricing/') ||
     pathOnly === '/rankings' ||
     pathOnly.startsWith('/rankings/') ||
+    pathOnly === '/analytics' ||
+    pathOnly.startsWith('/analytics/') ||
     pathOnly === '/auth/device';
   return allowed ? candidate : fallback;
 }

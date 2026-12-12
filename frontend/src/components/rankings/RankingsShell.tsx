@@ -35,49 +35,49 @@ const NAV_ITEMS: Array<{
 }> = [
   {
     key: 'overview',
-    href: '/rankings',
+    href: '/analytics',
     label: 'Overview',
     schema: 'meowacc.rankings.overview/v1',
-    keywords: 'overview pulse home waterfall race podium summary',
+    keywords: 'overview pulse home waterfall race podium summary analytics',
   },
   {
     key: 'models',
-    href: '/rankings/models',
+    href: '/analytics/models',
     label: 'Models',
     schema: 'meowacc.rankings.models/v1',
     keywords: 'models leaderboard zenith velocity tokens ship rate latency cache filter',
   },
   {
     key: 'economics',
-    href: '/rankings/economics',
+    href: '/analytics/economics',
     label: 'Run Economics',
     schema: 'meowacc.rankings.economics/v1',
     keywords: 'economics finops cost frontier failure waste tax billing simulator routing',
   },
   {
     key: 'telemetry',
-    href: '/rankings/telemetry',
+    href: '/analytics/telemetry',
     label: 'Runtime Telemetry',
     schema: 'meowacc.rankings.telemetry/v1',
     keywords: 'telemetry heav3ns-micro dag tools waterfall ttft cas sandbox ergonomics glxb',
   },
   {
     key: 'drift',
-    href: '/rankings/drift',
+    href: '/analytics/drift',
     label: 'Drift Watch',
     schema: 'meowacc.rankings.drift/v1',
     keywords: 'drift chronicle trends regressions cache cliff alerts movers history',
   },
   {
     key: 'compare',
-    href: '/rankings/compare',
+    href: '/analytics/compare',
     label: 'Workday & Lab',
     schema: 'meowacc.rankings.compare/v1',
     keywords: 'compare workday translator calculator weights persona methodology privacy',
   },
   {
     key: 'desk',
-    href: '/rankings/desk',
+    href: '/analytics/desk',
     label: 'Pro Desk',
     schema: 'meowacc.rankings.schedule/v1',
     keywords: 'desk key pro tape tier watchlist portfolios vault access',
@@ -154,9 +154,25 @@ export function RankingsShell({
 
   const paletteItems = useMemo(() => {
     const base = [
+      {
+        id: 'rankings-exchange',
+        group: 'Tokenomics Exchange',
+        title: 'Model Tokenomics Market Cap',
+        subtitle: '/ · CoinMarketCap-style live Verified Token Cap, supply & sparklines',
+        keywords: 'rankings home market cap coinmarketcap tokenomics exchange ticker watchlist',
+        href: '/',
+      },
+      {
+        id: 'releases-catalog',
+        group: 'Studio & Ops',
+        title: 'Studio Releases & Catalog',
+        subtitle: '/releases · MEOW/ACC catalog, MA-001 HEAV3NS-CODE, pricing & FAQ',
+        keywords: 'releases catalog studio heav3ns-code ma-001 faq',
+        href: '/releases',
+      },
       ...NAV_ITEMS.map((item) => ({
         id: `route-${item.key}`,
-        group: 'Curated Rankings',
+        group: 'Telemetry Analytics',
         title: item.label,
         subtitle: `${item.href} · ${item.schema}`,
         keywords: `${item.label} ${item.schema} ${item.keywords}`.toLowerCase(),
@@ -293,7 +309,7 @@ export function RankingsShell({
           </div>
         </div>
 
-        <nav className="rk-subnav" aria-label="Curated Rankings sections">
+        <nav className="rk-subnav" aria-label="Telemetry Analytics sections">
           {NAV_ITEMS.map((item) => {
             const badge = getBadge(item.key);
             return (
@@ -307,6 +323,9 @@ export function RankingsShell({
               </Link>
             );
           })}
+          <Link href="/" className="rk-subnav__market-link">
+            <span>Tokenomics Market Cap →</span>
+          </Link>
         </nav>
       </div>
 

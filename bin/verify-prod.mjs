@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+// [LAYER: INFRASTRUCTURE]
+// Automated strict post-deploy production smoke verification for MEOW/ACC (`meowacc.com`).
+
+const BASE = (process.env.MEOWACC_BASE_URL || 'https://meowacc.com').replace(/\/+$/, '');
+
+async function assertOk(path, opts = {}) {
+  const url = `${BASE}${path}`;
+  const res = await fetch(url, { redirect: 'follow', ...opts });
+  if (opts.expectStatus && res.status !== opts.expectStatus) {
+    throw new Error(`${path}: expected HTTP ${opts.expectStatus}, got ${res.status}`);
+  }
+  if (!opts.expectStatus && !res.ok) {
+    throw new Error(`${path}: HTTP ${res.status}`);
+  }
+  return res;
+}
+
+async function main() {
+  console.log(`Verifying live MEOW/ACC deployment at ${BASE}…`);
+
+  // 1. Edge & DB health
+  const health = await (await assertOk('/healthz')).json();
+  const ready = await (await assertOk('/readyz')).json();
+  if (health.status !== 'ok' || ready.status !== 'ok') {
+    throw new Error(`Health check failed: healthz=${JSON.stringify(health)} readyz=${JSON.stringify(ready)}`);
+  }
+  console.log('✓ /healthz & /readyz OK (D1 connected)');
+
+  // 2. Public HTML surfaces
+  for (const p of [
+    '/',
+    '/providers',
+    '/harnesses',
+    '/providers/openai',
+    '/providers/ollama',
+    '/categories',
+    '/protocols',
+    '/meow10',
+    '/movers',
+    '/new',
+    '/screener',
+    '/signals',
+    '/heatmap',
+    '/charts',
+    '/converter',
+    '/watchlist',
+    '/models/gpt-5-6-terra',
+    '/models/gpt-6-luna',
+    '/compare',
+    '/snapshots',
+    '/widgets',
+    '/methodology',
+    '/releases',
+    '/analytics',
+  ]) {
+    const r = await assertOk(p);
+    const ct = r.headers.get('content-type') || '';
+    if (!ct.includes('text/html')) {
+      throw new Error(`${p}: expected text/html, got ${ct}`);
+    }
+  }
+  console.log('✓ All 23 public CMC, harnesses & studio routes return 200 HTML');
+
+  // 3. GLXB v2 static shards
+  for (const shard of ['/rankings/shards/manifest.jsonb', '/rankings/shards/shard_0007_market.jsonb']) {
+    const r = await assertOk(shard);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    const magic = String.fromCharCode(...buf.slice(0, 4));
+    if (magic !== 'GLXB') {
+      throw new Error(`${shard}: expected GLXB magic, got ${magic}`);
+    }
+  }
+  console.log('✓ GLXB v2 manifest & shard_0007_market.jsonb verified');
+
+  // 4. Strict non-zero live /api/market/v1/* + Edge ETag 304 + Canonical Arbitrage + Live SVG Badge
+  const snapResp = await assertOk('/api/market/v1/snapshot');
+  const etag = snapResp.headers.get('etag');
+  const snap = await snapResp.json();
+  if (
+    snap.schema !== 'meowacc.market/v1' ||
+    !Array.isArray(snap.assets) ||
+    snap.assets.length === 0 ||
+    !Array.isArray(snap.exchanges) ||
+    snap.exchanges.length < 60 ||
+    (snap.global?.total_turns ?? 0) === 0
+  ) {
+    throw new Error(
+      `/api/market/v1/snapshot failed strict non-zero telemetry check: assets=${snap.assets?.length}, turns=${snap.global?.total_turns}, exchanges=${snap.exchanges?.length}`,
+    );
+  }
+  if (!etag) {
+    throw new Error('/api/market/v1/snapshot missing ETag header');
+  }
+  await assertOk('/api/market/v1/snapshot', {
+    headers: { 'If-None-Match': etag },
+    expectStatus: 304,
+  });
+
+  const assetResp = await assertOk('/api/market/v1/assets/gpt-5-6-terra');
+  const assetJson = await assetResp.json();
+  if ((assetJson.asset?.arbitrage?.venue_count ?? 0) < 2) {
+    throw new Error(`/api/market/v1/assets/gpt-5-6-terra expected >=2 venues, got ${assetJson.asset?.arbitrage?.venue_count}`);
+  }
+
+  const catResp = await assertOk('/api/market/v1/categories');
+  const catJson = await catResp.json();
+  if (!Array.isArray(catJson.categories) || catJson.categories.length < 5) {
+    throw new Error(`/api/market/v1/categories expected >=5 sectors, got ${catJson.categories?.length}`);
+  }
+  const moversResp = await assertOk('/api/market/v1/movers');
+  const moversJson = await moversResp.json();
+  if (!Array.isArray(moversJson.movers?.gainers) || moversJson.movers.gainers.length === 0) {
+    throw new Error(`/api/market/v1/movers expected non-empty gainers, got ${moversJson.movers?.gainers?.length}`);
+  }
+  if (!Array.isArray(snap.global?.chart_series) || snap.global.chart_series.length === 0) {
+    throw new Error('/api/market/v1/snapshot missing non-empty global.chart_series');
+  }
+  if (!snap.global?.season_index || typeof snap.global.season_index.score !== 'number') {
+    throw new Error('/api/market/v1/snapshot missing global.season_index');
+  }
+
+  const badgeResp = await assertOk('/api/market/v1/badge/openai/gpt-5.6-terra.svg');
+  const badgeSvg = await badgeResp.text();
+  if (!badgeSvg.includes('<svg') || !badgeSvg.includes('% ship')) {
+    throw new Error(`/api/market/v1/badge returned non-live SVG: ${badgeSvg.slice(0, 140)}`);
+  }
+  const canonBadgeResp = await assertOk('/api/market/v1/badge/canonical/gpt-5-6-terra.svg?metric=cap');
+  const canonBadgeSvg = await canonBadgeResp.text();
+  if (!canonBadgeSvg.includes('<svg') || !canonBadgeSvg.includes('vTOK')) {
+    throw new Error(`/api/market/v1/badge/canonical returned unexpected SVG: ${canonBadgeSvg.slice(0, 140)}`);
+  }
+  const tickerResp = await assertOk('/api/market/v1/ticker.svg');
+  const tickerSvg = await tickerResp.text();
+  if (!tickerSvg.includes('<svg') || !tickerSvg.includes('MEOW/ACC')) {
+    throw new Error(`/api/market/v1/ticker.svg returned unexpected SVG: ${tickerSvg.slice(0, 140)}`);
+  }
+  const snapsResp = await assertOk('/api/market/v1/snapshots');
+  const snapsJson = await snapsResp.json();
+  if (snapsJson.schema !== 'meowacc.market/v1' || !Array.isArray(snapsJson.publications)) {
+    throw new Error('/api/market/v1/snapshots invalid schema or missing publications array');
+  }
+  const signalsResp = await assertOk('/api/market/v1/signals');
+  const signalsJson = await signalsResp.json();
+  if (signalsJson.schema !== 'meowacc.market/v1' || !Array.isArray(signalsJson.signals) || signalsJson.signals.length === 0) {
+    throw new Error(`/api/market/v1/signals expected non-empty signals, got ${signalsJson.signals?.length}`);
+  }
+  const protosResp = await assertOk('/api/market/v1/protocols');
+  const protosJson = await protosResp.json();
+  if (!Array.isArray(protosJson.protocols) || protosJson.protocols.length < 3) {
+    throw new Error(`/api/market/v1/protocols expected >=3 protocols, got ${protosJson.protocols?.length}`);
+  }
+  const idxResp = await assertOk('/api/market/v1/index');
+  const idxJson = await idxResp.json();
+  if (idxJson.index?.symbol !== 'MEOW10' || (idxJson.index?.constituent_count ?? 0) === 0) {
+    throw new Error(`/api/market/v1/index invalid payload: ${JSON.stringify(idxJson.index)}`);
+  }
+  const idxBadgeResp = await assertOk('/api/market/v1/badge/index/meow10.svg');
+  const idxBadgeSvg = await idxBadgeResp.text();
+  if (!idxBadgeSvg.includes('<svg') || !idxBadgeSvg.includes('MEOW10')) {
+    throw new Error(`/api/market/v1/badge/index/meow10.svg invalid SVG: ${idxBadgeSvg.slice(0, 120)}`);
+  }
+  console.log(
+    `✓ /api/market/v1/snapshot (${snap.assets.length} canonical assets, ${snap.global.total_turns} turns, ${snap.exchanges.length} exchanges, ${catJson.categories.length} categories, ${protosJson.protocols.length} protocols, MEOW10=${idxJson.index.value}), /movers, /signals (${signalsJson.signals.length}), /snapshots, edge ETag 304, arbitrage (${assetJson.asset.arbitrage.venue_count} venues), and live SVGs OK`,
+  );
+
+  const harnessesResp = await assertOk('/api/market/v1/harnesses');
+  const harnessesJson = await harnessesResp.json();
+  if (
+    harnessesJson.schema !== 'meowacc.market/v1' ||
+    !Array.isArray(harnessesJson.harnesses) ||
+    harnessesJson.harnesses.length < 20 ||
+    (harnessesJson.observed_harnesses ?? 0) === 0
+  ) {
+    throw new Error(
+      `/api/market/v1/harnesses failed strict check: observed=${harnessesJson.observed_harnesses}, total=${harnessesJson.harnesses?.length}`,
+    );
+  }
+
+  const mcpWellKnown = await (await assertOk('/.well-known/mcp.json')).json();
+  if (mcpWellKnown.transport !== 'streamable_http' || mcpWellKnown.zeroPiiFirewall !== true) {
+    throw new Error(`/.well-known/mcp.json invalid payload: ${JSON.stringify(mcpWellKnown)}`);
+  }
+
+  const mcpInitResp = await assertOk('/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-03-26', clientInfo: { name: 'verify-prod', version: '1.0.0' } },
+    }),
+  });
+  const mcpInitJson = await mcpInitResp.json();
+  if (mcpInitJson.result?.serverInfo?.name !== 'meowacc-telemetry-mcp') {
+    throw new Error(`POST /mcp initialize failed: ${JSON.stringify(mcpInitJson)}`);
+  }
+
+  const mcpToolsResp = await assertOk('/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+  });
+  const mcpToolsJson = await mcpToolsResp.json();
+  if (!Array.isArray(mcpToolsJson.result?.tools) || mcpToolsJson.result.tools.length < 5) {
+    throw new Error(`POST /mcp tools/list expected >=5 tools: ${JSON.stringify(mcpToolsJson)}`);
+  }
+  console.log(
+    `✓ /api/market/v1/harnesses (${harnessesJson.observed_harnesses} live / ${harnessesJson.harnesses.length} Factory) & Streamable HTTP MCP (/mcp, ${mcpToolsJson.result.tools.length} tools) OK`,
+  );
+
+  // 5. Auth session endpoint strictly no-store & unauthenticated by default
+  const sessResp = await assertOk('/api/auth/session');
+  const cc = (sessResp.headers.get('cache-control') || '').toLowerCase();
+  const sessJson = await sessResp.json();
+  if (!cc.includes('no-store') || sessJson.authenticated !== false) {
+    throw new Error(`/api/auth/session check failed: cc=${cc} body=${JSON.stringify(sessJson)}`);
+  }
+  console.log('✓ /api/auth/session returns authenticated=false with Cache-Control: no-store');
+
+  console.log('ALL STRICT PRODUCTION SMOKE CHECKS PASSED.');
+}
+
+main().catch((err) => {
+  console.error('PRODUCTION VERIFICATION FAILED:', err.message);
+  process.exit(1);
+});

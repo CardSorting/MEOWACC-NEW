@@ -641,7 +641,7 @@ export function OrgCostAnalyzer({
                       Preview Pro Desk
                     </button>
                   )}
-                  <Link href="/rankings/desk" className="drawer-gate-link">
+                  <Link href="/analytics/desk" className="drawer-gate-link">
                     Desk Key access →
                   </Link>
                 </div>

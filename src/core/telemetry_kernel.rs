@@ -573,6 +573,15 @@ impl LiveTelemetryRollups {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct CachedMarketSnapshot {
+    pub(crate) revision: u64,
+    pub(crate) observed_turns: u64,
+    pub(crate) last_ingest_at_ms: Option<u64>,
+    pub(crate) computed_at_ms: u64,
+    pub(crate) snapshot: crate::domain::MarketSnapshotResponse,
+}
+
 #[derive(Clone)]
 pub struct TelemetryKernel {
     pub(crate) ledger: Arc<dyn IReleaseLedger>,
@@ -583,6 +592,8 @@ pub struct TelemetryKernel {
     dedup: SharedState<DeduplicationRing>,
     pub(crate) rollups: SharedState<LiveTelemetryRollups>,
     last_sync_diagnostics: SharedState<Option<Heav3nsSyncDiagnostics>>,
+    pub(crate) market_cache:
+        SharedState<HashMap<crate::domain::RankingWindow, CachedMarketSnapshot>>,
     next_seq: Arc<AtomicU64>,
     stream_tx: broadcast::Sender<TelemetryEvent>,
 }
@@ -608,6 +619,7 @@ impl TelemetryKernel {
             dedup: SharedState::new(DeduplicationRing::new(config.dedup_capacity)),
             rollups: SharedState::new(LiveTelemetryRollups::default()),
             last_sync_diagnostics: SharedState::new(None),
+            market_cache: SharedState::new(HashMap::new()),
             next_seq: Arc::new(AtomicU64::new(1)),
             stream_tx,
         };
@@ -1310,12 +1322,21 @@ impl TelemetryKernel {
         })
     }
 
-    /// Losslessly collects ALL merged events across hot buffers and every sealed `GLXB` v3 shard
-    /// without the 2,000-event HTTP `query()` cap (used by sharded `.jsonb` bundle exports & DR).
-    pub fn export_all_merged_events(&self) -> Result<Vec<TelemetryEvent>, StudioError> {
+    /// Losslessly collects ALL merged events with `timestamp_ms >= from_ms` across hot buffers and
+    /// every SHA-256-verified sealed `GLXB` v3 shard — skipping cold shards whose entire window
+    /// precedes `from_ms` and avoiding the 2,000-event HTTP `query()` cap.
+    pub fn merged_events_since(
+        &self,
+        from_ms: Option<u64>,
+    ) -> Result<Vec<TelemetryEvent>, StudioError> {
         let mut by_id: HashMap<String, TelemetryEvent> = HashMap::new();
         for events in self.hot_partitions.read().values() {
             for ev in events {
+                if let Some(min_ts) = from_ms {
+                    if ev.timestamp_ms < min_ts {
+                        continue;
+                    }
+                }
                 match by_id.get_mut(&ev.event_id) {
                     Some(existing) => merge_telemetry_event_overlay(existing, ev.clone()),
                     None => {
@@ -1325,6 +1346,11 @@ impl TelemetryKernel {
             }
         }
         for desc in self.ledger.list_telemetry_shards() {
+            if let Some(min_ts) = from_ms {
+                if desc.max_timestamp_ms < min_ts {
+                    continue;
+                }
+            }
             let Some(bytes) = self.r2.get_bytes(&desc.r2_key)? else {
                 continue;
             };
@@ -1333,6 +1359,11 @@ impl TelemetryKernel {
             }
             if let Ok(decoded) = decode_jsonb_shard::<TelemetryEvent>(&bytes) {
                 for ev in decoded {
+                    if let Some(min_ts) = from_ms {
+                        if ev.timestamp_ms < min_ts {
+                            continue;
+                        }
+                    }
                     match by_id.get_mut(&ev.event_id) {
                         Some(existing) => merge_telemetry_event_overlay(existing, ev),
                         None => {
@@ -1345,6 +1376,12 @@ impl TelemetryKernel {
         let mut out: Vec<TelemetryEvent> = by_id.into_values().collect();
         out.sort_by_key(|e| e.timestamp_ms);
         Ok(out)
+    }
+
+    /// Losslessly collects ALL merged events across hot buffers and every sealed `GLXB` v3 shard
+    /// without the 2,000-event HTTP `query()` cap (used by sharded `.jsonb` bundle exports & DR).
+    pub fn export_all_merged_events(&self) -> Result<Vec<TelemetryEvent>, StudioError> {
+        self.merged_events_since(None)
     }
 
     pub fn summary(&self) -> TelemetrySummary {

@@ -68,7 +68,7 @@ export function RankingsEconomicsClient() {
             <Link href="/ops/budgets" className="btn btn--ghost-plum">
               Org FinOps Budgets
             </Link>
-            <Link href="/rankings/models" className="btn btn--pink">
+            <Link href="/analytics/models" className="btn btn--pink">
               Model Leaderboard <Icon name="arrow-right" />
             </Link>
           </div>

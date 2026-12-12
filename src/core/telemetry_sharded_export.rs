@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::telemetry_kernel::TelemetryKernel;
 use crate::domain::{
     decode_jsonb_shard, encode_compressed_jsonb_shard, shard_index_for_id, CuratedModelsQuery,
-    DataTier, StudioError, TelemetryEvent,
+    DataTier, RankingWindow, StudioError, TelemetryEvent,
 };
 use crate::plumbing::sha256_hex;
 
@@ -143,6 +143,7 @@ impl TelemetryKernel {
         let drift = self.curated_drift(DataTier::ProDesk);
         let compare = self.curated_compare(DataTier::ProDesk, false);
         let providers = self.curated_providers();
+        let market = self.market_snapshot(RankingWindow::All);
 
         // Phase 1: Materialize each curated route as its own compressed GLXB v2 `.jsonb` shard.
         let curated_shards = vec![
@@ -201,6 +202,14 @@ impl TelemetryKernel {
                 &providers.schema,
                 "shard_0006_providers.jsonb",
                 &providers,
+            )?,
+            write_single_curated_shard(
+                out_dir,
+                7,
+                "market",
+                &market.schema,
+                "shard_0007_market.jsonb",
+                &market,
             )?,
         ];
 

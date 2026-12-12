@@ -49,10 +49,10 @@ export function RankingsCompareClient() {
             </p>
           </div>
           <div className="rk-subpage-hero__meta">
-            <Link href="/rankings/models" className="btn btn--ghost-plum">
+            <Link href="/analytics/models" className="btn btn--ghost-plum">
               Model Leaderboard
             </Link>
-            <Link href="/rankings/economics" className="btn btn--pink">
+            <Link href="/analytics/economics" className="btn btn--pink">
               Run Economics
             </Link>
           </div>

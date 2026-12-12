@@ -222,6 +222,16 @@
   color: var(--pink-700);
 }
 
+.rk-subnav__market-link {
+  margin-left: auto;
+  color: var(--pink-700) !important;
+  font-weight: 800;
+}
+
+.rk-subnav__market-link:hover {
+  color: var(--plum-900) !important;
+}
+
 /* ───────── Sub-Route Focused Page Header ───────── */
 .rk-subpage-hero {
   background-color: var(--blush-50);
@@ -1561,7 +1571,7 @@
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
   gap: 10px 14px;
 }
 
@@ -1569,6 +1579,7 @@
   font-size: 11px;
   font-weight: 700;
   color: var(--mist);
+  white-space: nowrap;
 }
 
 .tok-mix__stats dd {
@@ -1578,6 +1589,7 @@
   font-weight: 700;
   color: var(--ivory);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .rk-token-drawer {

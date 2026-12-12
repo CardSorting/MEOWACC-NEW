@@ -2,22 +2,20 @@
 import type { Metadata } from 'next';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
-import { RankingsEconomicsClient } from '@/components/rankings/RankingsEconomicsClient';
+import { LegacyAnalyticsRedirect } from '@/components/rankings/LegacyAnalyticsRedirect';
 import '../rankings.css';
-import '../rankings-shell.css';
 
 export const metadata: Metadata = {
-  title: 'Run Economics & Failure Waste Tax — Curated Rankings | MEOW/ACC',
-  description:
-    'Cost vs. Velocity Efficient Frontier, Failure Waste Tax metering, honest billing mix, and blended org routing simulation derived from HEAV3NS-MICRO telemetry.',
-  alternates: { canonical: '/rankings/economics' },
+  title: 'Run Economics & Failure Waste Tax — Moved to Analytics | MEOW/ACC',
+  alternates: { canonical: '/analytics/economics' },
+  robots: { index: false, follow: true },
 };
 
-export default function RankingsEconomicsPage() {
+export default function LegacyRankingsEconomicsPage() {
   return (
     <>
-      <StudioHeader tone="blush" current="rankings" />
-      <RankingsEconomicsClient />
+      <StudioHeader tone="blush" current="analytics" />
+      <LegacyAnalyticsRedirect to="/analytics/economics" label="Run Economics" />
       <StudioFooter />
     </>
   );

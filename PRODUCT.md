@@ -8,33 +8,40 @@ web
 
 ## Stack
 
-Next.js 16 + React 19 with static export (`output: 'export'`), deployed as static assets on Cloudflare Workers. This matches the parent HEAV3NS site (`/Users/bozoegg/Desktop/HEAV3NS`).
+Next.js 16 + React 19 static export (`output: 'export'`) served via Cloudflare Workers Assets, backed by a Rust Axum container (`meowacc`) on Cloudflare Containers, Cloudflare D1 (WAL + `GLXB` v2 compressed `.jsonb` snapshots), R2 object storage, KV edge caching, and live zero-PII SSE streaming from `HEAV3NS-MICRO`.
 
 ## Users
 
-People discovering and installing MEOW/ACC releases: developers, makers, and HEAV3NS followers. They arrive to find out what a release is, see it working, and install it with confidence.
+1. **Engineers, AI platform leads, and FinOps teams** evaluating AI coding models and inference providers by real verified engineering output, unit ship cost, KV-cache supply reuse, and cross-provider latency/cost arbitrage — using MEOW/ACC the way crypto traders use CoinMarketCap.
+2. **Developers discovering and installing HEAV3NS studio releases** (such as `MA-001 · HEAV3NS-CODE`, the native macOS workspace powered by `HEAV3NS-MICRO`) with verified checksums and real screens.
 
 ## Product Purpose
 
-MEOW/ACC is the publishing studio of HEAV3NS, the experimental media lab. HEAV3NS builds and studies artifacts; MEOW/ACC takes the ones ready to meet the world and publishes them as products. The web app is the studio's publishing platform: a studio index of releases, plus a full product presentation layer for each release. Success means a visitor understands the release, sees it working, and installs a verified build.
+**MEOW/ACC is the CoinMarketCap of AI Model Tokenomics & Provider Exchanges**, built by the publishing studio of **HEAV3NS**.
 
-The first release on the platform is **HEAV3NS-CODE**, the native macOS workspace for directing LUMI.
+Just as CoinMarketCap serves as the global observability hub for tokens and exchanges, MEOW/ACC provides authoritative, zero-PII market-cap observability over:
+- **AI Models (Canonical Assets / Tokens — `/`, `/models/[slug]`):** Ranked by **Verified Token Cap (`vTOK`)** rather than raw token burn, exposing rank inversions, unit ship cost (`$/ship`), KV-cache supply reuse, velocity sentiment (`0–100`), real bucketed sparklines, and cross-provider arbitrage spreads.
+- **AI Providers & Inference Venues (Exchanges — `/providers`, `/providers/[id]`):** All 65+ Factory providers (Direct Labs, Subscription Engines, Fast & Multi-Model Hubs, and Local `$0/tok` Runtimes) ranked by Exchange Trust & Velocity Score, verified token volume, KV-cache discipline, and median latency.
+- **Embeddable SVG Badges & Widgets (`/widgets`):** Live embeddable SVG shields and horizontal ticker strips for READMEs and dashboards.
+- **Authenticated Telemetry Analytics & Org FinOps (`/analytics/*`, `/ops/*`):** Session-gated deep runtime forensics, turn waterfalls, failure waste tax modeling, drift alerts, and Pro Desk workspaces.
+- **HEAV3NS Publishing Catalog (`/releases`, `/code`):** Launch-grade release presentations with verified builds, starting with `MA-001 · HEAV3NS-CODE`.
 
 ## Positioning
 
-A studio that publishes the lab's own machinery. Releases ship with their evidence: real screenshots, verified checksums, and signed, notarized builds—focusing on elevating experiences rather than distributing source code. The presentation layer is per-product, so each release gets its own launch-grade page while sharing the studio frame.
+The authoritative, zero-PII market observability hub for real coding-model tokenomics and AI provider exchanges — refusing synthetic benchmarks and raw-token-mill leaderboards by measuring what actually compiles, passes checks, and ships across `HEAV3NS-MICRO` turns.
 
 ## Operating Context
 
-- Parent org: HEAV3NS (heav3ns.com). MEOW/ACC has its own identity and names HEAV3NS as provenance ("a HEAV3NS studio").
-- HEAV3NS-CODE distribution (from `HEAV3NS/docs/heav3ns-code-distribution-strategy.md` and `src/components/code/useLatestRelease.ts`): Developer ID signed, notarized, stapled DMG/ZIP for Apple Silicon and Intel; requires macOS 14+; immutable GitHub release URLs with SHA-256; verified one-line installer; Sparkle updates; canonical aliases `heav3ns.com/download/dmg` and `/download/zip`; live manifest at `releases.heav3ns.com/latest.json`.
-- The launch reel (`HEAV3NS-MICRO/dist/launch-reel/HEAV3NS-CODE-launch-reel.mp4`) sets the narrative flow and motion language for the HEAV3NS-CODE presentation.
+- Parent org: HEAV3NS (`heav3ns.com`). MEOW/ACC has its own identity and names HEAV3NS as provenance ("a HEAV3NS studio").
+- Telemetry source: Real zero-PII `heav3ns.telemetry/v2` structural receipts and `GLXB` v2 sharded compressed `.jsonb` bundles from `HEAV3NS-MICRO` (blocking placeholder/mock artifacts at both shipper and receiver boundaries).
+- HEAV3NS-CODE distribution: Developer ID signed, notarized, stapled DMG/ZIP for Apple Silicon and Intel; requires macOS 14+; immutable GitHub release URLs with SHA-256; verified one-line installer; Sparkle updates; live manifest at `releases.heav3ns.com/latest.json`.
 
 ## Capabilities and Constraints
 
-- HEAV3NS-CODE: human–agent conversation leads the workspace; Walkthrough/Changes/Code task context; inline approval requests (Allow Once / Deny); automatic before/after Git checkpoints with reviewed restore and safety copy; Pods across projects; Inspect / Check Code; Run panel with browser preview; ChatGPT sign-in optional, bring your own provider; execution, credentials and permissions owned by the HEAV3NS-MICRO Rust runtime.
-- No backend. Release data comes from the static fallback plus the public live manifest.
-- Undecided: MEOW/ACC domain, future release slate, pricing. Do not invent them.
+- Public market surfaces (`/`, `/providers`, `/providers/[id]`, `/models/[slug]`, `/categories`, `/protocols`, `/meow10`, `/movers`, `/new`, `/screener`, `/signals`, `/heatmap`, `/charts`, `/converter`, `/watchlist`, `/compare`, `/snapshots`, `/widgets`, `/methodology`) are publicly accessible, SEO-indexed, and edge-cached without requiring login.
+- Deep analytics (`/analytics/*`) and org finance (`/ops/*`) enforce strict fail-closed session authentication (`GET /api/auth/session` with `Cache-Control: no-store` + HttpOnly `meow_session` cookie).
+- Zero-PII privacy firewall: no source code, prompts, file paths, or secrets ever enter telemetry; structural counts, timings, cache ratios, and outcomes only.
+- Never fabricate live metrics, user counts, testimonials, or fake provider telemetry — clearly distinguish Observed Live Venues from Tracked Catalog Venues.
 
 ## Brand Commitments
 
@@ -42,18 +49,11 @@ A studio that publishes the lab's own machinery. Releases ship with their eviden
 - HEAV3NS Mandate language stays intact where used: "BILLIONS. MUST. COMPUTE." / "WE ARE ALL BENEATH THE HEAV3NS. KEEP BUILDING."
 - Don't call HEAV3NS an AI company or SaaS. LUMI is the agent inside HEAV3NS-CODE, not a separate company.
 - HEAV3NS-CODE identity: cloud-and-code icon, ultramarine `#2849bc` and ivory `#f7faff`.
-- MEOW/ACC roots (user-confirmed): the studio started from the playful Nekomimi Magic Editor (`/Users/bozoegg/Downloads/meowmeowposter-main`), a kawaii poster-making app. Its blush ground `#fff0f7`, hot pink `#ff2d8d`, rounded Fredoka display with Nunito body, soft floating rounded panels, step-indicator flow and poster/slide numbering are the studio's inherited voice. The studio frame is playful; each product's presentation layer keeps its own world.
-
-## Evidence on Hand
-
-- Real app screenshots: `HEAV3NS/public/images/code/01-workspace.png` to `07-welcome.png`, app icon, banner.
-- Release v16.4.4 (build 1644, released 2026-12-06) arm64 DMG/ZIP URLs and SHA-256 values, plus the installer command.
-- Launch reel MP4 with soundtrack.
-- No testimonials, user counts, press or customer logos. Don't fabricate them.
+- MEOW/ACC two-world aesthetic: Studio Blush dotted ground (`#fff0f7`), plum ink (`#33091f`), hot pink (`#ff2d8d`), `Fredoka` display + `Nunito` body framing dark Ink Dissection Plates (`#05060a`/`#080b14`) with `Red Hat Mono` tabular telemetry numerals.
 
 ## Product Principles
 
-- Let the release show itself: real screens, real commands, real checksums.
-- Each product owns its presentation layer; the studio frame stays quiet.
-- Install with confidence: verification is part of the product, not fine print.
-- Provenance is visible: every release traces back to HEAV3NS.
+- **Verified output over raw token burn:** Penalize retry loops and expose token-mill rank inversions honestly.
+- **Canonical assets + cross-provider markets:** Consolidate multi-provider models and reveal real cost, speed, and cache arbitrage across exchanges.
+- **Honest coverage transparency:** Never fake unobserved providers; show live observed venues clearly alongside the 65-provider catalog.
+- **Zero-PII verifiable evidence:** Real receipts, SHA-256 digests, `GLXB` v2 integrity checks, and signed builds carry the proof.

@@ -6,7 +6,7 @@ export function StudioHeader({
   current,
 }: {
   tone?: 'blush' | 'pink';
-  current?: 'releases' | 'code' | 'rankings' | 'pricing' | 'ops' | 'auth' | 'account' | 'settings';
+  current?: 'releases' | 'code' | 'rankings' | 'providers' | 'analytics' | 'pricing' | 'ops' | 'auth' | 'account' | 'settings';
 }) {
   return (
     <header className={`studio-header studio-header--${tone}`}>
@@ -17,8 +17,10 @@ export function StudioHeader({
           <span className="studio-brand__word">MEOW<span className="studio-brand__slash">/</span>ACC</span>
         </Link>
         <nav aria-label="Studio" className="studio-nav">
-          <Link href="/#catalog" aria-current={current === 'releases' ? 'page' : undefined}>Releases</Link>
-          <Link href="/rankings" aria-current={current === 'rankings' ? 'page' : undefined}>Rankings</Link>
+          <Link href="/" aria-current={current === 'rankings' ? 'page' : undefined}>Rankings</Link>
+          <Link href="/providers" aria-current={current === 'providers' ? 'page' : undefined}>Providers</Link>
+          <Link href="/analytics" aria-current={current === 'analytics' ? 'page' : undefined}>Analytics</Link>
+          <Link href="/releases" aria-current={current === 'releases' ? 'page' : undefined}>Releases</Link>
           <Link href="/pricing" aria-current={current === 'pricing' ? 'page' : undefined}>Pricing</Link>
           <Link href="/ops" aria-current={current === 'ops' ? 'page' : undefined}>Ops</Link>
           <Link

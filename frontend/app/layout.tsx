@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { RouteProgressBar } from '@/components/studio/RouteProgressBar';
 import './globals.css';
 
 const SITE_TITLE = 'MEOW/ACC — the publishing studio of HEAV3NS';
@@ -55,7 +56,10 @@ export const viewport: Viewport = { themeColor: '#fff0f7' };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <RouteProgressBar />
+        {children}
+      </body>
     </html>
   );
 }

@@ -140,10 +140,10 @@ export function RankingsModelsClient() {
             </p>
           </div>
           <div className="rk-subpage-hero__meta">
-            <Link href="/rankings/economics" className="btn btn--ghost-plum">
+            <Link href="/analytics/economics" className="btn btn--ghost-plum">
               Inspect Run Economics
             </Link>
-            <Link href="/rankings/compare" className="btn btn--pink">
+            <Link href="/analytics/compare" className="btn btn--pink">
               Compare Two Models
             </Link>
           </div>

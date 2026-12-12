@@ -250,6 +250,8 @@ fn sanitize_google_return_to(raw: Option<&str>, mode: &str) -> String {
         || path_only.starts_with("/pricing/")
         || path_only == "/rankings"
         || path_only.starts_with("/rankings/")
+        || path_only == "/analytics"
+        || path_only.starts_with("/analytics/")
         || path_only == "/auth/device";
     if !allowed_prefix {
         return default_target.to_string();
@@ -763,6 +765,14 @@ mod tests {
         assert_eq!(
             sanitize_google_return_to(Some("/onboarding/plan?plan=studio"), "signup"),
             "/onboarding/plan?plan=studio"
+        );
+        assert_eq!(
+            sanitize_google_return_to(Some("/analytics/economics"), "login"),
+            "/analytics/economics"
+        );
+        assert_eq!(
+            sanitize_google_return_to(Some("/analytics"), "login"),
+            "/analytics"
         );
         assert_eq!(
             sanitize_google_return_to(Some("https://evil.example/phish"), "login"),

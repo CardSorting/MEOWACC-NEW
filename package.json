@@ -21,6 +21,7 @@
     "stripe:verify": "node bin/stripe-setup.mjs --verify",
     "stripe:provision": "node bin/stripe-setup.mjs --provision --base-url https://meowacc.com --wrangler-commands",
     "stripe:listen": "node bin/stripe-setup.mjs --listen",
-    "deploy:worker": "cd cloudflare && npx wrangler deploy"
+    "deploy:worker": "cd cloudflare && npx wrangler deploy",
+    "verify:prod": "node bin/verify-prod.mjs"
   }
 }

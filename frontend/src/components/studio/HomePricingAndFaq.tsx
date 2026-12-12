@@ -588,8 +588,8 @@ export function HomePricingAndFaq() {
               </p>
             </div>
             <div className="hp-reassure__actions">
-              <Link href="/rankings" className="btn btn--ghost-plum">
-                Explore Velocity Rankings
+              <Link href="/" className="btn btn--ghost-plum">
+                Explore Tokenomics Rankings
               </Link>
               <Link href={primaryOnboardingHref} className="btn btn--pink">
                 {isSignedIn

@@ -1,0 +1,3779 @@
+/* [LAYER: UI] */
+/* CoinMarketCap-style Model Tokenomics Exchange on MEOW/ACC Studio Blush + Ink Plate palette */
+
+.cmc-page {
+  background: var(--studio-blush, #fff0f7);
+  background-image: radial-gradient(rgba(255, 45, 141, 0.13) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--studio-plum, #33091f);
+  min-height: 76vh;
+}
+
+.cmc-page ::selection {
+  background: rgba(255, 45, 141, 0.24);
+  color: var(--studio-plum, #33091f);
+}
+
+.cmc-wrap {
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 0 clamp(14px, 3vw, 36px);
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. Global Tokenomics Ticker Ribbon (CoinMarketCap Top Bar)          */
+/* ------------------------------------------------------------------ */
+.cmc-ribbon {
+  background: #060810;
+  color: rgba(244, 246, 255, 0.78);
+  border-bottom: 1px solid rgba(169, 185, 255, 0.14);
+  font-size: 0.77rem;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+}
+
+.cmc-ribbon__inner {
+  width: 100%;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 8px clamp(14px, 3vw, 36px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cmc-ribbon__metrics {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  padding-right: 24px;
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+  mask-image: linear-gradient(to right, #000 88%, transparent);
+}
+
+.cmc-ribbon__metrics::-webkit-scrollbar {
+  display: none;
+}
+
+.cmc-ribbon__stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmc-ribbon__k {
+  color: rgba(182, 194, 232, 0.68);
+  font-weight: 600;
+}
+
+.cmc-ribbon__v {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #f6f8ff;
+}
+
+.cmc-ribbon__v--accent {
+  color: #a9b9ff;
+}
+
+.cmc-ribbon__v--up {
+  color: #30d158;
+}
+
+.cmc-ribbon__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.cmc-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  color: #d8e1ff;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(40, 73, 188, 0.28);
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  transition: border-color 220ms ease, background-color 220ms ease;
+}
+
+.cmc-live-pill.is-flashing {
+  background: rgba(48, 209, 88, 0.24);
+  border-color: rgba(48, 209, 88, 0.78);
+  color: #b7ffca;
+}
+
+.cmc-watchlist-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: rgba(40, 73, 188, 0.16);
+  border-bottom: 1px solid rgba(169, 185, 255, 0.22);
+  font-size: 0.8rem;
+  color: #dce5ff;
+}
+
+.cmc-watchlist-bar__stats {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.cmc-watchlist-bar__stats strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.cmc-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #30d158;
+}
+
+.cmc-live-dot--shard {
+  background: #ffb340;
+}
+
+.cmc-ribbon__analytics-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  font-size: 0.75rem;
+  color: #ff7ebb;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 160ms ease;
+}
+
+.cmc-ribbon__analytics-link:hover {
+  color: #ffffff;
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Market Title Strip on Studio Blush                               */
+/* ------------------------------------------------------------------ */
+.cmc-head {
+  padding: 24px 0 18px;
+}
+
+.cmc-head__row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.cmc-head__title {
+  font-family: var(--font-studio-display, 'Fredoka', sans-serif);
+  font-weight: 700;
+  font-size: clamp(1.55rem, 2.6vw, 2.15rem);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  color: var(--studio-plum, #33091f);
+  margin: 0 0 6px;
+}
+
+.cmc-head__lede {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: rgba(51, 9, 31, 0.78);
+  max-width: 74ch;
+}
+
+.cmc-head__lede strong {
+  color: var(--studio-plum, #33091f);
+  font-weight: 800;
+}
+
+.cmc-head__lede .cmc-mono {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.88em;
+  font-weight: 700;
+  color: #2849bc;
+}
+
+.cmc-head__controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cmc-mode-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(51, 9, 31, 0.08);
+  border: 1px solid rgba(51, 9, 31, 0.14);
+}
+
+.cmc-mode-seg button {
+  border: 0;
+  background: transparent;
+  color: rgba(51, 9, 31, 0.76);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 7px 13px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.cmc-mode-seg button.is-active {
+  background: #070a12;
+  color: #ffffff;
+}
+
+.cmc-mode-seg button.is-active.is-raw {
+  background: #ff2d8d;
+  color: #ffffff;
+}
+
+.cmc-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 11px;
+  border: 1px solid rgba(51, 9, 31, 0.18);
+  background: #ffffff;
+  color: var(--studio-plum, #33091f);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 8px 13px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.cmc-action-btn:hover:not(:disabled) {
+  background: #ffe2f0;
+  border-color: rgba(255, 45, 141, 0.45);
+}
+
+.cmc-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cmc-action-btn--pink {
+  background: #d41368;
+  border-color: #b50d57;
+  color: #ffffff;
+}
+
+.cmc-action-btn--pink:hover:not(:disabled) {
+  background: #b50d57;
+  border-color: #930945;
+  color: #ffffff;
+}
+
+.cmc-feedback {
+  margin: 10px 0 0;
+  padding: 8px 13px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: #0b0f1b;
+  color: #dce4ff;
+  border: 1px solid rgba(169, 185, 255, 0.22);
+}
+
+.cmc-feedback--ok {
+  border-color: rgba(48, 209, 88, 0.42);
+  color: #9bf5b1;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. 4-Plate CoinMarketCap Overview Bento Strip (Dark Ink Plates)     */
+/* ------------------------------------------------------------------ */
+.cmc-bento {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.cmc-plate {
+  background: #080b14;
+  color: #f3f6ff;
+  border: 1px solid rgba(169, 185, 255, 0.16);
+  border-radius: 16px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cmc-plate__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cmc-plate__title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #d6e0ff;
+  letter-spacing: 0.01em;
+}
+
+.cmc-plate__badge {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cmc-plate__badge--up {
+  background: rgba(48, 209, 88, 0.14);
+  color: #5ce67e;
+}
+
+.cmc-plate__badge--down {
+  background: rgba(255, 92, 124, 0.16);
+  color: #ff829b;
+}
+
+.cmc-plate__badge--neutral {
+  background: rgba(169, 185, 255, 0.14);
+  color: #b7c6ff;
+}
+
+.cmc-plate__big {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.cmc-plate__unit {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: rgba(186, 198, 236, 0.72);
+  margin-left: 5px;
+}
+
+.cmc-plate__spark {
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.cmc-plate__spark .cmc-sparkline {
+  width: 100%;
+  height: 44px;
+}
+
+.cmc-plate__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(169, 185, 255, 0.1);
+  font-size: 0.73rem;
+  color: rgba(188, 199, 235, 0.74);
+}
+
+.cmc-plate__foot strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  color: #eef2ff;
+}
+
+/* Gauge Plate */
+.cmc-gauge {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: -4px 0 -6px;
+}
+
+.cmc-gauge__svg {
+  width: 100%;
+  max-width: 190px;
+  height: auto;
+}
+
+.cmc-gauge__score {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 27px;
+  font-weight: 700;
+  fill: #ffffff;
+}
+
+.cmc-gauge__label {
+  font-family: var(--font-body, 'Nunito', sans-serif);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.cmc-gauge__label--emerald { fill: #30d158; }
+.cmc-gauge__label--lime { fill: #8de06a; }
+.cmc-gauge__label--amber { fill: #ffb340; }
+.cmc-gauge__label--coral { fill: #ff8a5b; }
+.cmc-gauge__label--crimson { fill: #ff5c7c; }
+
+.cmc-gauge-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(169, 185, 255, 0.1);
+}
+
+.cmc-gauge-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 0.68rem;
+  color: rgba(188, 199, 235, 0.68);
+}
+
+.cmc-gauge-pill strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  color: #eef2ff;
+}
+
+/* Dominance Plate */
+.cmc-dom-bar {
+  height: 10px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  background: rgba(169, 185, 255, 0.12);
+  gap: 2px;
+}
+
+.cmc-dom-bar__cloud { background: #3b63f6; }
+.cmc-dom-bar__sub { background: #ff4fa3; }
+.cmc-dom-bar__local { background: #30d158; }
+
+.cmc-dom-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: rgba(206, 216, 246, 0.84);
+}
+
+.cmc-dom-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.cmc-dom-providers {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(169, 185, 255, 0.1);
+}
+
+.cmc-dom-prov {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.cmc-dom-prov__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #e6ecff;
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmc-dom-prov__val {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #a9b9ff;
+}
+
+/* Movers Plate */
+.cmc-mini-tabs {
+  display: inline-flex;
+  gap: 2px;
+  background: rgba(169, 185, 255, 0.08);
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.cmc-mini-tabs button {
+  border: 0;
+  background: transparent;
+  color: rgba(198, 210, 245, 0.72);
+  font-family: inherit;
+  font-size: 0.69rem;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cmc-mini-tabs button.is-active {
+  background: #2849bc;
+  color: #ffffff;
+}
+
+.cmc-mover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cmc-mover-row {
+  width: 100%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease;
+}
+
+.cmc-mover-row:hover {
+  background: rgba(40, 73, 188, 0.22);
+}
+
+.cmc-mover-row__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cmc-mover-rank {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  color: rgba(196, 208, 245, 0.78);
+  width: 14px;
+  flex-shrink: 0;
+}
+
+.cmc-mover-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #f4f6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmc-mover-ticker {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.67rem;
+  color: rgba(177, 190, 232, 0.68);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cmc-mover-metric {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cmc-mover-metric--up { color: #30d158; }
+.cmc-mover-metric--down { color: #ff5c7c; }
+.cmc-mover-metric--accent { color: #a9b9ff; }
+
+/* ------------------------------------------------------------------ */
+/* 4. Filter Pills, Search & Customize Columns Toolbar                 */
+/* ------------------------------------------------------------------ */
+.cmc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.cmc-cats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.cmc-cats::-webkit-scrollbar {
+  display: none;
+}
+
+.cmc-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  background: rgba(255, 255, 255, 0.72);
+  color: rgba(51, 9, 31, 0.84);
+  font-family: inherit;
+  font-size: 0.79rem;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.cmc-cat-pill:hover {
+  background: #ffffff;
+  border-color: rgba(255, 45, 141, 0.45);
+}
+
+.cmc-cat-pill.is-active {
+  background: #080b14;
+  border-color: #080b14;
+  color: #ffffff;
+}
+
+.cmc-cat-pill__count {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.7rem;
+  opacity: 0.75;
+}
+
+.cmc-tools-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  position: relative;
+}
+
+.cmc-win-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(51, 9, 31, 0.08);
+  border: 1px solid rgba(51, 9, 31, 0.12);
+}
+
+.cmc-win-seg button {
+  border: 0;
+  background: transparent;
+  color: rgba(51, 9, 31, 0.78);
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.cmc-win-seg button.is-active {
+  background: #080b14;
+  color: #ffffff;
+}
+
+.cmc-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #ffffff;
+  border: 1px solid rgba(51, 9, 31, 0.18);
+  border-radius: 10px;
+  padding: 0 11px;
+  height: 34px;
+  color: rgba(51, 9, 31, 0.62);
+}
+
+.cmc-search:focus-within {
+  border-color: #2849bc;
+  outline: 2px solid rgba(40, 73, 188, 0.22);
+}
+
+.cmc-search input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--studio-plum, #33091f);
+  font-family: inherit;
+  font-size: 0.81rem;
+  font-weight: 700;
+  width: 190px;
+}
+
+.cmc-search input::placeholder {
+  color: rgba(51, 9, 31, 0.68);
+}
+
+.cmc-cols-wrap {
+  position: relative;
+}
+
+.cmc-cols-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: 244px;
+  background: #080b14;
+  color: #f4f6ff;
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.cmc-cols-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 0.77rem;
+  font-weight: 800;
+  color: #d6e0ff;
+}
+
+.cmc-cols-popover__reset {
+  border: 0;
+  background: transparent;
+  color: #ff7ebb;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.cmc-cols-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cmc-cols-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: #e9eeff;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+
+.cmc-cols-item:hover {
+  background: rgba(169, 185, 255, 0.1);
+}
+
+.cmc-cols-item input {
+  accent-color: #ff2d8d;
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. Main CoinMarketCap Tokenomics Table (Dark Ink Dissection Plate)  */
+/* ------------------------------------------------------------------ */
+.cmc-table-plate {
+  background: #070a12;
+  color: #f4f6ff;
+  border: 1px solid rgba(169, 185, 255, 0.18);
+  border-radius: 18px;
+  overflow: hidden;
+  margin-bottom: 24px;
+}
+
+.cmc-inversion-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: rgba(255, 45, 141, 0.12);
+  border-bottom: 1px solid rgba(255, 45, 141, 0.3);
+  font-size: 0.8rem;
+  color: #ffd6ea;
+}
+
+.cmc-inversion-banner strong {
+  color: #ffffff;
+}
+
+.cmc-inversion-banner button {
+  border: 1px solid rgba(255, 126, 187, 0.5);
+  background: rgba(255, 45, 141, 0.24);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cmc-table-scroll {
+  overflow-x: auto;
+  scrollbar-color: rgba(169, 185, 255, 0.32) #070a12;
+  scrollbar-width: thin;
+}
+
+.cmc-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 980px;
+}
+
+.cmc-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #0b0f1b;
+  color: rgba(190, 202, 238, 0.8);
+  font-size: 0.73rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 12px 12px;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.15);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cmc-table thead th.is-left {
+  text-align: left;
+}
+
+.cmc-table thead th.is-center {
+  text-align: center;
+}
+
+.cmc-th-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.cmc-th-btn:hover {
+  color: #ffffff;
+}
+
+.cmc-sort-caret {
+  color: rgba(190, 202, 238, 0.75);
+}
+
+.cmc-sort-caret.is-active {
+  color: #ff7ebb;
+}
+
+.cmc-row {
+  border-bottom: 1px solid rgba(169, 185, 255, 0.09);
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.cmc-row:hover {
+  background: rgba(40, 73, 188, 0.14);
+}
+
+.cmc-row:focus-visible {
+  outline: 2px solid #ff2d8d;
+  outline-offset: -2px;
+  background: rgba(40, 73, 188, 0.18);
+}
+
+.cmc-row.is-expanded {
+  background: rgba(40, 73, 188, 0.2);
+}
+
+.cmc-table tbody td {
+  padding: 13px 12px;
+  vertical-align: middle;
+  text-align: right;
+  font-size: 0.85rem;
+}
+
+.cmc-table tbody td.is-left {
+  text-align: left;
+}
+
+.cmc-table tbody td.is-center {
+  text-align: center;
+}
+
+.cmc-star-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(198, 210, 245, 0.72);
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+.cmc-star-btn:hover {
+  color: #ffb340;
+}
+
+.cmc-star-btn.is-watched {
+  color: #ffb340;
+}
+
+.cmc-rank-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-rank-num {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: #eef2ff;
+}
+
+.cmc-rank-delta {
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+.cmc-rank-delta--up {
+  background: rgba(48, 209, 88, 0.16);
+  color: #5ce67e;
+}
+
+.cmc-rank-delta--down {
+  background: rgba(255, 92, 124, 0.16);
+  color: #ff829b;
+}
+
+.cmc-asset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 248px;
+}
+
+.cmc-monogram {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.cmc-monogram--sm {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 0.62rem;
+}
+
+.cmc-asset__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cmc-asset__top {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.cmc-asset__name {
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: #ffffff;
+}
+
+.cmc-asset__ticker {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: rgba(177, 190, 232, 0.7);
+}
+
+.cmc-asset__sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: rgba(180, 194, 232, 0.78);
+}
+
+.cmc-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(169, 185, 255, 0.14);
+  color: #cddbff;
+}
+
+.cmc-tag--local {
+  background: rgba(48, 209, 88, 0.16);
+  color: #63ea84;
+}
+
+.cmc-tag--sub {
+  background: rgba(255, 45, 141, 0.18);
+  color: #ff98c8;
+}
+
+.cmc-tag--trap {
+  background: rgba(255, 92, 124, 0.18);
+  color: #ff8ea5;
+}
+
+.cmc-cell-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-cell-primary {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: #ffffff;
+}
+
+.cmc-cell-sub {
+  font-size: 0.75rem;
+  color: rgba(186, 199, 236, 0.8);
+  white-space: nowrap;
+}
+
+.cmc-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 0.83rem;
+}
+
+.cmc-delta--up { color: #30d158; }
+.cmc-delta--down { color: #ff5c7c; }
+.cmc-delta--flat { color: rgba(186, 198, 236, 0.72); }
+
+.cmc-ship-badge {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+.cmc-ship-badge--high { color: #30d158; }
+.cmc-ship-badge--mid { color: #ffb340; }
+.cmc-ship-badge--low { color: #ff5c7c; }
+
+/* CMC Circulating Supply -> KV-Cache Supply Reuse Bar */
+.cmc-supply {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 122px;
+}
+
+.cmc-supply__top {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f4f6ff;
+}
+
+.cmc-supply__top span {
+  font-size: 0.69rem;
+  color: rgba(180, 194, 232, 0.68);
+  font-weight: 600;
+}
+
+.cmc-supply-track {
+  width: 118px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+  overflow: hidden;
+  display: flex;
+}
+
+.cmc-supply-fill--cached { background: #30d158; }
+.cmc-supply-fill--fresh { background: #4c73ff; }
+.cmc-supply-fill--completion { background: #ff4fa3; }
+.cmc-supply-fill--reasoning { background: #ffb340; }
+
+/* Inline Tokenomics Dissection Drawer */
+.cmc-drawer-row td {
+  padding: 0 !important;
+  background: #0b1020;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.18);
+  text-align: left !important;
+}
+
+.cmc-drawer {
+  padding: 18px 20px;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 0.95fr;
+  gap: 0;
+}
+
+.cmc-drawer__col {
+  padding: 4px 18px;
+  border-right: 1px solid rgba(169, 185, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cmc-drawer__col:first-child {
+  padding-left: 0;
+}
+
+.cmc-drawer__col:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.cmc-drawer__h {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #b7c6ff;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cmc-drawer__kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cmc-drawer__kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cmc-drawer__kv span {
+  font-size: 0.71rem;
+  color: rgba(180, 194, 232, 0.68);
+}
+
+.cmc-drawer__kv strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.84rem;
+  color: #ffffff;
+}
+
+.cmc-pillar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cmc-pillar-item {
+  display: grid;
+  grid-template-columns: 112px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: rgba(214, 224, 255, 0.86);
+}
+
+.cmc-pillar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+  overflow: hidden;
+}
+
+.cmc-pillar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #4c73ff;
+}
+
+.cmc-pillar-fill--green { background: #30d158; }
+
+.cmc-pillar-pts {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-weight: 700;
+  color: #eef2ff;
+}
+
+.cmc-drawer__takehome {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: rgba(214, 224, 255, 0.86);
+}
+
+.cmc-drawer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: auto;
+}
+
+.cmc-drawer__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #ffffff;
+  background: rgba(40, 73, 188, 0.34);
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  padding: 6px 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  transition: background 140ms ease;
+}
+
+.cmc-drawer__link:hover {
+  background: #2849bc;
+}
+
+.cmc-empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: rgba(202, 214, 248, 0.82);
+}
+
+.cmc-empty h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  color: #ffffff;
+}
+
+.cmc-empty p {
+  margin: 0 0 14px;
+  font-size: 0.85rem;
+}
+
+.cmc-table-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 16px;
+  background: #0b0f1b;
+  border-top: 1px solid rgba(169, 185, 255, 0.14);
+  font-size: 0.76rem;
+  color: rgba(186, 198, 236, 0.76);
+}
+
+.cmc-table-foot code {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  color: #a9b9ff;
+}
+
+/* ------------------------------------------------------------------ */
+/* 6. Tokenomics Model Reference & Analytics Bridge (Studio Blush)    */
+/* ------------------------------------------------------------------ */
+.cmc-bridge {
+  padding: 20px 0 56px;
+}
+
+.cmc-bridge__box {
+  border-top: 1px solid rgba(51, 9, 31, 0.14);
+  padding-top: 24px;
+}
+
+.cmc-bridge__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.cmc-bridge__head h2 {
+  font-family: var(--font-studio-display, 'Fredoka', sans-serif);
+  font-size: 1.35rem;
+  margin: 0 0 4px;
+  color: var(--studio-plum, #33091f);
+}
+
+.cmc-bridge__head p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: rgba(51, 9, 31, 0.78);
+  max-width: 68ch;
+}
+
+.cmc-formula-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #080b14;
+  border: 1px solid rgba(169, 185, 255, 0.18);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+
+.cmc-formula {
+  color: #f4f6ff;
+  padding: 16px 18px;
+  border-right: 1px solid rgba(169, 185, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cmc-formula:last-child {
+  border-right: 0;
+}
+
+.cmc-formula h3 {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.cmc-formula code {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  color: #5ce67e;
+  background: rgba(48, 209, 88, 0.1);
+  padding: 4px 7px;
+  border-radius: 6px;
+  display: inline-block;
+  width: fit-content;
+}
+
+.cmc-formula p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: rgba(196, 208, 242, 0.78);
+}
+
+.cmc-analytics-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid rgba(51, 9, 31, 0.1);
+}
+
+.cmc-analytics-links span {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: rgba(51, 9, 31, 0.72);
+  margin-right: 4px;
+}
+
+.cmc-analytics-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff0f7;
+  border: 1px solid rgba(51, 9, 31, 0.16);
+  color: var(--studio-plum, #33091f);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-decoration: none;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.cmc-analytics-pill:hover {
+  background: #ff2d8d;
+  border-color: #ef156c;
+  color: #ffffff;
+}
+
+@keyframes cmc-spin-anim {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.cmc-spin {
+  animation: cmc-spin-anim 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmc-spin {
+    animation: none;
+  }
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1120px) {
+  .cmc-bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cmc-formula-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cmc-formula {
+    border-bottom: 1px solid rgba(169, 185, 255, 0.12);
+  }
+  .cmc-drawer {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .cmc-drawer__col {
+    padding: 0 0 14px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(169, 185, 255, 0.14);
+  }
+  .cmc-drawer__col:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 680px) {
+  .cmc-head {
+    padding: 14px 0 12px;
+  }
+  .cmc-head__lede {
+    font-size: 0.84rem;
+  }
+  .cmc-bento {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-bottom: 4px;
+    margin-bottom: 12px;
+    scrollbar-width: none;
+  }
+  .cmc-bento::-webkit-scrollbar {
+    display: none;
+  }
+  .cmc-bento .cmc-plate {
+    flex: 0 0 82%;
+    scroll-snap-align: start;
+    padding: 12px 13px;
+    gap: 8px;
+  }
+  .cmc-toolbar {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .cmc-tools-right {
+    width: 100%;
+  }
+  .cmc-search {
+    flex: 1 1 150px;
+  }
+  .cmc-search input {
+    width: 100%;
+  }
+  .cmc-table {
+    min-width: 820px;
+  }
+  .cmc-table thead th,
+  .cmc-table tbody td {
+    padding: 10px 8px;
+  }
+  .cmc-col-star {
+    display: none;
+  }
+  .cmc-col-rank {
+    width: 34px !important;
+    padding-left: 8px !important;
+    padding-right: 4px !important;
+  }
+  .cmc-asset {
+    min-width: 162px;
+    gap: 7px;
+  }
+  .cmc-monogram {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    font-size: 0.64rem;
+  }
+  .cmc-asset__name {
+    font-size: 0.8rem;
+  }
+  .cmc-asset__ticker {
+    display: none;
+  }
+  .cmc-formula-grid {
+    grid-template-columns: 1fr;
+  }
+  .cmc-formula {
+    border-right: 0;
+  }
+  .cmc-formula:last-child {
+    border-bottom: 0;
+  }
+  .cmc-ribbon__right .cmc-live-pill {
+    display: none;
+  }
+  .cmc-omni-trigger span {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 7. Market Omnibox, Cross-Provider Venues, Detail & Hub Extensions  */
+/* ------------------------------------------------------------------ */
+.cmc-ribbon__link-inline {
+  text-decoration: none;
+  transition: color 140ms ease;
+}
+
+.cmc-ribbon__link-inline:hover {
+  color: #ffffff;
+}
+
+.cmc-inline-link {
+  color: #2849bc;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cmc-plate__badge-link {
+  text-decoration: none;
+}
+
+.cmc-plate__badge-link:hover {
+  background: rgba(169, 185, 255, 0.24);
+  color: #ffffff;
+}
+
+.cmc-dom-prov--link {
+  text-decoration: none;
+  padding: 2px 4px;
+  margin: 0 -4px;
+  border-radius: 6px;
+}
+
+.cmc-dom-prov--link:hover {
+  background: rgba(169, 185, 255, 0.1);
+}
+
+.cmc-asset__name-link {
+  text-decoration: none;
+}
+
+.cmc-asset__name-link:hover {
+  color: #ff8bc3;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cmc-tag--venues {
+  background: rgba(40, 73, 188, 0.36);
+  color: #c2d1ff;
+}
+
+.cmc-drawer__link--primary {
+  background: #ff2d8d;
+  border-color: #ef156c;
+}
+
+.cmc-drawer__link--primary:hover {
+  background: #ef156c;
+}
+
+.cmc-venue-table {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cmc-venue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  text-decoration: none;
+  color: #f4f6ff;
+  transition: background 140ms ease;
+}
+
+.cmc-venue-row:hover {
+  background: rgba(40, 73, 188, 0.28);
+}
+
+.cmc-venue-row__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmc-venue-row__left strong {
+  display: block;
+  font-size: 0.8rem;
+}
+
+.cmc-venue-row__left small {
+  display: block;
+  font-size: 0.7rem;
+  color: rgba(186, 198, 236, 0.72);
+}
+
+.cmc-venue-row__stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  color: #b7c6ff;
+}
+
+.cmc-omni-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(226, 234, 255, 0.86);
+  font-family: inherit;
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cmc-omni-trigger:hover {
+  background: rgba(169, 185, 255, 0.14);
+  color: #ffffff;
+}
+
+.cmc-omni-trigger kbd {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.67rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #eef2ff;
+}
+
+.cmc-omni-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(6, 8, 16, 0.68);
+  display: grid;
+  place-items: start center;
+  padding: 12vh 16px 24px;
+}
+
+.cmc-omni-dialog {
+  width: min(640px, 100%);
+  background: #080b14;
+  color: #f4f6ff;
+  border: 1px solid rgba(169, 185, 255, 0.28);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.cmc-omni-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.16);
+  color: rgba(190, 202, 238, 0.76);
+}
+
+.cmc-omni-input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.cmc-omni-input::placeholder {
+  color: rgba(186, 198, 236, 0.62);
+}
+
+.cmc-omni-esc {
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d6e0ff;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.68rem;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cmc-omni-list {
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmc-omni-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: rgba(186, 198, 236, 0.72);
+  font-size: 0.85rem;
+}
+
+.cmc-omni-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #f4f6ff;
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmc-omni-item.is-selected {
+  background: rgba(40, 73, 188, 0.34);
+}
+
+.cmc-omni-item__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.cmc-omni-item__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cmc-omni-item__copy strong {
+  font-size: 0.85rem;
+  color: #ffffff;
+}
+
+.cmc-omni-item__copy em {
+  font-style: normal;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  color: #ff8bc3;
+  margin-left: 6px;
+}
+
+.cmc-omni-item__copy span {
+  font-size: 0.74rem;
+  color: rgba(186, 198, 236, 0.74);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmc-omni-item__group {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.68rem;
+  color: rgba(169, 185, 255, 0.78);
+  flex-shrink: 0;
+}
+
+/* Detail Pages (/models/[slug], /providers/[id]) */
+.cmc-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 0 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: rgba(51, 9, 31, 0.68);
+}
+
+.cmc-breadcrumb a {
+  color: var(--studio-plum, #33091f);
+  text-decoration: none;
+}
+
+.cmc-breadcrumb a:hover {
+  color: #ff2d8d;
+}
+
+.cmc-detail-grid {
+  display: grid;
+  grid-template-columns: 350px minmax(0, 1fr);
+  gap: 18px;
+  padding: 12px 0 48px;
+}
+
+.cmc-detail-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.cmc-code-block {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: #04060c;
+  border: 1px solid rgba(169, 185, 255, 0.16);
+  color: #a9b9ff;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+.cmc-catalog-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.cmc-catalog-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(169, 185, 255, 0.1);
+  border: 1px solid rgba(169, 185, 255, 0.16);
+  color: #e6ecff;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  text-decoration: none;
+}
+
+.cmc-catalog-chip:hover {
+  background: rgba(40, 73, 188, 0.34);
+  color: #ffffff;
+}
+
+@media (max-width: 980px) {
+  .cmc-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Unified CMC Market Sub-Navigation Bar */
+.cmc-subnav {
+  background: rgba(8, 11, 20, 0.94);
+  border-bottom: 1px solid rgba(169, 185, 255, 0.14);
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+}
+
+.cmc-subnav__inner {
+  width: 100%;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 0 clamp(14px, 3vw, 36px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cmc-subnav__tools {
+  position: relative;
+  margin-left: auto;
+}
+
+.cmc-subnav__tools-btn {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.cmc-subnav__popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  width: 540px;
+  max-width: calc(100vw - 32px);
+  padding: 10px;
+  border-radius: 14px;
+  background: #0b1020;
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.52);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  z-index: 60;
+}
+
+.cmc-subnav__popover-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  text-decoration: none;
+  color: #edf2ff;
+  transition: background 110ms ease;
+}
+
+.cmc-subnav__popover-item:hover,
+.cmc-subnav__popover-item.is-active {
+  background: rgba(255, 45, 141, 0.16);
+}
+
+.cmc-subnav__popover-item strong {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.cmc-subnav__popover-item span {
+  font-size: 0.74rem;
+  color: rgba(186, 199, 236, 0.78);
+}
+
+@media (max-width: 680px) {
+  .cmc-subnav__popover {
+    grid-template-columns: 1fr;
+    left: 0;
+    right: auto;
+  }
+}
+
+.cmc-subnav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 13px;
+  color: rgba(202, 214, 248, 0.78);
+  text-decoration: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.cmc-subnav__link:hover {
+  color: #ffffff;
+}
+
+.cmc-subnav__link.is-active {
+  color: #ffffff;
+  border-bottom-color: #ff2d8d;
+}
+
+.cmc-subnav__count {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+  color: #c5d4ff;
+}
+
+.cmc-subnav__link.is-active .cmc-subnav__count {
+  background: rgba(255, 45, 141, 0.24);
+  color: #ff9bc8;
+}
+
+/* Interactive Multi-Metric Market Chart */
+.cmc-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cmc-chart__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cmc-chart__readout {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  color: rgba(196, 208, 244, 0.78);
+}
+
+.cmc-chart__readout strong {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.cmc-chart__canvas {
+  width: 100%;
+  border-radius: 11px;
+  background: rgba(4, 6, 12, 0.64);
+  border: 1px solid rgba(169, 185, 255, 0.12);
+  padding: 8px 6px 2px;
+}
+
+.cmc-chart__empty {
+  padding: 40px 16px;
+  text-align: center;
+  border-radius: 11px;
+  background: rgba(4, 6, 12, 0.55);
+  border: 1px dashed rgba(169, 185, 255, 0.2);
+  color: rgba(186, 198, 236, 0.72);
+  font-size: 0.84rem;
+}
+
+/* CoinMarketCap-style Run-Cost Converter */
+.cmc-converter__input-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #04060c;
+  border: 1px solid rgba(169, 185, 255, 0.2);
+}
+
+.cmc-converter__label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: rgba(196, 208, 244, 0.82);
+}
+
+.cmc-converter__input {
+  width: 108px;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  text-align: right;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.96rem;
+  font-weight: 800;
+  outline: none;
+}
+
+.cmc-converter__presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cmc-converter__preset {
+  border: 1px solid rgba(169, 185, 255, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(214, 224, 255, 0.88);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cmc-converter__preset.is-active {
+  background: rgba(255, 45, 141, 0.22);
+  border-color: rgba(255, 45, 141, 0.55);
+  color: #ffffff;
+}
+
+.cmc-converter__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-top: 1px solid rgba(169, 185, 255, 0.14);
+}
+
+.cmc-converter__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.1);
+}
+
+.cmc-converter__row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.cmc-converter__venue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cmc-converter__vname {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.cmc-converter__vmeta {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  color: rgba(186, 199, 236, 0.8);
+}
+
+.cmc-converter__output {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.cmc-converter__output strong {
+  font-size: 0.86rem;
+  color: #5ce67e;
+}
+
+.cmc-converter__output span {
+  font-size: 0.74rem;
+  color: rgba(186, 199, 236, 0.78);
+}
+
+/* Global Charts & Categories Layouts */
+.cmc-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding-bottom: 44px;
+}
+
+.cmc-charts-grid__full {
+  grid-column: 1 / -1;
+}
+
+.cmc-waste-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cmc-waste-bar__row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cmc-waste-bar__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 0.79rem;
+  color: rgba(214, 224, 255, 0.88);
+}
+
+.cmc-waste-bar__head strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.cmc-waste-bar__track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+  overflow: hidden;
+  display: flex;
+}
+
+.cmc-cat-top-models {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cmc-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.12);
+  border: 1px solid rgba(169, 185, 255, 0.18);
+  color: #edf2ff;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.cmc-cat-pill:hover {
+  background: rgba(255, 45, 141, 0.22);
+  border-color: rgba(255, 45, 141, 0.5);
+  color: #ffffff;
+}
+
+@media (max-width: 980px) {
+  .cmc-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Global Converter Controls, Season Index Meter & Proportional Market Heatmap */
+.cmc-converter-controls {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.cmc-season-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.cmc-season-meter__labels {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.75rem;
+  color: rgba(196, 208, 244, 0.78);
+}
+
+.cmc-season-meter__labels strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  color: #ffffff;
+}
+
+.cmc-season-meter__track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4c73ff 0%, #ff2d8d 50%, #30d158 100%);
+}
+
+.cmc-season-meter__pin {
+  position: absolute;
+  top: -3px;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 3px solid #080b14;
+}
+
+.cmc-heatmap-board {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: #080b14;
+  border: 1px solid rgba(169, 185, 255, 0.16);
+}
+
+.cmc-heatmap-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(169, 185, 255, 0.25);
+  color: #ffffff;
+  text-decoration: none;
+  transition: filter 130ms ease, border-color 130ms ease;
+  min-width: 170px;
+}
+
+.cmc-heatmap-tile:hover {
+  filter: brightness(1.09);
+  border-color: rgba(255, 255, 255, 0.52);
+}
+
+.cmc-heatmap-tile__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-heatmap-tile__ticker {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.cmc-heatmap-tile__share {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: rgba(235, 242, 255, 0.84);
+}
+
+.cmc-heatmap-tile__title {
+  font-family: var(--font-studio-display, Fredoka, sans-serif);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.cmc-heatmap-tile__metric {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.cmc-heatmap-tile__sub {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.75rem;
+  color: rgba(235, 242, 255, 0.84);
+}
+
+.cmc-heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #33091f;
+}
+
+.cmc-heatmap-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmc-heatmap-legend i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+/* Shared Pill Tabs & Segmented Window/Metric Controls across CMC Sub-Pages */
+.cmc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(51, 9, 31, 0.16);
+  background: #ffffff;
+  color: #33091f;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.cmc-pill:hover {
+  background: #ffe7f3;
+  border-color: rgba(212, 19, 104, 0.42);
+}
+
+.cmc-pill.is-active {
+  background: #080b14;
+  border-color: #080b14;
+  color: #ffffff;
+}
+
+.cmc-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 11px;
+  background: #080b14;
+  border: 1px solid rgba(169, 185, 255, 0.2);
+  gap: 2px;
+}
+
+.cmc-segmented button {
+  border: 0;
+  background: transparent;
+  color: rgba(202, 214, 248, 0.78);
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.cmc-segmented button:hover {
+  color: #ffffff;
+}
+
+.cmc-segmented button.is-active {
+  background: #d41368;
+  color: #ffffff;
+}
+
+/* Interactive Charting Primitives (Donut, Dual-Axis, Scatter, Horizontal & Stacked Bars) */
+.cmc-viz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cmc-chart-inline-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  color: rgba(202, 214, 248, 0.82);
+}
+
+.cmc-chart-inline-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cmc-chart-inline-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.cmc-donut-layout {
+  display: grid;
+  grid-template-columns: 186px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.cmc-donut-svg-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cmc-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmc-donut-legend__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  text-decoration: none;
+  color: #e6ecff;
+  font-size: 0.8rem;
+  transition: background 110ms ease;
+}
+
+.cmc-donut-legend__row.is-focused,
+.cmc-donut-legend__row:hover {
+  background: rgba(169, 185, 255, 0.14);
+}
+
+.cmc-donut-legend__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.cmc-donut-legend__left i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.cmc-donut-legend__right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.cmc-donut-legend__right strong {
+  color: #ffffff;
+  font-size: 0.8rem;
+}
+
+.cmc-donut-legend__right small {
+  color: rgba(186, 199, 236, 0.76);
+  font-size: 0.74rem;
+}
+
+.cmc-hbar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cmc-hbar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cmc-hbar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.cmc-hbar-label {
+  color: #edf2ff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+a.cmc-hbar-label:hover {
+  color: #ff8bc3;
+}
+
+.cmc-hbar-val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-hbar-val strong {
+  color: #ffffff;
+  font-size: 0.8rem;
+}
+
+.cmc-hbar-val small {
+  color: rgba(186, 199, 236, 0.76);
+  font-size: 0.74rem;
+}
+
+.cmc-hbar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+  overflow: hidden;
+  display: flex;
+}
+
+.cmc-hbar-track--stacked {
+  height: 12px;
+  gap: 1px;
+}
+
+.cmc-hbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+
+@media (max-width: 640px) {
+  .cmc-donut-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Zero-Flicker State & Panel Transition Stabilization */
+@keyframes cmc-fade-in {
+  from {
+    opacity: 0.88;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.cmc-wrap {
+  animation: cmc-fade-in 140ms ease-out;
+}
+
+.cmc-plate,
+.cmc-table-plate,
+.cmc-chart__canvas {
+  contain: layout style;
+}
+
+.cmc-table-plate {
+  transition: opacity 150ms ease;
+}
+
+.cmc-table-plate.is-updating {
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmc-wrap {
+    animation: none;
+  }
+  .cmc-table-plate,
+  .cmc-pill,
+  .cmc-segmented button,
+  .cmc-hbar-fill,
+  .cmc-heatmap-tile,
+  .cmc-waterfall-step,
+  .cmc-dissection-fill {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 8. Independent Model Tokenomics Pedagogy & Visual Storytelling     */
+/* ------------------------------------------------------------------ */
+.cmc-sibling-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  margin: 4px 0 14px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: rgba(8, 11, 20, 0.07);
+  border: 1px solid rgba(51, 9, 31, 0.14);
+}
+
+.cmc-sibling-strip__label {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: rgba(51, 9, 31, 0.78);
+  white-space: nowrap;
+}
+
+.cmc-sibling-strip__list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+}
+
+.cmc-sibling-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(51, 9, 31, 0.16);
+  color: #1c0814;
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 700;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.cmc-sibling-pill:hover {
+  background: #ffffff;
+  border-color: rgba(212, 19, 104, 0.45);
+}
+
+.cmc-sibling-pill.is-active {
+  background: #080b14;
+  border-color: #080b14;
+  color: #ffffff;
+}
+
+.cmc-sibling-pill__rank {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  color: #d41368;
+}
+
+.cmc-sibling-pill.is-active .cmc-sibling-pill__rank {
+  color: #ff8bc3;
+}
+
+.cmc-sibling-pill__vel {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.73rem;
+  opacity: 0.78;
+}
+
+.cmc-sibling-strip__cta {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #b80f59;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.cmc-sibling-strip__cta:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cmc-story-verdict {
+  gap: 14px;
+}
+
+.cmc-story-verdict__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cmc-story-verdict__badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cmc-story-verdict__prose {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.56;
+  color: #e8eeff;
+}
+
+.cmc-story-verdict__prose strong {
+  color: #ffffff;
+}
+
+.cmc-story-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(169, 185, 255, 0.14);
+}
+
+.cmc-story-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 10px;
+  border-right: 1px solid rgba(169, 185, 255, 0.12);
+}
+
+.cmc-story-kpi:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.cmc-story-kpi__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: rgba(196, 209, 245, 0.84);
+}
+
+.cmc-story-kpi__val {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.cmc-story-kpi__why {
+  font-size: 0.75rem;
+  line-height: 1.38;
+  color: rgba(186, 199, 236, 0.8);
+}
+
+.cmc-story-chart-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.cmc-story-sub {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.42;
+  color: rgba(196, 209, 245, 0.82);
+}
+
+/* Chapter 3: Valuation Waterfall Bridge */
+.cmc-waterfall-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.cmc-waterfall-step {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(169, 185, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+  color: #eef2ff;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.cmc-waterfall-step:hover,
+.cmc-waterfall-step.is-active {
+  background: rgba(169, 185, 255, 0.1);
+  border-color: rgba(255, 139, 195, 0.55);
+}
+
+.cmc-waterfall-step__head {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: rgba(206, 218, 250, 0.88);
+}
+
+.cmc-waterfall-step__bar-wrap {
+  height: 74px;
+  display: flex;
+  align-items: flex-end;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.14);
+}
+
+.cmc-waterfall-step__bar {
+  width: 100%;
+  border-radius: 6px 6px 2px 2px;
+  min-height: 10px;
+  transition: height 200ms ease;
+}
+
+.cmc-waterfall-step__val {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.cmc-waterfall-step__pct {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  color: rgba(190, 204, 240, 0.84);
+}
+
+.cmc-story-callout {
+  margin-top: 6px;
+  padding: 11px 14px;
+  border-left: 3px solid #30d158;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 0 10px 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmc-story-callout strong {
+  font-size: 0.84rem;
+  color: #ffffff;
+}
+
+.cmc-story-callout p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.48;
+  color: rgba(208, 219, 248, 0.88);
+}
+
+/* Chapter 4: 5-Pillar Velocity Anatomy */
+.cmc-dissection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.cmc-dissection-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cmc-dissection-row__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cmc-dissection-row__title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.cmc-dissection-row__pts {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  color: rgba(204, 216, 248, 0.86);
+}
+
+.cmc-dissection-row__pts strong {
+  color: #ffffff;
+}
+
+.cmc-dissection-row__pts small {
+  color: #ff8bc3;
+  font-size: 0.75rem;
+}
+
+.cmc-dissection-track {
+  position: relative;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+}
+
+.cmc-dissection-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+
+.cmc-dissection-fleet-pin {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(8, 11, 20, 0.7);
+  pointer-events: auto;
+}
+
+.cmc-dissection-row__detail {
+  margin: 0;
+  font-size: 0.77rem;
+  line-height: 1.4;
+  color: rgba(188, 201, 238, 0.82);
+}
+
+/* Chapter 5: 40-Turn Workday Waffle & p50 -> p95 Whisker */
+.cmc-waffle {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cmc-waffle__cell {
+  height: 18px;
+  border-radius: 4px;
+}
+
+.cmc-waffle__cell.is-shipped {
+  background: #30d158;
+}
+
+.cmc-waffle__cell.is-retry {
+  background: #ff5c7c;
+}
+
+.cmc-waffle-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: rgba(204, 216, 248, 0.88);
+}
+
+.cmc-waffle-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmc-waffle-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.cmc-waffle-legend strong {
+  color: #ffffff;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-whisker-box {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(169, 185, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cmc-whisker-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: rgba(204, 216, 248, 0.86);
+}
+
+.cmc-whisker-head strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.cmc-whisker-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(169, 185, 255, 0.14);
+}
+
+.cmc-whisker-range {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #30d158, #ffb340 55%, #ff5c7c);
+}
+
+.cmc-whisker-dot {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #080b14;
+}
+
+.cmc-whisker-dot--p50 {
+  background: #30d158;
+}
+
+.cmc-whisker-dot--p95 {
+  background: #ff5c7c;
+}
+
+@media (max-width: 780px) {
+  .cmc-story-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cmc-story-kpi {
+    border-right: 0;
+    padding-right: 0;
+  }
+  .cmc-waterfall-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cmc-waffle {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
+/* Sticky Left Asset Sheet on Desktop */
+@media (min-width: 1020px) {
+  .cmc-detail-col--sticky {
+    position: sticky;
+    top: 104px;
+    align-self: start;
+  }
+}
+
+.cmc-story-anchor {
+  scroll-margin-top: 110px;
+}
+
+.cmc-sibling-strip__label kbd {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(8, 11, 20, 0.12);
+  color: #1c0814;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+/* Editorial Chapter Jump Rail */
+.cmc-chapter-rail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 11px;
+  background: rgba(8, 11, 20, 0.06);
+  border: 1px solid rgba(51, 9, 31, 0.12);
+}
+
+.cmc-chapter-rail a {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #2b091b;
+  text-decoration: none;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.cmc-chapter-rail a:hover {
+  background: #080b14;
+  color: #ffffff;
+}
+
+/* Anatomy of One Average Turn Strip */
+.cmc-turn-anatomy {
+  padding-top: 12px;
+  border-top: 1px solid rgba(169, 185, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cmc-turn-anatomy__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: rgba(202, 214, 248, 0.86);
+}
+
+.cmc-turn-anatomy__head strong {
+  color: #5ce67e;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-turn-anatomy__bar {
+  display: flex;
+  height: 11px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(169, 185, 255, 0.14);
+  gap: 2px;
+}
+
+.cmc-turn-anatomy__bar span {
+  height: 100%;
+  border-radius: 2px;
+}
+
+.cmc-turn-anatomy__legend {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  font-size: 0.76rem;
+  color: rgba(194, 207, 242, 0.86);
+}
+
+.cmc-turn-anatomy__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmc-turn-anatomy__legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.cmc-turn-anatomy__legend strong {
+  color: #ffffff;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 5-Axis Peer & Fleet Radar */
+.cmc-radar-peers {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cmc-radar-peers__label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: rgba(190, 203, 240, 0.8);
+}
+
+.cmc-radar-peer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(169, 185, 255, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  color: #dde5ff;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.cmc-radar-peer-btn small {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.cmc-radar-peer-btn:hover {
+  background: rgba(169, 185, 255, 0.14);
+  color: #ffffff;
+}
+
+.cmc-radar-peer-btn.is-active {
+  background: #2849bc;
+  border-color: #6b8eff;
+  color: #ffffff;
+}
+
+.cmc-radar-layout {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+
+.cmc-radar-svg-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cmc-radar-deltas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cmc-radar-delta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.12);
+}
+
+.cmc-radar-delta-row:last-child {
+  border-bottom: 0;
+}
+
+.cmc-radar-delta-row__name {
+  font-size: 0.81rem;
+  font-weight: 700;
+  color: #e6ecff;
+}
+
+.cmc-radar-delta-row__nums {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmc-radar-delta-row__nums strong {
+  color: #ffffff;
+  font-size: 0.84rem;
+}
+
+.cmc-radar-delta-chip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(169, 185, 255, 0.14);
+  color: #d0dcff;
+}
+
+.cmc-radar-delta-chip.is-up {
+  background: rgba(48, 209, 88, 0.18);
+  color: #6df08e;
+}
+
+.cmc-radar-delta-chip.is-down {
+  background: rgba(255, 92, 124, 0.18);
+  color: #ff8aa2;
+}
+
+/* Interactive What-If Optimization Sandbox */
+.cmc-sim-presets {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cmc-sim-preset {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(169, 185, 255, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  color: #dbe4ff;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.cmc-sim-preset:hover {
+  background: rgba(169, 185, 255, 0.14);
+  color: #ffffff;
+}
+
+.cmc-sim-preset.is-active {
+  background: #d41368;
+  border-color: #ff62b0;
+  color: #ffffff;
+}
+
+.cmc-sim-sliders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.cmc-sim-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cmc-sim-slider__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: rgba(202, 214, 248, 0.88);
+}
+
+.cmc-sim-slider__head strong {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.cmc-sim-slider__head small {
+  color: rgba(182, 196, 236, 0.76);
+  font-weight: 500;
+}
+
+.cmc-sim-slider input[type='range'] {
+  width: 100%;
+  accent-color: #ff4fa3;
+  cursor: pointer;
+}
+
+.cmc-sim-outcomes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(169, 185, 255, 0.14);
+}
+
+.cmc-sim-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 10px;
+  border-right: 1px solid rgba(169, 185, 255, 0.12);
+}
+
+.cmc-sim-outcome:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.cmc-sim-outcome__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: rgba(196, 209, 245, 0.82);
+}
+
+.cmc-sim-outcome__val {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.cmc-sim-outcome__val em {
+  font-style: normal;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(196, 209, 245, 0.78);
+  margin-left: 3px;
+}
+
+.cmc-sim-outcome__delta {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  color: rgba(196, 209, 245, 0.82);
+}
+
+.cmc-sim-outcome__delta.is-up {
+  color: #6df08e;
+}
+
+.cmc-sim-outcome__delta.is-down {
+  color: #ff8aa2;
+}
+
+@media (max-width: 860px) {
+  .cmc-radar-layout {
+    grid-template-columns: 1fr;
+  }
+  .cmc-sim-sliders {
+    grid-template-columns: 1fr;
+  }
+  .cmc-sim-outcomes {
+    grid-template-columns: 1fr;
+  }
+  .cmc-sim-outcome {
+    border-right: 0;
+    padding-right: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 9. AI Coding Harness Leaderboard & Interactive MCP Sync Studio     */
+/* ------------------------------------------------------------------ */
+.cmc-mcp-endpoint-code {
+  display: block;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(169, 185, 255, 0.22);
+  color: #ff8bc3;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.84rem;
+  font-weight: 700;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.cmc-select {
+  border: 1px solid rgba(51, 9, 31, 0.2);
+  background: rgba(255, 255, 255, 0.88);
+  color: #1c0814;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.cmc-mcp-studio {
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.cmc-mcp-families {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(169, 185, 255, 0.14);
+  border-bottom: 1px solid rgba(169, 185, 255, 0.14);
+}
+
+.cmc-mcp-family-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px 12px;
+}
+
+.cmc-mcp-family-row__label {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: rgba(192, 205, 242, 0.8);
+  padding-top: 6px;
+}
+
+.cmc-mcp-family-row__pills {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cmc-mcp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.cmc-mcp-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.cmc-code-block--mcp {
+  min-height: 150px;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.cmc-mcp-options-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cmc-mcp-meta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.14);
+}
+
+.cmc-mcp-meta-card strong {
+  color: #ffffff;
+  font-size: 0.94rem;
+}
+
+.cmc-mcp-meta-card p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.46;
+  color: rgba(202, 214, 248, 0.86);
+}
+
+.cmc-mcp-meta-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cmc-mcp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cmc-mcp-field label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: rgba(202, 214, 248, 0.86);
+}
+
+.cmc-mcp-field input {
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.8rem;
+}
+
+.cmc-mcp-field input::placeholder {
+  color: rgba(182, 196, 236, 0.56);
+}
+
+.cmc-mcp-privacy-box {
+  padding: 11px 13px;
+  border-left: 3px solid #30d158;
+  background: rgba(48, 209, 88, 0.08);
+  border-radius: 0 10px 10px 0;
+  font-size: 0.78rem;
+  line-height: 1.48;
+  color: rgba(216, 226, 252, 0.9);
+}
+
+.cmc-mcp-privacy-box strong {
+  color: #ffffff;
+}
+
+.cmc-mcp-privacy-box ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (max-width: 860px) {
+  .cmc-mcp-studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .cmc-mcp-family-row {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+}

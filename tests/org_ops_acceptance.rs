@@ -68,6 +68,8 @@ fn make_turn(
         timestamp_ms: ts_ms,
         provider: provider.to_string(),
         model: model.to_string(),
+        harness: "heav3ns-code".to_string(),
+        harness_version: "16.4.9".to_string(),
         runtime_version: "1.1.2".to_string(),
         app_version: "16.4.9".to_string(),
         arch: "arm64".to_string(),

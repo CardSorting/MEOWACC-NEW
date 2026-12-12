@@ -25,8 +25,25 @@ export function StudioFooter() {
           </div>
           <div>
             <h2>Studio</h2>
-            <Link href="/#catalog">All releases</Link>
-            <Link href="/rankings">Velocity rankings</Link>
+            <Link href="/">Tokenomics rankings</Link>
+            <Link href="/providers">Provider exchanges (65)</Link>
+            <Link href="/categories">Tokenomics categories</Link>
+            <Link href="/protocols">Wire protocols &amp; runtimes</Link>
+            <Link href="/meow10">MEOW-10 benchmark index</Link>
+            <Link href="/movers">Gainers &amp; cap inversions</Link>
+            <Link href="/new">Newly observed models</Link>
+            <Link href="/screener">Execution pair screener</Link>
+            <Link href="/signals">Quantitative signals</Link>
+            <Link href="/heatmap">Market heatmap</Link>
+            <Link href="/charts">Global market charts</Link>
+            <Link href="/converter">Workload converter</Link>
+            <Link href="/watchlist">Watchlist &amp; fleet simulator</Link>
+            <Link href="/compare">Compare models</Link>
+            <Link href="/snapshots">Historical snapshots</Link>
+            <Link href="/widgets">Embeddable SVG widgets</Link>
+            <Link href="/methodology">Methodology &amp; glossary</Link>
+            <Link href="/analytics">Telemetry analytics</Link>
+            <Link href="/releases">All releases</Link>
             <Link href="/ops">Org ops &amp; accounting</Link>
             <Link href="/account">Account &amp; workspaces</Link>
             <Link href="/settings">Dashboard settings</Link>

@@ -302,7 +302,7 @@ export function RankingLedger({
                   Preview Pro Desk
                 </button>
               )}
-              <Link href="/rankings/desk" className="tier-action-link">
+              <Link href="/analytics/desk" className="tier-action-link">
                 Desk access →
               </Link>
             </div>
@@ -747,7 +747,7 @@ export function RankingLedger({
                                       Preview Pro Desk
                                     </button>
                                   )}
-                                  <Link href="/rankings/desk" className="drawer-gate-link">
+                                  <Link href="/analytics/desk" className="drawer-gate-link">
                                     Compare tiers &amp; Desk Key →
                                   </Link>
                                 </div>

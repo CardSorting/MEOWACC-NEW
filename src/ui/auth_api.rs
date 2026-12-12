@@ -155,7 +155,7 @@ async fn session_status_handler(
     State(service): State<StudioService>,
     headers: HeaderMap,
 ) -> Response {
-    match extract_auth_principal(&service, &headers, &Method::GET) {
+    let mut resp = match extract_auth_principal(&service, &headers, &Method::GET) {
         Ok(principal) => match service.auth_get_me(&principal) {
             Ok((account, workspaces)) => {
                 let active_tier = workspaces
@@ -186,7 +186,12 @@ async fn session_status_handler(
             Err(_) => (StatusCode::OK, Json(json!({ "authenticated": false }))).into_response(),
         },
         Err(_) => (StatusCode::OK, Json(json!({ "authenticated": false }))).into_response(),
-    }
+    };
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    resp
 }
 
 async fn me_handler(State(service): State<StudioService>, headers: HeaderMap) -> Response {

@@ -50,6 +50,8 @@ fn sample_event(
         timestamp_ms: ts_ms,
         provider: provider.to_string(),
         model: model.to_string(),
+        harness: "heav3ns-code".to_string(),
+        harness_version: "16.4.9".to_string(),
         runtime_version: "1.1.2".to_string(),
         app_version: "16.4.9".to_string(),
         arch: "arm64".to_string(),
@@ -1222,7 +1224,7 @@ fn sharded_glxb_v2_curated_and_event_export_roundtrip() {
         .export_curated_sharded_jsonb(&out_dir, 4)
         .expect("export sharded glxb bundle");
     assert_eq!(manifest.format, "GLXB_V2");
-    assert_eq!(manifest.curated_shards.len(), 7);
+    assert_eq!(manifest.curated_shards.len(), 8);
     assert_eq!(manifest.event_shard_count, 4);
     assert_eq!(manifest.observed_turns, 16);
     assert!(
@@ -1858,4 +1860,496 @@ fn sharded_export_unclamped_past_2000_events_and_enriches_reasoning_tokens() {
     let exported_event_total: usize = manifest.event_shards.iter().map(|s| s.record_count).sum();
     assert_eq!(exported_event_total, 2_050);
     assert_eq!(studio.telemetry().summary().total_turns, 2_050);
+}
+
+#[tokio::test]
+async fn market_v1_canonical_consolidation_arbitrage_exchanges_and_svg_badge() {
+    let dir = tempdir().unwrap();
+    let studio = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+
+    // Same canonical model `gpt-5.6-terra` served across TWO provider exchanges (`openai` vs `openai-codex`)
+    let mut e1 = sample_event(
+        "hm-mkt-1",
+        1_767_000_000_000,
+        "openai",
+        "gpt-5.6-terra",
+        true,
+    );
+    e1.execution.duration_ms = 1_200;
+    e1.tokens.estimated_usd = Some(0.06);
+    e1.tokens.prompt_tokens = 20_000;
+    e1.tokens.cached_prompt_tokens = 16_000;
+
+    let mut e2 = sample_event(
+        "hm-mkt-2",
+        1_767_086_400_000,
+        "openai-codex",
+        "gpt-5.6-terra",
+        true,
+    );
+    e2.execution.duration_ms = 3_600;
+    e2.tokens.estimated_usd = Some(0.02);
+    e2.tokens.prompt_tokens = 24_000;
+    e2.tokens.cached_prompt_tokens = 10_000;
+
+    let res = studio.telemetry().ingest_batch(vec![e1, e2]);
+    assert_eq!(res.accepted, 2);
+
+    let app = build_router(studio);
+
+    // 1. /api/market/v1/snapshot returns canonical asset consolidating both venues + 65 Factory exchanges + ETag 304
+    let snap_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/snapshot")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(snap_resp.status(), StatusCode::OK);
+    let etag = snap_resp
+        .headers()
+        .get("etag")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let snap = body_json(snap_resp).await;
+    assert_eq!(snap["schema"], "meowacc.market/v1");
+    assert_eq!(snap["assets"].as_array().unwrap().len(), 1);
+    assert_eq!(snap["assets"][0]["venue_count"], 2);
+    assert!(snap["exchanges"].as_array().unwrap().len() >= 60);
+
+    // Conditional If-None-Match returns 304 Not Modified
+    let not_mod = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/snapshot")
+                .header("if-none-match", etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(not_mod.status(), StatusCode::NOT_MODIFIED);
+
+    // 2. /api/market/v1/assets/gpt-5-6-terra resolves canonical model with arbitrage spread
+    let asset_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/assets/gpt-5-6-terra")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(asset_resp.status(), StatusCode::OK);
+    let asset_json = body_json(asset_resp).await;
+    assert_eq!(asset_json["asset"]["arbitrage"]["venue_count"], 2);
+    assert_eq!(asset_json["asset"]["arbitrage"]["fastest_p50_ms"], 1200);
+
+    // 3. /api/market/v1/providers/openai resolves provider exchange entry
+    let prov_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/providers/openai")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(prov_resp.status(), StatusCode::OK);
+    let prov_json = body_json(prov_resp).await;
+    assert_eq!(prov_json["exchange"]["id"], "openai");
+    assert_eq!(prov_json["exchange"]["observed_live"], true);
+
+    // 4. /api/market/v1/categories returns authoritative CMC sectors & top assets
+    let cat_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/categories")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cat_resp.status(), StatusCode::OK);
+    let cat_json = body_json(cat_resp).await;
+    assert!(cat_json["categories"].as_array().unwrap().len() >= 5);
+    assert!(!snap["global"]["chart_series"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(snap["global"]["season_index"]["score"].as_u64().is_some());
+    assert!(snap["global"]["meow_composite_index"].as_f64().unwrap() > 0.0);
+    assert!(!snap["assets"][0]["chart_series"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let movers_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/movers")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(movers_resp.status(), StatusCode::OK);
+    let movers_json = body_json(movers_resp).await;
+    assert_eq!(
+        movers_json["movers"]["gainers"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        movers_json["movers"]["fastest"].as_array().unwrap().len(),
+        1
+    );
+
+    // 5. /api/market/v1/badge/openai/gpt-5.6-terra.svg & canonical ?metric=cap return valid SVG shields
+    let badge_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/badge/openai/gpt-5.6-terra.svg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(badge_resp.status(), StatusCode::OK);
+    assert!(badge_resp
+        .headers()
+        .get("content-type")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("image/svg+xml"));
+    let svg_bytes = axum::body::to_bytes(badge_resp.into_body(), 65_536)
+        .await
+        .unwrap();
+    let svg_text = String::from_utf8(svg_bytes.to_vec()).unwrap();
+    assert!(svg_text.contains("<svg") && svg_text.contains("MEOW/ACC"));
+
+    let canon_badge = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/badge/canonical/gpt-5-6-terra.svg?metric=cap")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(canon_badge.status(), StatusCode::OK);
+    let canon_svg = String::from_utf8(
+        axum::body::to_bytes(canon_badge.into_body(), 65_536)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(canon_svg.contains("vTOK") && canon_svg.contains("% ship"));
+
+    // 6. /api/market/v1/ticker.svg & /api/market/v1/snapshots return live SVG ticker & audit log
+    let ticker_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/ticker.svg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ticker_resp.status(), StatusCode::OK);
+    let ticker_svg = String::from_utf8(
+        axum::body::to_bytes(ticker_resp.into_body(), 65_536)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(ticker_svg.contains("<svg") && ticker_svg.contains("MEOW/ACC"));
+
+    let snaps_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/snapshots")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(snaps_resp.status(), StatusCode::OK);
+    let snaps_json = body_json(snaps_resp).await;
+    assert_eq!(snaps_json["schema"], "meowacc.market/v1");
+    assert!(snaps_json["publications"].is_array());
+
+    let signals_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/signals")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(signals_resp.status(), StatusCode::OK);
+    let signals_json = body_json(signals_resp).await;
+    assert!(!signals_json["signals"].as_array().unwrap().is_empty());
+
+    let protos_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/protocols")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(protos_resp.status(), StatusCode::OK);
+    let protos_json = body_json(protos_resp).await;
+    assert!(protos_json["protocols"].as_array().unwrap().len() >= 3);
+
+    let index_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/index")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(index_resp.status(), StatusCode::OK);
+    let index_json = body_json(index_resp).await;
+    assert_eq!(index_json["index"]["symbol"], "MEOW10");
+    assert_eq!(index_json["index"]["constituent_count"], 1);
+
+    let idx_badge = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/badge/index/meow10.svg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(idx_badge.status(), StatusCode::OK);
+    let idx_svg = String::from_utf8(
+        axum::body::to_bytes(idx_badge.into_body(), 65_536)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(idx_svg.contains("MEOW10") && idx_svg.contains("vTOK"));
+}
+
+#[tokio::test]
+async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+    let now_ms = chrono::Utc::now().timestamp_millis() as u64;
+
+    // Seed native HEAV3NS-CODE event (50K prompt + 2K completion = 52K tokens)
+    let mut native_ev = sample_event(
+        "ev-native-1",
+        now_ms - 60_000,
+        "openai-codex",
+        "gpt-6-luna",
+        true,
+    );
+    native_ev.tokens.prompt_tokens = 50_000;
+    native_ev.tokens.cached_prompt_tokens = 15_000;
+    native_ev.tokens.completion_tokens = 2_000;
+    service.telemetry().ingest_batch(vec![native_ev]);
+
+    let app = build_router(service);
+
+    // 1. MCP Discovery endpoint
+    let disc = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/.well-known/mcp.json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(disc.status(), StatusCode::OK);
+    let disc_json = body_json(disc).await;
+    assert_eq!(disc_json["transport"], "streamable_http");
+    assert!(disc_json["supportedHarnessesCount"].as_u64().unwrap() >= 22);
+
+    // 2. MCP initialize + tools/list
+    let init_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "claude-code" } }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(init_resp.status(), StatusCode::OK);
+    assert!(init_resp.headers().get("mcp-session-id").is_some());
+    let init_json = body_json(init_resp).await;
+    assert_eq!(
+        init_json["result"]["serverInfo"]["name"],
+        "meowacc-telemetry-mcp"
+    );
+
+    // 3. External harness (Claude Code) reports a 180K token turn via MCP header + tool
+    let report_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("x-meowacc-harness", "Claude Code")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "provider": "anthropic",
+                                "model": "claude-sonnet-4.5",
+                                "outcome": "completed",
+                                "duration_ms": 14200,
+                                "prompt_tokens": 170000,
+                                "cached_prompt_tokens": 120000,
+                                "completion_tokens": 10000,
+                                "lines_added": 210,
+                                "lines_removed": 40,
+                                "billing_kind": "metered",
+                                "estimated_usd": 0.42
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report_resp.status(), StatusCode::OK);
+    assert_eq!(
+        report_resp
+            .headers()
+            .get("x-meowacc-telemetry-mutated")
+            .and_then(|v| v.to_str().ok()),
+        Some("1")
+    );
+    let report_json = body_json(report_resp).await;
+    let structured = &report_json["result"]["structuredContent"];
+    assert_eq!(structured["accepted"], 1);
+    assert_eq!(structured["harness"], "claude-code");
+    assert_eq!(structured["harness_standing"]["rank_harness"], 1);
+
+    // 4. Placeholder harness rejected by zero-PII & firewall
+    let bad_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "harness": "mock-harness",
+                                "provider": "anthropic",
+                                "model": "claude-sonnet-4.5",
+                                "prompt_tokens": 1000,
+                                "completion_tokens": 100
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status(), StatusCode::OK);
+    let bad_json = body_json(bad_resp).await;
+    assert_eq!(bad_json["result"]["isError"], true);
+
+    // 5. /api/market/v1/harnesses ranks claude-code #1 (180K tok) ahead of heav3ns-code #2 (52K tok)
+    let h_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/harnesses")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(h_resp.status(), StatusCode::OK);
+    let h_json = body_json(h_resp).await;
+    assert_eq!(h_json["observed_harnesses"], 2);
+    assert!(h_json["external_mcp_share_pct"].as_f64().unwrap() > 70.0);
+    let rows = h_json["harnesses"].as_array().unwrap();
+    assert_eq!(rows[0]["id"], "claude-code");
+    assert_eq!(rows[0]["rank_harness"], 1);
+    assert_eq!(rows[0]["raw_token_volume"], 180_000);
+    assert_eq!(rows[1]["id"], "heav3ns-code");
+    assert_eq!(rows[1]["rank_harness"], 2);
 }

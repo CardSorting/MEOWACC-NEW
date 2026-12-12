@@ -2,22 +2,20 @@
 import type { Metadata } from 'next';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
-import { RankingsCompareClient } from '@/components/rankings/RankingsCompareClient';
+import { LegacyAnalyticsRedirect } from '@/components/rankings/LegacyAnalyticsRedirect';
 import '../rankings.css';
-import '../rankings-shell.css';
 
 export const metadata: Metadata = {
-  title: 'Workday Comparator & Methodology Lab — Curated Rankings | MEOW/ACC',
-  description:
-    'Compare any two coding models across a 40-turn workday, stress-test prompt-cache cost cliffs, challenge scoring weights, and audit our zero-PII methodology.',
-  alternates: { canonical: '/rankings/compare' },
+  title: 'Workday Comparator — Moved to Analytics | MEOW/ACC',
+  alternates: { canonical: '/analytics/compare' },
+  robots: { index: false, follow: true },
 };
 
-export default function RankingsComparePage() {
+export default function LegacyRankingsComparePage() {
   return (
     <>
-      <StudioHeader tone="blush" current="rankings" />
-      <RankingsCompareClient />
+      <StudioHeader tone="blush" current="analytics" />
+      <LegacyAnalyticsRedirect to="/analytics/compare" label="Workday Comparator" />
       <StudioFooter />
     </>
   );

@@ -20,12 +20,11 @@ use crate::domain::{
     ObservedProviderCatalogEntry, OrgEconomicsResponse, PedagogicalTakeHome, PostureDistribution,
     PredictabilityGrade, ProviderShareEntry, RankingSortBy, RankingWindow, RankingsQuery,
     RankingsRouteCounts, ScoreBreakdown, TelemetryDagMechanics, TelemetryErgonomicsSnapshot,
-    TelemetryEvent, TelemetryExecutionWaterfall, TelemetryQuery, TelemetrySafetySnapshot,
-    TelemetryTrendsResponse, TrendAlert, TrendDirection, TrendPoint, TrendingSpotlight,
-    TurnOutcome, TurnStorySnapshot, WorkdayProjection, RANKINGS_COMPARE_SCHEMA_V1,
-    RANKINGS_DRIFT_SCHEMA_V1, RANKINGS_ECONOMICS_SCHEMA_V1, RANKINGS_MODELS_SCHEMA_V1,
-    RANKINGS_OVERVIEW_SCHEMA_V1, RANKINGS_PROVIDERS_SCHEMA_V1, RANKINGS_TELEMETRY_SCHEMA_V1,
-    TELEMETRY_SCHEMA_V2,
+    TelemetryEvent, TelemetryExecutionWaterfall, TelemetrySafetySnapshot, TelemetryTrendsResponse,
+    TrendAlert, TrendDirection, TrendPoint, TrendingSpotlight, TurnOutcome, TurnStorySnapshot,
+    WorkdayProjection, RANKINGS_COMPARE_SCHEMA_V1, RANKINGS_DRIFT_SCHEMA_V1,
+    RANKINGS_ECONOMICS_SCHEMA_V1, RANKINGS_MODELS_SCHEMA_V1, RANKINGS_OVERVIEW_SCHEMA_V1,
+    RANKINGS_PROVIDERS_SCHEMA_V1, RANKINGS_TELEMETRY_SCHEMA_V1, TELEMETRY_SCHEMA_V2,
 };
 
 impl TelemetryKernel {
@@ -48,12 +47,8 @@ impl TelemetryKernel {
                 || query.window != RankingWindow::All
             {
                 let mut rollups = LiveTelemetryRollups::default();
-                if let Ok(qres) = self.query(&TelemetryQuery {
-                    from_ms,
-                    limit: Some(2000),
-                    ..Default::default()
-                }) {
-                    for ev in qres.events {
+                if let Ok(events) = self.merged_events_since(from_ms) {
+                    for ev in events {
                         if let Some(tk) = query.turn_kind {
                             if ev.execution.turn_kind != tk {
                                 continue;
@@ -213,13 +208,7 @@ impl TelemetryKernel {
             };
         }
 
-        let events = self
-            .query(&TelemetryQuery {
-                limit: Some(500),
-                ..Default::default()
-            })
-            .map(|r| r.events)
-            .unwrap_or_default();
+        let events = self.merged_events_since(None).unwrap_or_default();
 
         // Prefer a verified turn that actually shipped file changes and non-zero tokens for the Hero Champion.
         let champion = events
@@ -346,13 +335,7 @@ impl TelemetryKernel {
 
     /// Computes chronological trend series, period-over-period movers, and automatic regression alerts.
     pub fn telemetry_trends(&self) -> TelemetryTrendsResponse {
-        let mut events = self
-            .query(&TelemetryQuery {
-                limit: Some(2000),
-                ..Default::default()
-            })
-            .map(|r| r.events)
-            .unwrap_or_default();
+        let mut events = self.merged_events_since(None).unwrap_or_default();
 
         if events.is_empty() {
             return TelemetryTrendsResponse {

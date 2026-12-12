@@ -1,0 +1,728 @@
+// [LAYER: UI]
+//! Public CoinMarketCap-grade AI Model Tokenomics & Provider Exchange API (`/api/market/v1/*`).
+//!
+//! Exposes cacheable JSON feeds with strong `ETag` / `304 Not Modified` support and live
+//! embeddable SVG shields for GitHub READMEs, dashboards, and CLI integrations.
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::core::StudioService;
+use crate::domain::{RankingWindow, MARKET_SNAPSHOT_SCHEMA_V1};
+use crate::plumbing::sha256_hex;
+
+const SCHEMA_HEADER: HeaderName = HeaderName::from_static("x-meowacc-schema");
+
+#[derive(Debug, Default, Deserialize)]
+struct MarketWindowQuery {
+    window: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct MarketBadgeQuery {
+    metric: Option<String>,
+}
+
+fn parse_window(raw: Option<&str>) -> RankingWindow {
+    match raw
+        .map(str::trim)
+        .unwrap_or("all")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "24h" => RankingWindow::Last24h,
+        "7d" => RankingWindow::Last7d,
+        "30d" => RankingWindow::Last30d,
+        _ => RankingWindow::All,
+    }
+}
+
+pub fn market_router() -> Router<StudioService> {
+    Router::new()
+        .route("/api/market/v1/snapshot", get(market_snapshot_handler))
+        .route("/api/market/v1/global", get(market_global_handler))
+        .route("/api/market/v1/assets", get(market_assets_handler))
+        .route(
+            "/api/market/v1/assets/:slug",
+            get(market_asset_detail_handler),
+        )
+        .route("/api/market/v1/providers", get(market_providers_handler))
+        .route(
+            "/api/market/v1/providers/:id",
+            get(market_provider_detail_handler),
+        )
+        .route("/api/market/v1/categories", get(market_categories_handler))
+        .route("/api/market/v1/harnesses", get(market_harnesses_handler))
+        .route("/api/market/v1/movers", get(market_movers_handler))
+        .route("/api/market/v1/signals", get(market_signals_handler))
+        .route("/api/market/v1/protocols", get(market_protocols_handler))
+        .route("/api/market/v1/index", get(market_index_handler))
+        .route("/api/market/v1/snapshots", get(market_snapshots_handler))
+        .route("/api/market/v1/ticker.svg", get(market_ticker_svg_handler))
+        .route(
+            "/api/market/v1/badge/:provider/:model",
+            get(market_badge_svg_handler),
+        )
+}
+
+fn cached_json_response<T: Serialize>(
+    headers: &HeaderMap,
+    payload: &T,
+    etag_seed: &str,
+) -> Response {
+    let digest = sha256_hex(etag_seed.as_bytes());
+    let etag = format!("\"{}\"", &digest[..24]);
+
+    if let Some(inm) = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+    {
+        if inm.trim() == etag || inm.trim().trim_start_matches("W/") == etag {
+            let mut resp = StatusCode::NOT_MODIFIED.into_response();
+            if let Ok(v) = HeaderValue::from_str(&etag) {
+                resp.headers_mut().insert(header::ETAG, v);
+            }
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=15, stale-while-revalidate=60"),
+            );
+            resp.headers_mut().insert(
+                SCHEMA_HEADER,
+                HeaderValue::from_static(MARKET_SNAPSHOT_SCHEMA_V1),
+            );
+            return resp;
+        }
+    }
+
+    let body = match serde_json::to_vec(payload) {
+        Ok(b) => b,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "serialization_failed", "detail": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    let mut resp = (StatusCode::OK, body).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    if let Ok(v) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(header::ETAG, v);
+    }
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=15, stale-while-revalidate=60"),
+    );
+    resp.headers_mut().insert(
+        SCHEMA_HEADER,
+        HeaderValue::from_static(MARKET_SNAPSHOT_SCHEMA_V1),
+    );
+    resp
+}
+
+fn schedule_etag_seed(
+    route: &str,
+    window: &str,
+    schedule: &crate::domain::CuratedScheduleMetadata,
+) -> String {
+    format!(
+        "{MARKET_SNAPSHOT_SCHEMA_V1}:{route}:{window}:{}:{}:{}:{}:{}",
+        schedule.revision,
+        schedule.observed_turns,
+        schedule.observed_models,
+        schedule.last_ingest_at_ms.unwrap_or(0),
+        schedule.snapshot_sha256.as_deref().unwrap_or("none"),
+    )
+}
+
+async fn market_snapshot_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let snap = service
+        .telemetry()
+        .market_snapshot(parse_window(q.window.as_deref()));
+    let seed = schedule_etag_seed("snapshot", &snap.window, &snap.schedule);
+    cached_json_response(&headers, &snap, &seed)
+}
+
+async fn market_global_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let snap = service
+        .telemetry()
+        .market_snapshot(parse_window(q.window.as_deref()));
+    let seed = schedule_etag_seed("global", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+        }),
+        &seed,
+    )
+}
+
+async fn market_assets_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let snap = service
+        .telemetry()
+        .market_snapshot(parse_window(q.window.as_deref()));
+    let seed = schedule_etag_seed("assets", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "assets": snap.assets,
+            "venues": snap.venues,
+        }),
+        &seed,
+    )
+}
+
+async fn market_asset_detail_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let win = parse_window(q.window.as_deref());
+    let snap = service.telemetry().market_snapshot(win);
+    let needle = crate::domain::canonical_model_slug(&slug);
+    let seed = schedule_etag_seed(&format!("asset:{needle}"), &snap.window, &snap.schedule);
+    match snap
+        .assets
+        .into_iter()
+        .find(|a| a.slug == needle || a.canonical_model_id == needle)
+    {
+        Some(asset) => cached_json_response(
+            &headers,
+            &json!({
+                "schema": snap.schema,
+                "window": snap.window,
+                "schedule": snap.schedule,
+                "asset": asset,
+            }),
+            &seed,
+        ),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "asset_not_found",
+                "slug": slug,
+                "message": "No observed HEAV3NS-MICRO telemetry exists for this canonical model yet."
+            })),
+        )
+            .into_response(),
+    }
+}
+
+async fn market_providers_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let snap = service
+        .telemetry()
+        .market_snapshot(parse_window(q.window.as_deref()));
+    let seed = schedule_etag_seed("providers", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "exchanges": snap.exchanges,
+        }),
+        &seed,
+    )
+}
+
+async fn market_provider_detail_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let win = parse_window(q.window.as_deref());
+    let snap = service.telemetry().market_snapshot(win);
+    let norm = crate::domain::global_ranking_provider_factory().normalize_provider_id(&id);
+    let seed = schedule_etag_seed(&format!("provider:{norm}"), &snap.window, &snap.schedule);
+    match snap
+        .exchanges
+        .into_iter()
+        .find(|e| e.id.eq_ignore_ascii_case(&norm) || e.id.eq_ignore_ascii_case(id.trim()))
+    {
+        Some(exchange) => cached_json_response(
+            &headers,
+            &json!({
+                "schema": snap.schema,
+                "window": snap.window,
+                "schedule": snap.schedule,
+                "exchange": exchange,
+            }),
+            &seed,
+        ),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "provider_not_found",
+                "provider": id,
+                "message": "Unknown provider identifier."
+            })),
+        )
+            .into_response(),
+    }
+}
+
+async fn market_harnesses_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let payload = service
+        .telemetry()
+        .market_harnesses(parse_window(q.window.as_deref()));
+    let seed = schedule_etag_seed("harnesses", &payload.window, &payload.schedule);
+    cached_json_response(&headers, &payload, &seed)
+}
+
+async fn market_categories_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let snap = service
+        .telemetry()
+        .market_snapshot(parse_window(q.window.as_deref()));
+    let seed = schedule_etag_seed("categories", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "categories": snap.categories,
+        }),
+        &seed,
+    )
+}
+
+async fn market_movers_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let win = parse_window(q.window.as_deref());
+    let snap = service.telemetry().market_snapshot(win);
+    let movers = service.telemetry().market_movers(win);
+    let seed = schedule_etag_seed("movers", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "movers": movers,
+        }),
+        &seed,
+    )
+}
+
+async fn market_signals_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let win = parse_window(q.window.as_deref());
+    let snap = service.telemetry().market_snapshot(win);
+    let signals = service.telemetry().market_signals(win);
+    let seed = schedule_etag_seed("signals", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "signals": signals,
+        }),
+        &seed,
+    )
+}
+
+async fn market_protocols_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let win = parse_window(q.window.as_deref());
+    let snap = service.telemetry().market_snapshot(win);
+    let protocols = service.telemetry().market_protocols(win);
+    let seed = schedule_etag_seed("protocols", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "protocols": protocols,
+        }),
+        &seed,
+    )
+}
+
+async fn market_index_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let win = parse_window(q.window.as_deref());
+    let snap = service.telemetry().market_snapshot(win);
+    let index = service.telemetry().meow_benchmark_index(win);
+    let seed = schedule_etag_seed("index", &snap.window, &snap.schedule);
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "window": snap.window,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "index": index,
+        }),
+        &seed,
+    )
+}
+
+async fn market_snapshots_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    let snap = service.telemetry().market_snapshot(RankingWindow::All);
+    let publications = service.telemetry().publication_history(64);
+    let glxb_shards = service.telemetry().glxb_shard_catalog();
+    let persistence = service.telemetry().d1_persistence_stats();
+    let seed = format!(
+        "{}:pubs={}:shards={}",
+        schedule_etag_seed("snapshots", &snap.window, &snap.schedule),
+        publications.len(),
+        glxb_shards.len()
+    );
+    cached_json_response(
+        &headers,
+        &json!({
+            "schema": snap.schema,
+            "schedule": snap.schedule,
+            "global": snap.global,
+            "publications": publications,
+            "glxb_shards": glxb_shards,
+            "persistence": persistence,
+        }),
+        &seed,
+    )
+}
+
+/// Live embeddable CoinMarketCap-style horizontal SVG Ticker Strip for GitHub READMEs & dashboards:
+/// `GET /api/market/v1/ticker.svg`
+async fn market_ticker_svg_handler(State(service): State<StudioService>) -> Response {
+    let snap = service.telemetry().market_snapshot(RankingWindow::All);
+    let top_assets: Vec<_> = snap.assets.iter().take(4).collect();
+    let cap_str = format_compact_tokens_badge(snap.global.total_verified_token_cap);
+    let ship_pct = snap.global.blended_ship_rate_pct.round() as u64;
+    let header_label = xml_escape(&format!(
+        "MEOW/ACC · {} vTOK · {}% SHIP · REV #{}",
+        cap_str, ship_pct, snap.schedule.revision
+    ));
+
+    let cell_w: u32 = 236;
+    let pad: u32 = 12;
+    let count = top_assets.len().max(1) as u32;
+    let total_w = (pad * 2 + count * cell_w + (count.saturating_sub(1)) * 10).max(520);
+    let total_h: u32 = 76;
+
+    let mut cells = String::new();
+    for (idx, asset) in top_assets.iter().enumerate() {
+        let x = pad + (idx as u32) * (cell_w + 10);
+        let accent = if asset.verified_ship_rate >= 0.80 {
+            "#30d158"
+        } else if asset.verified_ship_rate >= 0.55 {
+            "#ffb340"
+        } else {
+            "#ff5c7c"
+        };
+        let ticker = xml_escape(&asset.ticker);
+        let stat = xml_escape(&format!(
+            "{:.1} vel · {}% ship",
+            asset.zenith_velocity_score,
+            (asset.verified_ship_rate * 100.0).round() as u64
+        ));
+        let sub = xml_escape(&format!(
+            "{} vTOK · {}% cache",
+            format_compact_tokens_badge(asset.verified_token_cap),
+            (asset.kv_cache_hit_rate * 100.0).round() as u64
+        ));
+        cells.push_str(&format!(
+            r##"<rect x="{x}" y="30" width="{cell_w}" height="38" rx="8" fill="#0d1221" stroke="rgba(169,185,255,0.22)"/>
+  <circle cx="{dot_x}" cy="44" r="3.5" fill="{accent}"/>
+  <text x="{tx}" y="47" fill="#ffffff" font-size="11" font-weight="700">{ticker}</text>
+  <text x="{rx}" y="47" text-anchor="end" fill="{accent}" font-size="10.5" font-weight="700">{stat}</text>
+  <text x="{sx}" y="61" fill="#a9b9ff" font-size="9.5">{sub}</text>"##,
+            dot_x = x + 11,
+            tx = x + 20,
+            rx = x + cell_w - 10,
+            sx = x + 11,
+        ));
+    }
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="{total_h}" role="img" aria-label="{header_label}">
+  <rect width="{total_w}" height="{total_h}" rx="12" fill="#070a12" stroke="rgba(255,45,141,0.45)"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace">
+    <text x="{pad}" y="20" fill="#ff8bc3" font-size="10.5" font-weight="700">{header_label}</text>
+    <text x="{right_edge}" y="20" text-anchor="end" fill="#9fb2ef" font-size="10">meowacc.com</text>
+    {cells}
+  </g>
+</svg>"##,
+        right_edge = total_w - pad,
+    );
+
+    let mut resp = (StatusCode::OK, svg).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("image/svg+xml; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
+    );
+    resp
+}
+
+fn format_compact_tokens_badge(n: u64) -> String {
+    if n >= 1_000_000_000 {
+        format!("{:.2}B", n as f64 / 1_000_000_000.0)
+    } else if n >= 1_000_000 {
+        format!("{:.2}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{:.1}K", n as f64 / 1_000.0)
+    } else {
+        n.to_string()
+    }
+}
+
+fn format_badge_metric_text(
+    metric: &str,
+    ship_rate: f64,
+    velocity: f64,
+    cache_rate: f64,
+    verified_cap: u64,
+    p50_ms: u64,
+    venues: Option<usize>,
+) -> String {
+    let ship_pct = (ship_rate * 100.0).round() as u64;
+    let cache_pct = (cache_rate * 100.0).round() as u64;
+    match metric {
+        "cap" | "vtok" => format!(
+            "{} vTOK · {ship_pct}% ship",
+            format_compact_tokens_badge(verified_cap)
+        ),
+        "cache" => format!("{cache_pct}% KV-cache · {ship_pct}% ship"),
+        "latency" | "p50" => {
+            if p50_ms >= 1_000 {
+                format!("{:.1}s p50 · {ship_pct}% ship", p50_ms as f64 / 1000.0)
+            } else {
+                format!("{p50_ms}ms p50 · {ship_pct}% ship")
+            }
+        }
+        "ship" => match venues {
+            Some(v) if v > 1 => format!("{ship_pct}% verified ship · {v} venues"),
+            _ => format!("{ship_pct}% verified ship · {velocity:.1} vel"),
+        },
+        _ => match venues {
+            Some(v) if v > 1 => format!("{ship_pct}% ship · {velocity:.1} vel · {v} venues"),
+            _ => format!("{ship_pct}% ship · {velocity:.1} vel · {cache_pct}% cache"),
+        },
+    }
+}
+
+fn xml_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+/// Live embeddable SVG shield badge for GitHub READMEs & status pages:
+/// `GET /api/market/v1/badge/:provider/:model` (supports `canonical` provider alias, optional `.svg`
+/// suffix, and `?metric=velocity|ship|cap|cache|latency`).
+async fn market_badge_svg_handler(
+    State(service): State<StudioService>,
+    Path((provider, raw_model)): Path<(String, String)>,
+    Query(q): Query<MarketBadgeQuery>,
+) -> Response {
+    let clean_model = raw_model.strip_suffix(".svg").unwrap_or(&raw_model);
+    let metric = q
+        .metric
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("summary")
+        .to_ascii_lowercase();
+    let factory = crate::domain::global_ranking_provider_factory();
+    let snap = service.telemetry().market_snapshot(RankingWindow::All);
+
+    let (left_text, right_text, accent_hex) = if provider.eq_ignore_ascii_case("index") {
+        let idx = service.telemetry().meow_benchmark_index(RankingWindow::All);
+        let accent = if idx.value >= 75.0 {
+            "#30d158"
+        } else if idx.value >= 55.0 {
+            "#ffb340"
+        } else {
+            "#ff5c7c"
+        };
+        (
+            format!("MEOW/ACC · {}", idx.symbol),
+            format!(
+                "{:.1} idx · {} vTOK · {} assets",
+                idx.value,
+                format_compact_tokens_badge(idx.total_verified_token_cap),
+                idx.constituent_count
+            ),
+            accent,
+        )
+    } else if provider.eq_ignore_ascii_case("canonical") {
+        let needle = crate::domain::canonical_model_slug(clean_model);
+        if let Some(a) = snap
+            .assets
+            .iter()
+            .find(|a| a.slug == needle || a.canonical_model_id == needle)
+        {
+            let accent = if a.verified_ship_rate >= 0.80 {
+                "#30d158"
+            } else if a.verified_ship_rate >= 0.55 {
+                "#ffb340"
+            } else {
+                "#ff5c7c"
+            };
+            (
+                format!("MEOW/ACC · {}", a.ticker),
+                format_badge_metric_text(
+                    &metric,
+                    a.verified_ship_rate,
+                    a.zenith_velocity_score,
+                    a.kv_cache_hit_rate,
+                    a.verified_token_cap,
+                    a.p50_ms,
+                    Some(a.venue_count),
+                ),
+                accent,
+            )
+        } else {
+            (
+                format!("MEOW/ACC · {}", clean_model.to_ascii_uppercase()),
+                "awaiting HEAV3NS-MICRO turns".to_string(),
+                "#2849bc",
+            )
+        }
+    } else {
+        let norm_provider = factory.normalize_provider_id(&provider);
+        let norm_model = factory.resolve_model(&norm_provider, clean_model).model_id;
+        let venue = snap.venues.iter().find(|v| {
+            v.provider.eq_ignore_ascii_case(&norm_provider)
+                && (v.model.eq_ignore_ascii_case(&norm_model)
+                    || v.canonical_slug == crate::domain::canonical_model_slug(clean_model))
+        });
+
+        if let Some(v) = venue {
+            let accent = if v.verified_ship_rate >= 0.80 {
+                "#30d158"
+            } else if v.verified_ship_rate >= 0.55 {
+                "#ffb340"
+            } else {
+                "#ff5c7c"
+            };
+            (
+                format!("MEOW/ACC · {}", v.ticker),
+                format_badge_metric_text(
+                    &metric,
+                    v.verified_ship_rate,
+                    v.zenith_velocity_score,
+                    v.kv_cache_hit_rate,
+                    v.verified_token_cap,
+                    v.p50_ms,
+                    None,
+                ),
+                accent,
+            )
+        } else {
+            (
+                format!(
+                    "MEOW/ACC · {}",
+                    factory
+                        .resolve_model(&norm_provider, clean_model)
+                        .provider_monogram
+                ),
+                "awaiting HEAV3NS-MICRO turns".to_string(),
+                "#2849bc",
+            )
+        }
+    };
+
+    let left_escaped = xml_escape(&left_text);
+    let right_escaped = xml_escape(&right_text);
+    let left_w = (left_text.len() as u32 * 7 + 22).max(110);
+    let right_w = (right_text.len() as u32 * 6 + 24).max(140);
+    let total_w = left_w + right_w;
+    let left_cx = left_w / 2;
+    let right_cx = left_w + right_w / 2;
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="24" role="img" aria-label="{left_escaped}: {right_escaped}">
+  <rect width="{total_w}" height="24" rx="6" fill="#070a12"/>
+  <rect x="{left_w}" width="{right_w}" height="24" rx="6" fill="{accent_hex}" fill-opacity="0.18"/>
+  <rect width="{total_w}" height="24" rx="6" fill="none" stroke="{accent_hex}" stroke-opacity="0.55"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700" text-anchor="middle">
+    <text x="{left_cx}" y="16" fill="#f4f6ff">{left_escaped}</text>
+    <text x="{right_cx}" y="16" fill="{accent_hex}">{right_escaped}</text>
+  </g>
+</svg>"##
+    );
+
+    let mut resp = (StatusCode::OK, svg).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("image/svg+xml; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
+    );
+    resp
+}

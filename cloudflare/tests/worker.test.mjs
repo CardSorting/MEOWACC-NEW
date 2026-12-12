@@ -212,3 +212,172 @@ test("worker attachSecurityHeaders disables edge buffering for text/event-stream
   assert.equal(secured.headers.get("cache-control"), "no-cache, no-transform");
   assert.equal(secured.headers.get("x-request-id"), "req-sse-1");
 });
+
+test("worker caches /api/market/v1/* responses in MANIFEST_CACHE KV with edge ETag 304 and ingest purge", async () => {
+  const mod = await import("../src/worker.ts");
+  const worker = mod.default;
+  const kvStore = new Map();
+  let containerCalls = 0;
+
+  const env = {
+    MANIFEST_CACHE: {
+      async get(key) {
+        return kvStore.get(key) ?? null;
+      },
+      async put(key, val) {
+        kvStore.set(key, val);
+      },
+      async delete(key) {
+        kvStore.delete(key);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: (n) => n,
+      get: () => ({
+        async fetch(req) {
+          containerCalls += 1;
+          const u = new URL(req.url);
+          if (req.method === "POST" && u.pathname === "/api/telemetry/ingest") {
+            return new Response(JSON.stringify({ accepted: 1 }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ schema: "meowacc.market/v1", assets: [] }), {
+            status: 200,
+            headers: {
+              "content-type": "application/json; charset=utf-8",
+              etag: '"market-etag-v1"',
+            },
+          });
+        },
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+
+  const r1 = await worker.fetch(new Request("https://meowacc.com/api/market/v1/snapshot"), env);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-market-cache"), "MISS");
+  assert.equal(r1.headers.get("etag"), '"market-etag-v1"');
+  assert.equal(containerCalls, 1);
+
+  const r2 = await worker.fetch(new Request("https://meowacc.com/api/market/v1/snapshot"), env);
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("x-market-cache"), "HIT");
+  assert.equal(containerCalls, 1);
+
+  // Conditional If-None-Match answered with 304 directly from edge KV without waking container
+  const r3 = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/snapshot", {
+      headers: { "if-none-match": '"market-etag-v1"' },
+    }),
+    env
+  );
+  assert.equal(r3.status, 304);
+  assert.equal(r3.headers.get("x-market-cache"), "HIT");
+  assert.equal(containerCalls, 1);
+
+  // Also warm a dynamic parameterized market route (/categories?window=7d)
+  const c1 = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/categories?window=7d"),
+    env
+  );
+  assert.equal(c1.headers.get("x-market-cache"), "MISS");
+  const c2 = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/categories?window=7d"),
+    env
+  );
+  assert.equal(c2.headers.get("x-market-cache"), "HIT");
+  assert.equal(containerCalls, 2);
+
+  // Ingesting telemetry advances O(1) KV epoch so EVERY dynamic market route invalidates cleanly
+  const ingest = await worker.fetch(
+    new Request("https://meowacc.com/api/telemetry/ingest", { method: "POST", body: "{}" }),
+    env
+  );
+  assert.equal(ingest.status, 200);
+  const r4 = await worker.fetch(new Request("https://meowacc.com/api/market/v1/snapshot"), env);
+  assert.equal(r4.headers.get("x-market-cache"), "MISS");
+  const c3 = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/categories?window=7d"),
+    env
+  );
+  assert.equal(c3.headers.get("x-market-cache"), "MISS");
+  assert.equal(containerCalls, 5);
+});
+
+test("worker routes /mcp and /.well-known/mcp.json to container and purges market KV on mutation", async () => {
+  const workerMod = await import("../src/worker.ts");
+  const worker = workerMod.default;
+
+  const kvStore = new Map();
+  let snapshotFetches = 0;
+
+  const env = {
+    MANIFEST_CACHE: {
+      get: async (k) => kvStore.get(k) ?? null,
+      put: async (k, v) => {
+        kvStore.set(k, v);
+      },
+      delete: async (k) => {
+        kvStore.delete(k);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: (n) => n,
+      get: () => ({
+        fetch: async (req) => {
+          const u = new URL(req.url);
+          if (u.pathname === "/mcp" && req.method === "POST") {
+            return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }), {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "x-meowacc-telemetry-mutated": "1",
+              },
+            });
+          }
+          if (u.pathname === "/.well-known/mcp.json") {
+            return new Response(JSON.stringify({ transport: "streamable_http" }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          snapshotFetches += 1;
+          return new Response(JSON.stringify({ harnesses: [] }), {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              etag: `"h-etag-${snapshotFetches}"`,
+            },
+          });
+        },
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+
+  // Warm /api/market/v1/harnesses
+  const h1 = await worker.fetch(new Request("https://meowacc.com/api/market/v1/harnesses"), env);
+  assert.equal(h1.headers.get("x-market-cache"), "MISS");
+  const h2 = await worker.fetch(new Request("https://meowacc.com/api/market/v1/harnesses"), env);
+  assert.equal(h2.headers.get("x-market-cache"), "HIT");
+  assert.equal(snapshotFetches, 1);
+
+  // OPTIONS /mcp CORS preflight
+  const opt = await worker.fetch(new Request("https://meowacc.com/mcp", { method: "OPTIONS" }), env);
+  assert.equal(opt.status, 204);
+  assert.equal(opt.headers.get("access-control-allow-origin"), "*");
+
+  // /.well-known/mcp.json discovery
+  const disc = await worker.fetch(new Request("https://meowacc.com/.well-known/mcp.json"), env);
+  assert.equal(disc.status, 200);
+
+  // POST /mcp with telemetry mutation advances KV epoch -> /harnesses cache misses cleanly
+  const mcpPost = await worker.fetch(
+    new Request("https://meowacc.com/mcp", { method: "POST", body: "{}" }),
+    env
+  );
+  assert.equal(mcpPost.status, 200);
+  const h3 = await worker.fetch(new Request("https://meowacc.com/api/market/v1/harnesses"), env);
+  assert.equal(h3.headers.get("x-market-cache"), "MISS");
+  assert.equal(snapshotFetches, 2);
+});

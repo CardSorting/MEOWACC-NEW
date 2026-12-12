@@ -118,6 +118,7 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
     try {
       const resp = await fetch('/api/auth/session', {
         credentials: 'include',
+        cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
       const ct = resp.headers.get('content-type') || '';

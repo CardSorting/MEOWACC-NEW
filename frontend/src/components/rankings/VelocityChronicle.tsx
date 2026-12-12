@@ -164,7 +164,7 @@ export function VelocityChronicle({
                       Preview Pro Desk
                     </button>
                   ) : (
-                    <Link href="/rankings/desk" className="tier-action-link">
+                    <Link href="/analytics/desk" className="tier-action-link">
                       Unlock Desk →
                     </Link>
                   )}

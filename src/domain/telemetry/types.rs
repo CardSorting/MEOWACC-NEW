@@ -274,6 +274,10 @@ pub struct TelemetryEvent {
     pub timestamp_ms: u64,
     pub provider: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub harness_version: String,
     #[serde(default)]
     pub runtime_version: String,
     #[serde(default)]
@@ -441,7 +445,7 @@ pub enum RankingSortBy {
     Efficiency,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RankingWindow {
     #[serde(rename = "24h")]
@@ -455,6 +459,15 @@ pub enum RankingWindow {
 }
 
 impl RankingWindow {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Last24h => "24h",
+            Self::Last7d => "7d",
+            Self::Last30d => "30d",
+            Self::All => "all",
+        }
+    }
+
     pub fn duration_ms(self) -> Option<u64> {
         match self {
             Self::Last24h => Some(24 * 60 * 60 * 1000),

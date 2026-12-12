@@ -12,11 +12,11 @@ import { MarketShareBoard } from './MarketShareBoard';
 import { formatTokenCount } from './TokenCompositionBar';
 
 const LEGACY_HASH_ROUTES: Record<string, string> = {
-  '#economics': '/rankings/economics',
-  '#ledger': '/rankings/models',
-  '#chronicle': '/rankings/drift',
-  '#desk-access': '/rankings/desk',
-  '#methodology': '/rankings/compare',
+  '#economics': '/analytics/economics',
+  '#ledger': '/analytics/models',
+  '#chronicle': '/analytics/drift',
+  '#desk-access': '/analytics/desk',
+  '#methodology': '/analytics/compare',
 };
 
 function fmtSec(ms: number): string {
@@ -85,10 +85,13 @@ export function RankingsPageClient() {
               cost.
             </p>
             <div className="rankings-hero__actions">
-              <Link href="/rankings/models" className="btn btn--pink">
-                Open Model Leaderboard <Icon name="arrow-right" />
+              <Link href="/" className="btn btn--pink">
+                Tokenomics Market Cap <Icon name="arrow-right" />
               </Link>
-              <Link href="/rankings/economics" className="btn btn--ghost-plum">
+              <Link href="/analytics/models" className="btn btn--ghost-plum">
+                Model Velocity Ledger
+              </Link>
+              <Link href="/analytics/economics" className="btn btn--ghost-plum">
                 Run Economics
               </Link>
             </div>
@@ -167,7 +170,7 @@ export function RankingsPageClient() {
           </div>
 
           <div className="rk-directory-list">
-            <Link href="/rankings/models" className="rk-dir-link">
+            <Link href="/analytics/models" className="rk-dir-link">
               <div>
                 <div className="rk-dir-link__top">
                   <h3>Model Velocity Leaderboard</h3>
@@ -186,7 +189,7 @@ export function RankingsPageClient() {
               </div>
             </Link>
 
-            <Link href="/rankings/economics" className="rk-dir-link">
+            <Link href="/analytics/economics" className="rk-dir-link">
               <div>
                 <div className="rk-dir-link__top">
                   <h3>Run Economics &amp; Failure Waste Tax</h3>
@@ -205,7 +208,7 @@ export function RankingsPageClient() {
               </div>
             </Link>
 
-            <Link href="/rankings/telemetry" className="rk-dir-link">
+            <Link href="/analytics/telemetry" className="rk-dir-link">
               <div>
                 <div className="rk-dir-link__top">
                   <h3>HEAV3NS-MICRO Runtime &amp; DAG Telemetry</h3>
@@ -224,7 +227,7 @@ export function RankingsPageClient() {
               </div>
             </Link>
 
-            <Link href="/rankings/drift" className="rk-dir-link">
+            <Link href="/analytics/drift" className="rk-dir-link">
               <div>
                 <div className="rk-dir-link__top">
                   <h3>Drift Watch &amp; Regression Chronicle</h3>
@@ -241,7 +244,7 @@ export function RankingsPageClient() {
               </div>
             </Link>
 
-            <Link href="/rankings/compare" className="rk-dir-link">
+            <Link href="/analytics/compare" className="rk-dir-link">
               <div>
                 <div className="rk-dir-link__top">
                   <h3>Workday Translator &amp; Methodology Lab</h3>
@@ -258,7 +261,7 @@ export function RankingsPageClient() {
               </div>
             </Link>
 
-            <Link href="/rankings/desk" className="rk-dir-link">
+            <Link href="/analytics/desk" className="rk-dir-link">
               <div>
                 <div className="rk-dir-link__top">
                   <h3>Pro Desk Access &amp; Terminal Vault</h3>

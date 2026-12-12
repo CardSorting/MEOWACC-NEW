@@ -79,7 +79,7 @@ export function RankingsTelemetryClient() {
             </p>
           </div>
           <div className="rk-subpage-hero__meta">
-            <Link href="/rankings/drift" className="btn btn--ghost-plum">
+            <Link href="/analytics/drift" className="btn btn--ghost-plum">
               Drift Chronicle
             </Link>
             <button

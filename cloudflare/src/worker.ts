@@ -72,6 +72,7 @@ interface R2BucketLike {
 interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
+  delete?(key: string): Promise<void>;
 }
 interface DurableObjectNamespaceLike {
   idFromName(name: string): unknown;
@@ -426,6 +427,23 @@ export default {
     const url = new URL(request.url);
     const allowOrigin = resolveAllowedCorsOrigin(request.headers.get("origin"), env);
 
+    if (
+      request.method === "OPTIONS" &&
+      (url.pathname === "/mcp" || url.pathname === "/.well-known/mcp.json")
+    ) {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers":
+            "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, x-meowacc-harness, x-meowacc-desk-key",
+          "access-control-max-age": "86400",
+          "x-request-id": reqId,
+        },
+      });
+    }
+
     if (request.method === "OPTIONS" && allowOrigin) {
       return new Response(null, {
         status: 204,
@@ -476,11 +494,43 @@ export default {
           { status: 503, headers: { "cache-control": "no-store" } }
         );
       }
+    } else if (url.pathname === "/mcp" || url.pathname === "/.well-known/mcp.json") {
+      if (env.MEOWACC_CONTAINER) {
+        const id = env.MEOWACC_CONTAINER.idFromName("primary");
+        const stub = env.MEOWACC_CONTAINER.get(id);
+        resp = await stub.fetch(request);
+        if (
+          resp.ok &&
+          request.method === "POST" &&
+          resp.headers.get("x-meowacc-telemetry-mutated") === "1"
+        ) {
+          await purgeMarketEdgeCache(env.MANIFEST_CACHE);
+        }
+      } else {
+        resp = Response.json(
+          { error: "backend_container_not_configured", path: url.pathname },
+          { status: 503, headers: { "cache-control": "no-store" } }
+        );
+      }
+    } else if (
+      url.pathname.startsWith("/api/market/v1/") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      resp = await handleMarketEdgeRequest(request, url, env);
     } else if (url.pathname.startsWith("/api/")) {
       if (env.MEOWACC_CONTAINER) {
         const id = env.MEOWACC_CONTAINER.idFromName("primary");
         const stub = env.MEOWACC_CONTAINER.get(id);
         resp = await stub.fetch(request);
+        if (
+          resp.ok &&
+          request.method === "POST" &&
+          (url.pathname === "/api/telemetry/ingest" ||
+            url.pathname === "/api/rankings/publish" ||
+            url.pathname === "/api/rankings/sync-heav3ns")
+        ) {
+          await purgeMarketEdgeCache(env.MANIFEST_CACHE);
+        }
         if (
           resp.status >= 500 &&
           url.pathname === "/api/rankings/schedule" &&
@@ -554,6 +604,7 @@ export default {
             await env.MANIFEST_CACHE.put("rankings:schedule:latest", payload, {
               expirationTtl: 1800,
             }).catch(() => {});
+            await purgeMarketEdgeCache(env.MANIFEST_CACHE);
           }
         }
       }
@@ -611,4 +662,135 @@ async function handleManifestRequest(request: Request, env: Env): Promise<Respon
       { status: 502, headers: { "cache-control": "no-store" } }
     );
   }
+}
+
+interface CachedMarketEnvelope {
+  body: string;
+  etag?: string | null;
+  contentType?: string;
+}
+
+const MARKET_EPOCH_KEY = "market:v1:epoch";
+const MARKET_LEGACY_PURGE_KEYS = [
+  "market:v1:/api/market/v1/snapshot",
+  "market:v1:/api/market/v1/global",
+  "market:v1:/api/market/v1/assets",
+  "market:v1:/api/market/v1/providers",
+  "market:v1:/api/market/v1/categories",
+];
+
+let localMarketEpochSeq = 0;
+
+/**
+ * O(1) atomic edge cache invalidation across EVERY dynamic `/api/market/v1/*` route
+ * (`/snapshot`, `/assets/:slug`, `/providers/:id`, `/categories`, `/badge/*`, and `?window=*`)
+ * by advancing a monotonic KV epoch token.
+ */
+async function purgeMarketEdgeCache(kv?: KVNamespaceLike): Promise<void> {
+  if (!kv) return;
+  localMarketEpochSeq += 1;
+  const nextEpoch = `${Date.now()}-${localMarketEpochSeq}`;
+  await kv.put(MARKET_EPOCH_KEY, nextEpoch, { expirationTtl: 86_400 }).catch(() => {});
+  if (typeof kv.delete === "function") {
+    await Promise.all(MARKET_LEGACY_PURGE_KEYS.map((k) => kv.delete!(k).catch(() => {})));
+  }
+}
+
+function normalizeEtagValue(raw: string | null): string {
+  return (raw ?? "").trim().replace(/^W\//i, "");
+}
+
+async function handleMarketEdgeRequest(
+  request: Request,
+  url: URL,
+  env: Env
+): Promise<Response> {
+  const isHead = request.method === "HEAD";
+  const epoch = env.MANIFEST_CACHE
+    ? ((await env.MANIFEST_CACHE.get(MARKET_EPOCH_KEY).catch(() => null)) ?? "0")
+    : "0";
+  const cacheKey = `market:v1:e${epoch}:${url.pathname}${url.search}`;
+  const isBadge =
+    url.pathname.startsWith("/api/market/v1/badge/") ||
+    url.pathname === "/api/market/v1/ticker.svg";
+  const cacheControl = isBadge
+    ? "public, max-age=60, stale-while-revalidate=300"
+    : "public, max-age=15, stale-while-revalidate=60";
+
+  if (!isHead && env.MANIFEST_CACHE) {
+    const rawCached = await env.MANIFEST_CACHE.get(cacheKey).catch(() => null);
+    if (rawCached) {
+      let body = rawCached;
+      let etag: string | null = null;
+      let contentType = isBadge
+        ? "image/svg+xml; charset=utf-8"
+        : "application/json; charset=utf-8";
+      try {
+        const parsed = JSON.parse(rawCached) as Partial<CachedMarketEnvelope>;
+        if (typeof parsed.body === "string") {
+          body = parsed.body;
+          etag = parsed.etag ?? null;
+          if (parsed.contentType) contentType = parsed.contentType;
+        }
+      } catch {
+        // Legacy raw string cache entry
+      }
+
+      const inm = normalizeEtagValue(request.headers.get("if-none-match"));
+      if (etag && inm && inm === normalizeEtagValue(etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag,
+            "cache-control": cacheControl,
+            "x-market-cache": "HIT",
+            "x-meowacc-schema": "meowacc.market/v1",
+          },
+        });
+      }
+
+      const hdrs = new Headers({
+        "content-type": contentType,
+        "cache-control": cacheControl,
+        "x-market-cache": "HIT",
+        "x-meowacc-schema": "meowacc.market/v1",
+      });
+      if (etag) hdrs.set("etag", etag);
+      return new Response(body, { status: 200, headers: hdrs });
+    }
+  }
+
+  if (!env.MEOWACC_CONTAINER) {
+    return Response.json(
+      { error: "backend_container_not_configured", path: url.pathname },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
+
+  const id = env.MEOWACC_CONTAINER.idFromName("primary");
+  const stub = env.MEOWACC_CONTAINER.get(id);
+  const upstream = await stub.fetch(request);
+  if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
+    const body = await upstream.text();
+    const etag = upstream.headers.get("etag");
+    const contentType =
+      upstream.headers.get("content-type") ??
+      (isBadge ? "image/svg+xml; charset=utf-8" : "application/json; charset=utf-8");
+    if (body.length > 0 && body.length <= 2_000_000) {
+      const envelope: CachedMarketEnvelope = { body, etag, contentType };
+      await env.MANIFEST_CACHE.put(cacheKey, JSON.stringify(envelope), {
+        expirationTtl: isBadge ? 60 : 30,
+      }).catch(() => {});
+    }
+    const hdrs = new Headers(upstream.headers);
+    hdrs.set("x-market-cache", "MISS");
+    return new Response(body, { status: 200, headers: hdrs });
+  }
+  const hdrs = new Headers(upstream.headers);
+  hdrs.set("x-market-cache", "BYPASS");
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: hdrs,
+  });
 }

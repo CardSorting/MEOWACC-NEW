@@ -86,6 +86,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.ui_dist_dir.as_deref(),
             cfg.use_mock,
         )?;
+        // Cold-start bootstrap: if the container starts with an empty ephemeral ledger and bundled
+        // verified GLXB v2 event shards exist under `ui_dist_dir/rankings/shards/events`, stream
+        // them in O(single shard) memory BEFORE accepting HTTP traffic so `/api/market/v1/*` and
+        // live SVG badges serve real verified HEAV3NS-MICRO telemetry from request #1.
+        if let Some(ui_dir) = cfg.ui_dist_dir.as_deref() {
+            let bundled_events_dir = ui_dir.join("rankings").join("shards").join("events");
+            if bundled_events_dir.is_dir() && studio.telemetry().summary().total_turns == 0 {
+                if let Ok(seed) = studio
+                    .telemetry()
+                    .ingest_sharded_jsonb_dir(&bundled_events_dir)
+                {
+                    if seed.accepted > 0 {
+                        let _ = studio
+                            .telemetry()
+                            .publish_curated_snapshot("bundled_glxb_seed");
+                    }
+                }
+            }
+        }
         let shutdown_studio = studio.clone();
         let scheduler_studio = studio.clone();
         let scheduler_handle = tokio::spawn(async move {

@@ -60,10 +60,10 @@ export function RankingsDriftClient() {
             </p>
           </div>
           <div className="rk-subpage-hero__meta">
-            <Link href="/rankings/telemetry" className="btn btn--ghost-plum">
+            <Link href="/analytics/telemetry" className="btn btn--ghost-plum">
               Runtime Telemetry
             </Link>
-            <Link href="/rankings/models" className="btn btn--pink">
+            <Link href="/analytics/models" className="btn btn--pink">
               Model Leaderboard
             </Link>
           </div>

@@ -22,7 +22,8 @@ export type CuratedShardRoute =
   | 'telemetry'
   | 'drift'
   | 'compare'
-  | 'providers';
+  | 'providers'
+  | 'market';
 
 export interface CuratedShardDescriptor {
   shard_id: number;
@@ -71,6 +72,7 @@ const ROUTE_SHARD_FILES: Record<CuratedShardRoute, string> = {
   drift: 'shard_0004_drift.jsonb',
   compare: 'shard_0005_compare.jsonb',
   providers: 'shard_0006_providers.jsonb',
+  market: 'shard_0007_market.jsonb',
 };
 
 let manifestPromise: Promise<CuratedShardedBundleManifest | null> | null = null;

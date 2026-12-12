@@ -12,7 +12,7 @@ export default function NotFound() {
           <div style={{ display: 'inline-block', transform: 'rotate(-8deg)' }}><MeowMark size={96} /></div>
           <h1 style={{ fontFamily: 'var(--font-studio)', fontSize: 'clamp(40px, 6vw, 72px)', fontWeight: 700, marginTop: 24 }}>Nothing published here.</h1>
           <p style={{ marginTop: 12, color: 'var(--plum-700)', fontSize: 18 }}>This page isn’t in the catalog. It may still be in the lab.</p>
-          <Link href="/" className="btn btn--pink" style={{ marginTop: 28 }}>Back to the catalog</Link>
+          <Link href="/" className="btn btn--pink" style={{ marginTop: 28 }}>Back to Tokenomics Rankings</Link>
         </div>
       </main>
       <StudioFooter />

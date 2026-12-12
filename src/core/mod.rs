@@ -8,6 +8,7 @@ mod device_auth;
 mod org_ops;
 pub mod studio_service;
 pub mod telemetry_kernel;
+mod telemetry_market;
 mod telemetry_rankings;
 pub mod telemetry_sharded_export;
 

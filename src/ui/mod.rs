@@ -7,6 +7,8 @@ pub mod auth_google_oauth;
 pub mod billing_api;
 pub mod billing_cli;
 pub mod http_helpers;
+pub mod market_api;
+pub mod mcp_api;
 pub mod orgs_api;
 pub mod rollout;
 pub mod static_assets;

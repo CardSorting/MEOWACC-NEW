@@ -2,22 +2,20 @@
 import type { Metadata } from 'next';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
-import { RankingsDriftClient } from '@/components/rankings/RankingsDriftClient';
+import { LegacyAnalyticsRedirect } from '@/components/rankings/LegacyAnalyticsRedirect';
 import '../rankings.css';
-import '../rankings-shell.css';
 
 export const metadata: Metadata = {
-  title: 'Drift Watch & Regression Chronicle — Curated Rankings | MEOW/ACC',
-  description:
-    'Multi-period velocity vs. token trajectories, overnight cache-cliff and latency drift alerts, model movers, and scheduled publication revision logs.',
-  alternates: { canonical: '/rankings/drift' },
+  title: 'Drift Watch & Regression Chronicle — Moved to Analytics | MEOW/ACC',
+  alternates: { canonical: '/analytics/drift' },
+  robots: { index: false, follow: true },
 };
 
-export default function RankingsDriftPage() {
+export default function LegacyRankingsDriftPage() {
   return (
     <>
-      <StudioHeader tone="blush" current="rankings" />
-      <RankingsDriftClient />
+      <StudioHeader tone="blush" current="analytics" />
+      <LegacyAnalyticsRedirect to="/analytics/drift" label="Drift Watch" />
       <StudioFooter />
     </>
   );
