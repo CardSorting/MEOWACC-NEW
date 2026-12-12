@@ -368,6 +368,8 @@ pub struct TelemetryQueryResult {
 pub struct IngestBatchReport {
     pub accepted: usize,
     pub deduplicated: usize,
+    #[serde(default)]
+    pub enriched: usize,
     pub rejected_privacy: usize,
     pub rejected_invalid: usize,
     pub sealed_shards: usize,

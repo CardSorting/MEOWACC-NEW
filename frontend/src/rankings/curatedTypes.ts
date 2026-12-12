@@ -58,6 +58,10 @@ export interface Heav3nsSyncDiagnostics {
   skipped_test_artifacts: number;
   accepted_last_sync: number;
   deduplicated_last_sync: number;
+  glxb_shards_verified?: number;
+  corrupt_shards_skipped?: number;
+  canonical_dedup_coalesced?: number;
+  cursor_checkpoint_persisted?: boolean;
 }
 
 export interface FleetTokenBreakdown {

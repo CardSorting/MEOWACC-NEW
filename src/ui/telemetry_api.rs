@@ -63,6 +63,11 @@ pub fn telemetry_router() -> Router<StudioService> {
         .route("/api/rankings/shards", get(rankings_shards_handler))
         .route("/api/rankings/d1-health", get(rankings_d1_health_handler))
         .route("/api/rankings/d1-replay", post(rankings_d1_replay_handler))
+        .route(
+            "/api/rankings/sync-status",
+            get(rankings_sync_status_handler),
+        )
+        .route("/api/rankings/events", get(rankings_events_sse_handler))
         // Streaming telemetry kernel endpoints (preserved for backward compatibility)
         .route("/api/telemetry/ingest", post(ingest_telemetry_handler))
         .route("/api/telemetry/stream", get(stream_telemetry_handler))
@@ -205,6 +210,26 @@ async fn ingest_telemetry_handler(
             .into_response();
     }
 
+    // End-to-end wire integrity verification when `HEAV3NS-MICRO` sends `X-HEAV3NS-Payload-SHA256`.
+    if let Some(expected_sha) = headers
+        .get("x-heav3ns-payload-sha256")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        let actual_sha = crate::plumbing::sha256_hex(&body);
+        if !constant_time_eq(actual_sha.as_bytes(), expected_sha.as_bytes()) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "error": "payload_sha256_mismatch",
+                    "message": "X-HEAV3NS-Payload-SHA256 did not match received request bytes"
+                })),
+            )
+                .into_response();
+        }
+    }
+
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -224,13 +249,14 @@ async fn ingest_telemetry_handler(
         };
         return match service.telemetry().ingest_glxb_bytes(&body) {
             Ok(report) => {
-                if report.accepted > 0 {
+                if report.accepted > 0 || report.enriched > 0 {
                     if let Some((org_id, seat_id)) = bound_seat {
                         service.touch_seat_activity(&org_id, &seat_id);
                     }
                 }
                 let status = if report.accepted == 0
                     && report.deduplicated == 0
+                    && report.enriched == 0
                     && (report.rejected_privacy > 0 || report.rejected_invalid > 0)
                 {
                     StatusCode::UNPROCESSABLE_ENTITY
@@ -267,13 +293,14 @@ async fn ingest_telemetry_handler(
     };
 
     let report = service.telemetry().ingest_batch(events);
-    if report.accepted > 0 {
+    if report.accepted > 0 || report.enriched > 0 {
         if let Some((org_id, seat_id)) = bound_seat {
             service.touch_seat_activity(&org_id, &seat_id);
         }
     }
     let status = if report.accepted == 0
         && report.deduplicated == 0
+        && report.enriched == 0
         && (report.rejected_privacy > 0 || report.rejected_invalid > 0)
     {
         StatusCode::UNPROCESSABLE_ENTITY
@@ -893,4 +920,62 @@ async fn rankings_d1_replay_handler(
         }
         Err(e) => map_error(e),
     }
+}
+
+async fn rankings_sync_status_handler(State(service): State<StudioService>) -> Response {
+    let schedule = service.telemetry().schedule_metadata();
+    let d1_persistence = service.telemetry().d1_persistence_stats();
+    let sync_diagnostics = service.telemetry().sync_diagnostics();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "schema": "meowacc.rankings.sync_status/v1",
+            "schedule": schedule,
+            "sync_diagnostics": sync_diagnostics,
+            "d1_persistence": d1_persistence,
+        })),
+    )
+        .into_response()
+}
+
+/// Public, zero-PII aggregate revision pulse SSE stream (`GET /api/rankings/events`).
+/// Emits ONLY public aggregate counters (`revision`, `observed_turns`, `observed_models`)
+/// so PublicTape & ProDesk browsers refresh live without ever exposing raw turn payloads.
+async fn rankings_events_sse_handler(State(service): State<StudioService>) -> Response {
+    let mut rx = service.telemetry().subscribe();
+    let telemetry = service.telemetry().clone();
+
+    let s = stream! {
+        let meta = telemetry.schedule_metadata();
+        let ready_payload = json!({
+            "schema": "meowacc.rankings.pulse/v1",
+            "revision": meta.revision,
+            "observed_turns": meta.observed_turns,
+            "observed_models": meta.observed_models,
+            "connected": true,
+        })
+        .to_string();
+        yield Ok::<Event, Infallible>(Event::default().event("ready").data(ready_payload));
+
+        while let Ok(_) | Err(RecvError::Lagged(_)) = rx.recv().await {
+            let cur = telemetry.schedule_metadata();
+            let pulse = json!({
+                "schema": "meowacc.rankings.pulse/v1",
+                "revision": cur.revision,
+                "observed_turns": cur.observed_turns,
+                "observed_models": cur.observed_models,
+                "updated_at_ms": cur.last_ingest_at_ms,
+            })
+            .to_string();
+            yield Ok(Event::default().event("revision_pulse").data(pulse));
+        }
+    };
+
+    Sse::new(s)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(20))
+                .text("ping"),
+        )
+        .into_response()
 }

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::telemetry_kernel::TelemetryKernel;
 use crate::domain::{
     decode_jsonb_shard, encode_compressed_jsonb_shard, shard_index_for_id, CuratedModelsQuery,
-    DataTier, StudioError, TelemetryEvent, TelemetryQuery,
+    DataTier, StudioError, TelemetryEvent,
 };
 use crate::plumbing::sha256_hex;
 
@@ -215,13 +215,7 @@ impl TelemetryKernel {
             ))
         })?;
 
-        let all_events = self
-            .query(&TelemetryQuery {
-                limit: Some(500_000),
-                ..Default::default()
-            })
-            .map(|r| r.events)
-            .unwrap_or_default();
+        let all_events = self.export_all_merged_events().unwrap_or_default();
 
         let mut buckets: BTreeMap<usize, Vec<TelemetryEvent>> = BTreeMap::new();
         for ev in all_events {

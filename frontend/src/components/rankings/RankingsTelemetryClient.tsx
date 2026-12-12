@@ -149,8 +149,14 @@ export function RankingsTelemetryClient() {
                   <dd>{syncDiag.skipped_placeholders.toLocaleString()}</dd>
                 </div>
                 <div>
-                  <dt>Offline Spool Frames</dt>
-                  <dd>{syncDiag.spool_events_ingested.toLocaleString()}</dd>
+                  <dt>GLXB Shards &amp; Coalesced</dt>
+                  <dd>
+                    {syncDiag.spool_events_ingested.toLocaleString()} frames ·{' '}
+                    {(syncDiag.glxb_shards_verified ?? 0).toLocaleString()} SHA-256 ok
+                    {(syncDiag.canonical_dedup_coalesced ?? 0) > 0
+                      ? ` · ${syncDiag.canonical_dedup_coalesced} merged`
+                      : ''}
+                  </dd>
                 </div>
               </dl>
             )}

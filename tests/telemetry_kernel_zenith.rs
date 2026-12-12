@@ -1549,3 +1549,313 @@ async fn d1_async_mirror_dead_letter_replay_and_cold_hydration() {
 
     server.abort();
 }
+
+#[tokio::test]
+async fn telemetry_ingest_verifies_payload_sha256_and_exposes_sync_status() {
+    use meowacc::plumbing::sha256_hex;
+
+    let dir = tempdir().unwrap();
+    let studio = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+    let app = build_router(studio);
+
+    let ev = sample_event(
+        "sha-wire-1",
+        1_766_100_000_000,
+        "anthropic",
+        "claude-sonnet-5.5",
+        true,
+    );
+    let (glxb_bytes, _, _) = encode_compressed_jsonb_shard(&[ev]).unwrap();
+    let good_sha = sha256_hex(&glxb_bytes);
+
+    // 1. Mismatched X-HEAV3NS-Payload-SHA256 must be rejected with HTTP 400
+    let bad_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/telemetry/ingest")
+                .header("content-type", "application/octet-stream")
+                .header(
+                    "x-heav3ns-payload-sha256",
+                    "0000000000000000000000000000000000000000000000000000000000000000",
+                )
+                .body(Body::from(glxb_bytes.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
+    let bad_json = body_json(bad_resp).await;
+    assert_eq!(bad_json["error"], "payload_sha256_mismatch");
+
+    // 2. Valid X-HEAV3NS-Payload-SHA256 succeeds and ingests binary GLXB v2 frame
+    let ok_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/telemetry/ingest")
+                .header("content-type", "application/octet-stream")
+                .header("x-heav3ns-payload-sha256", good_sha)
+                .body(Body::from(glxb_bytes))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+    let ok_json = body_json(ok_resp).await;
+    assert_eq!(ok_json["accepted"], 1);
+
+    // 3. GET /api/rankings/sync-status exposes schedule + D1 WAL stats cleanly
+    let status_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/rankings/sync-status")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(status_resp.status(), StatusCode::OK);
+    let status_json = body_json(status_resp).await;
+    assert_eq!(status_json["schema"], "meowacc.rankings.sync_status/v1");
+    assert_eq!(
+        status_json["d1_persistence"]["durability_mode"],
+        "wal_jsonb"
+    );
+}
+
+#[test]
+fn telemetry_kernel_enriches_late_arriving_rich_envelope_without_double_counting() {
+    let dir = tempdir().unwrap();
+    let studio = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+
+    // 1. Bare `receipts.jsonl` turn arrives first (no tool_summaries, no ttft_ms, 0 roundtrip stats)
+    let mut bare = sample_event(
+        "hm-enrich-0001",
+        1_766_300_000_000,
+        "anthropic",
+        "claude-sonnet-5.5",
+        true,
+    );
+    bare.execution.ttft_ms = None;
+    bare.dag.tool_summaries.clear();
+    bare.ergonomics.fresh_cache_hits = 0;
+    bare.ergonomics.subprocesses_avoided = 0;
+    bare.ergonomics.origin_loads = 0;
+    let prompt_before = bare.tokens.prompt_tokens;
+
+    let r1 = studio.telemetry().ingest_batch(vec![bare]);
+    assert_eq!(r1.accepted, 1);
+    assert_eq!(r1.enriched, 0);
+    // Seal the bare turn into a cold GLXB v3 R2 shard BEFORE the rich frame arrives!
+    let sealed_bare = studio.telemetry().flush_all().unwrap();
+    assert_eq!(sealed_bare.len(), 1);
+    let s1 = studio.telemetry().summary();
+    assert_eq!(s1.total_turns, 1);
+    assert_eq!(s1.top_tools.len(), 0);
+    assert_eq!(s1.ttft_latency.p50_ms, 0);
+
+    // 2. Late-arriving rich `TelemetryShipper` frame for the EXACT SAME canonical event_id arrives!
+    let mut rich = sample_event(
+        "hm-enrich-0001",
+        1_766_300_000_000,
+        "anthropic",
+        "claude-sonnet-5.5",
+        true,
+    );
+    rich.execution.ttft_ms = Some(340);
+    rich.ergonomics.fresh_cache_hits = 7;
+    rich.ergonomics.subprocesses_avoided = 5;
+    rich.ergonomics.origin_loads = 1;
+    let r2 = studio.telemetry().ingest_batch(vec![rich.clone()]);
+    assert_eq!(r2.accepted, 0);
+    assert_eq!(r2.enriched, 1);
+    assert_eq!(r2.deduplicated, 0);
+
+    // Zero double-counting of turns or tokens, while Pillar 2 tools, TTFT & roundtrip stats are enriched!
+    let s2 = studio.telemetry().summary();
+    assert_eq!(s2.total_turns, 1);
+    assert_eq!(s2.total_prompt_tokens, prompt_before);
+    assert_eq!(s2.ttft_latency.p50_ms, 340);
+    assert!(!s2.top_tools.is_empty());
+    assert_eq!(s2.total_subprocesses_avoided, 5);
+
+    // 3. Replaying the exact same rich envelope a 3rd time is a pure no-op duplicate
+    let r3 = studio.telemetry().ingest_batch(vec![rich]);
+    assert_eq!(r3.accepted, 0);
+    assert_eq!(r3.enriched, 0);
+    assert_eq!(r3.deduplicated, 1);
+    assert_eq!(studio.telemetry().summary().total_turns, 1);
+
+    // 4. Seal the enrichment overlay & simulate a FULL cold container restart:
+    //    bare shard + enrichment overlay must hydrate with 0 double-counting and full Pillar 2/TTFT!
+    let sealed_overlay = studio.telemetry().flush_all().unwrap();
+    assert_eq!(sealed_overlay.len(), 1);
+    let restarted = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+    let sr = restarted.telemetry().summary();
+    assert_eq!(sr.total_turns, 1);
+    assert_eq!(sr.total_prompt_tokens, prompt_before);
+    assert_eq!(sr.ttft_latency.p50_ms, 340);
+    assert!(!sr.top_tools.is_empty());
+    assert_eq!(sr.total_subprocesses_avoided, 5);
+
+    // 5. Query across bare + overlay shards returns ONE losslessly merged maximally-rich event
+    let q_res = restarted
+        .telemetry()
+        .query(&TelemetryQuery::default())
+        .unwrap();
+    assert_eq!(q_res.events.len(), 1);
+    assert_eq!(q_res.events[0].execution.ttft_ms, Some(340));
+    assert!(!q_res.events[0].dag.tool_summaries.is_empty());
+    assert_eq!(q_res.events[0].ergonomics.subprocesses_avoided, 5);
+
+    // 6. Compaction collapses bare + overlay shards into ONE single compacted GLXB v3 shard
+    //    WITHOUT losing any enriched Pillar 2 tools, TTFT, or roundtrip fields!
+    let compacted = restarted.telemetry().compact_shards().unwrap();
+    assert_eq!(compacted.shards_merged, 2);
+    let post_compact_studio = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+    let sc = post_compact_studio.telemetry().summary();
+    assert_eq!(sc.total_turns, 1);
+    assert_eq!(sc.ttft_latency.p50_ms, 340);
+    assert!(!sc.top_tools.is_empty());
+    assert_eq!(sc.total_subprocesses_avoided, 5);
+}
+
+#[tokio::test]
+async fn public_rankings_events_sse_streams_aggregate_pulse_without_auth() {
+    let dir = tempdir().unwrap();
+    let studio = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+    let app = build_router(studio);
+    // No Desk Key / PublicTape visitor must receive HTTP 200 text/event-stream (zero 403s)
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/rankings/events")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let ct = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(ct.contains("text/event-stream"), "unexpected ct: {ct}");
+}
+
+#[test]
+fn sharded_export_unclamped_past_2000_events_and_enriches_reasoning_tokens() {
+    let dir = tempdir().unwrap();
+    let studio = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open_local(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+
+    // 1. Ingest 2,050 unique events (> old 2,000 query() clamp!)
+    let batch: Vec<TelemetryEvent> = (0..2_050)
+        .map(|i| {
+            let mut ev = sample_event(
+                &format!("hm-scale-{i:05}"),
+                1_767_000_000_000 + i * 100,
+                "openai-codex",
+                "gpt-6-luna",
+                true,
+            );
+            ev.tokens.reasoning_tokens = 0;
+            ev
+        })
+        .collect();
+    let r = studio.telemetry().ingest_batch(batch);
+    assert_eq!(r.accepted, 2_050);
+
+    // 2. Late-arriving reasoning_tokens enrichment on event 0 without double-counting
+    let mut rich_0 = sample_event(
+        "hm-scale-00000",
+        1_767_000_000_000,
+        "openai-codex",
+        "gpt-6-luna",
+        true,
+    );
+    rich_0.tokens.reasoning_tokens = 1_250;
+    let re = studio.telemetry().ingest_batch(vec![rich_0]);
+    assert_eq!(re.accepted, 0);
+    assert_eq!(re.enriched, 1);
+
+    // 3. Export sharded GLXB v2 bundle — must export ALL 2,050 events (zero 2,000-event truncation!)
+    let out = dir.path().join("shards_2050");
+    let manifest = studio
+        .telemetry()
+        .export_curated_sharded_jsonb(&out, 8)
+        .unwrap();
+    let exported_event_total: usize = manifest.event_shards.iter().map(|s| s.record_count).sum();
+    assert_eq!(exported_event_total, 2_050);
+    assert_eq!(studio.telemetry().summary().total_turns, 2_050);
+}

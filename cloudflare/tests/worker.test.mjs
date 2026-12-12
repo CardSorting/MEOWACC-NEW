@@ -200,3 +200,15 @@ test("worker_d1_edge_read serves GLXB shards & schedule fallback directly from D
   assert.equal(schedBody.schedule.revision, 3);
   assert.equal(schedBody.schedule.observed_turns, 66);
 });
+
+test("worker attachSecurityHeaders disables edge buffering for text/event-stream SSE", async () => {
+  const { attachSecurityHeaders } = await import("../src/worker.ts");
+  const sseResp = new Response("event: ready\ndata: {}\n\n", {
+    status: 200,
+    headers: { "content-type": "text/event-stream; charset=utf-8" },
+  });
+  const secured = attachSecurityHeaders(sseResp, "req-sse-1", 1.2, "https://meowacc.com");
+  assert.equal(secured.headers.get("x-accel-buffering"), "no");
+  assert.equal(secured.headers.get("cache-control"), "no-cache, no-transform");
+  assert.equal(secured.headers.get("x-request-id"), "req-sse-1");
+});

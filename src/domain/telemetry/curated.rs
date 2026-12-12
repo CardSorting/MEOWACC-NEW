@@ -88,6 +88,14 @@ pub struct Heav3nsSyncDiagnostics {
     pub skipped_test_artifacts: usize,
     pub accepted_last_sync: usize,
     pub deduplicated_last_sync: usize,
+    #[serde(default)]
+    pub glxb_shards_verified: usize,
+    #[serde(default)]
+    pub corrupt_shards_skipped: usize,
+    #[serde(default)]
+    pub canonical_dedup_coalesced: usize,
+    #[serde(default)]
+    pub cursor_checkpoint_persisted: bool,
 }
 
 /// Fleet-wide token usage & KV prompt cache composition breakdown.

@@ -5,7 +5,7 @@ import {
   syncPublishedRevisionToD1,
   tryEdgeReadGlxbShardsFromD1,
   tryEdgeReadScheduleFromD1,
-} from "./worker_d1_edge_read";
+} from "./worker_d1_edge_read.ts";
 
 export interface Env {
   ASSETS: {
@@ -42,6 +42,7 @@ export interface Env {
   MEOWACC_PRO_API_KEY?: string;
   MEOWACC_R2_CACHE_MB?: string;
   MEOWACC_RANKINGS_CADENCE_SECS?: string;
+  MEOWACC_FAST_SYNC_SECS?: string;
   MEOWACC_STRICT_STRIPE_BILLING?: string;
   MEOWACC_REQUIRE_STRIPE_BILLING?: string;
   STRIPE_SECRET_KEY?: string;
@@ -120,6 +121,7 @@ const CONTAINER_FORWARDED_ENV_KEYS = [
   "MEOWACC_PRO_API_KEY",
   "MEOWACC_R2_CACHE_MB",
   "MEOWACC_RANKINGS_CADENCE_SECS",
+  "MEOWACC_FAST_SYNC_SECS",
   "MEOWACC_STRICT_STRIPE_BILLING",
   "MEOWACC_REQUIRE_STRIPE_BILLING",
   "STRIPE_SECRET_KEY",
@@ -171,6 +173,14 @@ export function attachSecurityHeaders(
   hdrs.set("x-content-type-options", "nosniff");
   hdrs.set("x-frame-options", "DENY");
   hdrs.set("referrer-policy", "strict-origin-when-cross-origin");
+  if (
+    (hdrs.get("content-type") ?? "")
+      .toLowerCase()
+      .includes("text/event-stream")
+  ) {
+    hdrs.set("cache-control", "no-cache, no-transform");
+    hdrs.set("x-accel-buffering", "no");
+  }
   const existingTiming = hdrs.get("server-timing");
   const edgeTiming = `edge;dur=${durationMs.toFixed(2)}`;
   hdrs.set("server-timing", existingTiming ? `${existingTiming}, ${edgeTiming}` : edgeTiming);
@@ -213,11 +223,13 @@ export class MeowaccContainer {
   private bootPromise: Promise<void> | null = null;
   private tcpPort: ContainerTcpPort | null = null;
   private ready = false;
+  private readonly state: ContainerDurableObjectState;
+  private readonly env: Env;
 
-  constructor(
-    private readonly state: ContainerDurableObjectState,
-    private readonly env: Env = {} as Env
-  ) {}
+  constructor(state: ContainerDurableObjectState, env: Env = {} as Env) {
+    this.state = state;
+    this.env = env;
+  }
 
   private buildForwardedHeaders(request: Request, incoming: URL): Headers {
     const fwdHeaders = new Headers(request.headers);
@@ -422,7 +434,7 @@ export default {
           "access-control-allow-credentials": "true",
           "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
           "access-control-allow-headers":
-            "authorization, content-type, idempotency-key, x-request-id, x-meowacc-internal-secret, x-meowacc-desk-key",
+            "authorization, content-type, idempotency-key, x-request-id, x-meowacc-internal-secret, x-meowacc-desk-key, x-heav3ns-payload-sha256, x-heav3ns-schema, x-heav3ns-batch-count",
           "access-control-max-age": "86400",
           "x-request-id": reqId,
         },

@@ -115,22 +115,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .telemetry()
                     .publish_curated_snapshot("startup_hydration");
             }
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(cadence_secs));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let fast_sync_secs = std::env::var("MEOWACC_FAST_SYNC_SECS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(15)
+                .clamp(5, cadence_secs.max(5));
+            let mut fast_sync_tick =
+                tokio::time::interval(std::time::Duration::from_secs(fast_sync_secs));
+            fast_sync_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            fast_sync_tick.tick().await;
+
+            let mut publish_tick =
+                tokio::time::interval(std::time::Duration::from_secs(cadence_secs));
+            publish_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // Skip immediate tick at t=0 so scheduled publications align to the cadence window.
-            interval.tick().await;
+            publish_tick.tick().await;
+
             loop {
-                interval.tick().await;
-                let _ = scheduler_studio
-                    .telemetry()
-                    .replay_unresolved_d1_mirrors()
-                    .await;
-                if let Some(ws_dir) = resolve_heav3ns_workspaces_dir() {
-                    let _ = sync_heav3ns_receipts_from_dir(&ws_dir, scheduler_studio.telemetry());
+                tokio::select! {
+                    _ = fast_sync_tick.tick() => {
+                        if let Some(ws_dir) = resolve_heav3ns_workspaces_dir() {
+                            if let Ok(sync) =
+                                sync_heav3ns_receipts_from_dir(&ws_dir, scheduler_studio.telemetry())
+                            {
+                                if sync.accepted > 0 || sync.enriched > 0 {
+                                    let _ = scheduler_studio
+                                        .telemetry()
+                                        .publish_curated_snapshot("fast_heav3ns_sync");
+                                }
+                            }
+                        }
+                    }
+                    _ = publish_tick.tick() => {
+                        let _ = scheduler_studio
+                            .telemetry()
+                            .replay_unresolved_d1_mirrors()
+                            .await;
+                        if let Some(ws_dir) = resolve_heav3ns_workspaces_dir() {
+                            let _ = sync_heav3ns_receipts_from_dir(&ws_dir, scheduler_studio.telemetry());
+                        }
+                        let _ = scheduler_studio
+                            .telemetry()
+                            .publish_curated_snapshot("background_scheduler");
+                    }
                 }
-                let _ = scheduler_studio
-                    .telemetry()
-                    .publish_curated_snapshot("background_scheduler");
             }
         });
         let app = build_router(studio);
@@ -166,6 +194,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if args.len() > 1 && args[1] == "sync-heav3ns" {
         let mut ws_dir = resolve_heav3ns_workspaces_dir();
+        let mut data_dir: Option<PathBuf> = None;
         let mut export_shards_dir: Option<PathBuf> = None;
         let mut event_shards: usize = 8;
         let mut i = 2;
@@ -174,6 +203,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "--workspaces-dir" => {
                     i += 1;
                     ws_dir = args.get(i).map(PathBuf::from);
+                }
+                "--data-dir" => {
+                    i += 1;
+                    data_dir = args.get(i).map(PathBuf::from);
                 }
                 "--export-shards" | "--export-snapshot" => {
                     i += 1;
@@ -194,19 +227,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let dir = ws_dir.ok_or(
             "HEAV3NS-MICRO workspaces directory not found (pass --workspaces-dir or set MEOWACC_HEAV3NS_WORKSPACES_DIR)",
         )?;
-        let studio = build_production_studio(None, None, true)?;
+        let studio = build_production_studio(data_dir.as_deref(), None, true)?;
         let sync = sync_heav3ns_receipts_full(&dir, studio.telemetry())?;
         let published = studio
             .telemetry()
             .publish_curated_snapshot("heav3ns_micro_sync")?;
         println!(
-            "sync-heav3ns ok: files={} parsed={} skipped_placeholders={} skipped_test_artifacts={} spool={} accepted={} models={} rev=#{} elapsed={}ms",
+            "sync-heav3ns ok: files={} parsed={} skipped_placeholders={} skipped_test_artifacts={} spool={} sha256_shards={} coalesced={} accepted={} enriched={} models={} rev=#{} elapsed={}ms",
             sync.receipt_files_scanned,
             sync.receipts_parsed,
             sync.skipped_placeholders,
             sync.skipped_test_artifacts,
             sync.spool_events_ingested,
+            sync.glxb_shards_verified,
+            sync.canonical_dedup_coalesced,
             sync.accepted,
+            sync.enriched,
             published.observed_models,
             published.revision,
             sync.sync_duration_ms

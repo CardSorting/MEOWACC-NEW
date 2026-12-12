@@ -528,6 +528,46 @@ function useScheduledAutoRefresh(nextRefreshAtMs: number | undefined, reload: ()
   }, [nextRefreshAtMs, reload]);
 }
 
+/**
+ * Live SSE subscriber (`GET /api/telemetry/stream`) for real-time HEAV3NS-MICRO turn arrivals.
+ * Only activates when connected to a live MEOW/ACC server; debounces bursts over 2.5s and
+ * fails silently on static-edge deployments.
+ */
+function useLiveTelemetryStream(enabled: boolean, reload: () => Promise<void>) {
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined' || typeof EventSource === 'undefined') {
+      return;
+    }
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let source: EventSource | null = null;
+    try {
+      source = new EventSource('/api/rankings/events');
+      const scheduleReload = () => {
+        if (debounceTimer) return;
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null;
+          void reloadRef.current();
+        }, 2_500);
+      };
+      source.addEventListener('revision_pulse', scheduleReload);
+      source.onerror = () => {
+        if (source && source.readyState === EventSource.CLOSED) {
+          source.close();
+        }
+      };
+    } catch {
+      return;
+    }
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      source?.close();
+    };
+  }, [enabled]);
+}
+
 /** Route 1 hook: `/rankings` Overview (`GET /api/rankings/overview`, fallback `shard_0000_overview.jsonb`) */
 export function useCuratedOverview() {
   const terminal = useRankingsTerminalState();
@@ -583,6 +623,7 @@ export function useCuratedOverview() {
   useScheduledAutoRefresh(live?.schedule.next_refresh_at_ms, reload);
 
   const hasLiveBackendTurns = reachable && (live?.schedule.observed_turns ?? 0) > 0;
+  useLiveTelemetryStream(hasLiveBackendTurns, reload);
   const activeTier: DataTier =
     hasLiveBackendTurns && live?.entitlement?.enforced ? live.entitlement.tier : terminal.previewTier;
 
@@ -703,6 +744,7 @@ export function useCuratedModels(params: {
   useScheduledAutoRefresh(live?.schedule.next_refresh_at_ms, reload);
 
   const hasLiveBackendTurns = reachable && (live?.schedule.observed_turns ?? 0) > 0;
+  useLiveTelemetryStream(hasLiveBackendTurns, reload);
   const activeTier: DataTier =
     hasLiveBackendTurns && live?.entitlement?.enforced ? live.entitlement.tier : terminal.previewTier;
   const isProDesk = activeTier === 'pro_desk';
@@ -841,6 +883,7 @@ export function useCuratedEconomics() {
   useScheduledAutoRefresh(live?.schedule.next_refresh_at_ms, reload);
 
   const hasLiveBackendTurns = reachable && (live?.schedule.observed_turns ?? 0) > 0;
+  useLiveTelemetryStream(hasLiveBackendTurns, reload);
   const activeTier: DataTier =
     hasLiveBackendTurns && live?.tier ? live.tier : terminal.previewTier;
   const isProDesk = activeTier === 'pro_desk';
@@ -946,6 +989,7 @@ export function useCuratedTelemetry() {
   useScheduledAutoRefresh(live?.schedule.next_refresh_at_ms, reload);
 
   const hasLiveBackendTurns = reachable && (live?.schedule.observed_turns ?? 0) > 0;
+  useLiveTelemetryStream(hasLiveBackendTurns, reload);
   const activeTier: DataTier =
     hasLiveBackendTurns && live?.tier ? live.tier : terminal.previewTier;
   const data = useMemo(
@@ -1016,6 +1060,7 @@ export function useCuratedDrift() {
   useScheduledAutoRefresh(live?.schedule.next_refresh_at_ms, reload);
 
   const hasLiveBackendTurns = reachable && (live?.schedule.observed_turns ?? 0) > 0;
+  useLiveTelemetryStream(hasLiveBackendTurns, reload);
   const activeTier: DataTier =
     hasLiveBackendTurns && live?.tier ? live.tier : terminal.previewTier;
   const isProDesk = activeTier === 'pro_desk';
@@ -1124,6 +1169,7 @@ export function useCuratedCompare() {
   useScheduledAutoRefresh(live?.schedule.next_refresh_at_ms, reload);
 
   const hasLiveBackendTurns = reachable && (live?.schedule.observed_turns ?? 0) > 0;
+  useLiveTelemetryStream(hasLiveBackendTurns, reload);
   const activeTier: DataTier =
     hasLiveBackendTurns && live?.entitlement?.enforced ? live.entitlement.tier : terminal.previewTier;
   const base = useMemo(
@@ -1209,6 +1255,7 @@ export function useCuratedSchedule() {
   useScheduledAutoRefresh(live?.schedule.next_refresh_at_ms, reload);
 
   const hasLiveBackendTurns = reachable && (live?.schedule.observed_turns ?? 0) > 0;
+  useLiveTelemetryStream(hasLiveBackendTurns, reload);
   const activeTier: DataTier = entitlement?.enforced ? entitlement.tier : terminal.previewTier;
 
   const refresh = useCallback(async () => {

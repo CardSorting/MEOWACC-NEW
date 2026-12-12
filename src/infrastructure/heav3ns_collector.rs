@@ -10,11 +10,11 @@
 //! - Strict zero-PII structural projection (zero paths, commands, prompts, or secrets)
 //! - Durable sync diagnostics recorded onto `TelemetryKernel`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Instant, UNIX_EPOCH};
 
 use chrono::Utc;
@@ -23,11 +23,12 @@ use serde_json::Value;
 
 use crate::core::TelemetryKernel;
 use crate::domain::{
-    decode_jsonb_shard, BillingKind, DagAndToolsMetrics, ErgonomicsMetrics, ExecutionFlowMetrics,
-    Heav3nsSyncDiagnostics, PostureKind, PrefixStabilityKind, RankingProviderFactory,
-    SafetyAndOutcomeMetrics, StudioError, TelemetryEvent, TokenAndCacheMetrics, TurnKind,
-    TurnOutcome, TELEMETRY_SCHEMA_V2,
+    decode_jsonb_shard, encode_compressed_jsonb_shard, BillingKind, DagAndToolsMetrics,
+    ErgonomicsMetrics, ExecutionFlowMetrics, Heav3nsSyncDiagnostics, PostureKind,
+    PrefixStabilityKind, RankingProviderFactory, SafetyAndOutcomeMetrics, StudioError,
+    TelemetryEvent, TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
 };
+use crate::infrastructure::r2_coherence::acquire_lock_at;
 use crate::plumbing::sha256_hex;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -39,25 +40,165 @@ pub struct Heav3nsSyncReport {
     pub files_unchanged_skipped: usize,
     pub receipts_parsed: usize,
     pub spool_events_ingested: usize,
+    pub glxb_shards_verified: usize,
+    pub corrupt_shards_skipped: usize,
+    pub canonical_dedup_coalesced: usize,
+    pub cursor_checkpoint_persisted: bool,
     pub skipped_placeholders: usize,
     pub skipped_test_artifacts: usize,
     pub accepted: usize,
     pub deduplicated: usize,
+    pub enriched: usize,
     pub rejected_privacy: usize,
     pub rejected_invalid: usize,
     pub sealed_shards: usize,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct FileCursorState {
     byte_offset: u64,
     file_len: u64,
     mtime_ms: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedCursorEntry {
+    path: String,
+    cursor: FileCursorState,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExternalShardDescriptor {
+    file_name: String,
+    sha256: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExternalShardManifest {
+    #[serde(default)]
+    shards: Vec<ExternalShardDescriptor>,
+}
+
+/// Canonical deterministic `event_id` formula shared 1:1 with `HEAV3NS-MICRO`
+/// (`src/domain/telemetry_projection.rs::canonical_heav3ns_event_id`).
+pub fn canonical_heav3ns_event_id(
+    turn_id: &str,
+    frame_index: u64,
+    timestamp_ms: u64,
+    provider: &str,
+    model: &str,
+) -> String {
+    let seed = format!(
+        "{}:{}:{}:{}:{}",
+        turn_id.trim(),
+        frame_index,
+        timestamp_ms,
+        provider.trim(),
+        model.trim()
+    );
+    format!("hm-{}", &sha256_hex(seed.as_bytes())[..24])
+}
+
+fn resolve_cursor_checkpoint_path(workspaces_dir: &Path) -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("MEOWACC_SYNC_CURSORS_PATH") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    workspaces_dir
+        .parent()
+        .map(|root| root.join(".meowacc_sync_cursors.jsonb"))
+}
+
+fn hydrate_persisted_cursors_once(workspaces_dir: &Path) {
+    let Some(ckpt_path) = resolve_cursor_checkpoint_path(workspaces_dir) else {
+        return;
+    };
+    let Ok(bytes) = fs::read(&ckpt_path) else {
+        return;
+    };
+    let Ok(entries) = decode_jsonb_shard::<PersistedCursorEntry>(&bytes) else {
+        return;
+    };
+    if let Ok(mut map) = global_sync_cursors().write() {
+        for item in entries {
+            map.entry(PathBuf::from(item.path)).or_insert(item.cursor);
+        }
+    }
+}
+
+fn persist_sync_cursors(workspaces_dir: &Path) -> bool {
+    let Some(ckpt_path) = resolve_cursor_checkpoint_path(workspaces_dir) else {
+        return false;
+    };
+    let entries: Vec<PersistedCursorEntry> = {
+        let Ok(map) = global_sync_cursors().read() else {
+            return false;
+        };
+        let prefix = workspaces_dir
+            .parent()
+            .unwrap_or(workspaces_dir)
+            .to_path_buf();
+        map.iter()
+            .filter(|(p, _)| p.starts_with(&prefix))
+            .map(|(p, &cursor)| PersistedCursorEntry {
+                path: p.to_string_lossy().to_string(),
+                cursor,
+            })
+            .collect()
+    };
+    if entries.is_empty() {
+        return false;
+    }
+    let Ok((encoded, _, _)) = encode_compressed_jsonb_shard(&entries) else {
+        return false;
+    };
+    let tmp = ckpt_path.with_file_name(format!(
+        ".meowacc_sync_cursors.jsonb.tmp.{}",
+        std::process::id()
+    ));
+    if fs::write(&tmp, &encoded).is_ok() && fs::rename(&tmp, &ckpt_path).is_ok() {
+        true
+    } else {
+        let _ = fs::remove_file(&tmp);
+        false
+    }
+}
+
+fn event_richness_score(ev: &TelemetryEvent) -> usize {
+    let tools = ev.dag.tool_summaries.len() * 8;
+    let ttft = usize::from(ev.execution.ttft_ms.is_some()) * 4;
+    let rt = usize::from(
+        ev.ergonomics.fresh_cache_hits > 0
+            || ev.ergonomics.subprocesses_avoided > 0
+            || ev.ergonomics.origin_loads > 0,
+    ) * 2;
+    let comp = usize::from(ev.tokens.compaction_triggered);
+    tools + ttft + rt + comp
+}
+
+fn is_local_test_artifact_event(ev: &TelemetryEvent, is_local_provider: bool) -> bool {
+    let duration_ms = ev.execution.duration_ms;
+    let llm_wait_ms = ev.execution.llm_wait_ms;
+    let tokens_exact = ev.tokens.tokens_exact;
+    if !is_local_provider && (duration_ms < 250 || (llm_wait_ms > 0 && llm_wait_ms < 50)) {
+        return true;
+    }
+    if duration_ms < 500 && !tokens_exact && llm_wait_ms == 0 {
+        return true;
+    }
+    false
+}
+
 fn global_sync_cursors() -> &'static RwLock<HashMap<PathBuf, FileCursorState>> {
     static CURSORS: OnceLock<RwLock<HashMap<PathBuf, FileCursorState>>> = OnceLock::new();
     CURSORS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn global_sync_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
 }
 
 fn file_mtime_ms(meta: &fs::Metadata) -> u64 {
@@ -108,6 +249,7 @@ fn sync_heav3ns_receipts_inner(
     kernel: &TelemetryKernel,
     incremental: bool,
 ) -> Result<Heav3nsSyncReport, StudioError> {
+    let _single_flight = global_sync_lock().lock().unwrap_or_else(|e| e.into_inner());
     let started = Instant::now();
     let mut report = Heav3nsSyncReport {
         workspaces_dir: workspaces_dir.display().to_string(),
@@ -119,6 +261,10 @@ fn sync_heav3ns_receipts_inner(
         return Ok(report);
     }
 
+    if incremental {
+        hydrate_persisted_cursors_once(workspaces_dir);
+    }
+
     let entries = fs::read_dir(workspaces_dir).map_err(|e| {
         StudioError::StorageError(format!(
             "read heav3ns workspaces dir '{}' failed: {e}",
@@ -127,8 +273,24 @@ fn sync_heav3ns_receipts_inner(
     })?;
 
     let factory = kernel.provider_factory();
-    let mut events: Vec<TelemetryEvent> = Vec::new();
+    let mut coalesced: BTreeMap<String, TelemetryEvent> = BTreeMap::new();
     let mut cursor_updates: Vec<(PathBuf, FileCursorState)> = Vec::new();
+    let mut live_workspace_files: HashSet<PathBuf> = HashSet::new();
+
+    let mut insert_event = |ev: TelemetryEvent, coalesced_count: &mut usize| {
+        let key = ev.event_id.clone();
+        match coalesced.get(&key) {
+            Some(existing) => {
+                *coalesced_count += 1;
+                if event_richness_score(&ev) > event_richness_score(existing) {
+                    coalesced.insert(key, ev);
+                }
+            }
+            None => {
+                coalesced.insert(key, ev);
+            }
+        }
+    };
 
     for entry in entries.flatten() {
         let ws_path = entry.path();
@@ -142,6 +304,7 @@ fn sync_heav3ns_receipts_inner(
         if !meta.is_file() {
             continue;
         }
+        live_workspace_files.insert(receipts_path.clone());
         let file_len = meta.len();
         let mtime_ms = file_mtime_ms(&meta);
 
@@ -222,16 +385,32 @@ fn sync_heav3ns_receipts_inner(
             }
 
             if let Some(ev) = project_receipt_json_to_telemetry(&v, &session_hash, factory) {
-                events.push(ev);
+                insert_event(ev, &mut report.canonical_dedup_coalesced);
             }
         }
     }
 
     // Also ingest sibling `~/.heav3ns/telemetry_shards/*.jsonb` (GLXB compressed shards from HEAV3NS-MICRO)
-    // and legacy `~/.heav3ns/telemetry_spool.jsonl` if present.
+    // with SHA-256 verification against `manifest.jsonb`, plus legacy `~/.heav3ns/telemetry_spool.jsonl`.
     if let Some(heav3ns_root) = workspaces_dir.parent() {
         let shards_dir = heav3ns_root.join("telemetry_shards");
         if shards_dir.is_dir() {
+            // Coordinate with HEAV3NS-MICRO `TelemetryShipper` via shared kernel `flock(2)`
+            // so we never observe a torn manifest/shard pair mid-write.
+            let _shards_flock =
+                acquire_lock_at(&shards_dir.join(".telemetry_shards.lock"), 5_000).ok();
+            let mut expected_hashes: HashMap<String, String> = HashMap::new();
+            let manifest_path = shards_dir.join("manifest.jsonb");
+            if let Ok(m_bytes) = fs::read(&manifest_path) {
+                if let Ok(mut manifests) = decode_jsonb_shard::<ExternalShardManifest>(&m_bytes) {
+                    if let Some(m) = manifests.pop() {
+                        for d in m.shards {
+                            expected_hashes.insert(d.file_name, d.sha256);
+                        }
+                    }
+                }
+            }
+
             if let Ok(shard_entries) = fs::read_dir(&shards_dir) {
                 for entry in shard_entries.flatten() {
                     let sp = entry.path();
@@ -261,7 +440,19 @@ fn sync_heav3ns_receipts_inner(
                             continue;
                         }
                     }
+                    let file_name = sp
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_string();
                     if let Ok(bytes) = fs::read(&sp) {
+                        if let Some(expected_sha) = expected_hashes.get(&file_name) {
+                            if &sha256_hex(&bytes) != expected_sha {
+                                report.corrupt_shards_skipped += 1;
+                                continue;
+                            }
+                            report.glxb_shards_verified += 1;
+                        }
                         cursor_updates.push((
                             sp,
                             FileCursorState {
@@ -270,14 +461,36 @@ fn sync_heav3ns_receipts_inner(
                                 mtime_ms,
                             },
                         ));
-                        if let Ok(shard_events) = decode_jsonb_shard::<TelemetryEvent>(&bytes) {
-                            for ev in shard_events {
-                                if factory.is_placeholder(&ev.provider, &ev.model) {
-                                    report.skipped_placeholders += 1;
-                                    continue;
+                        match decode_jsonb_shard::<TelemetryEvent>(&bytes) {
+                            Ok(shard_events) => {
+                                for mut ev in shard_events {
+                                    if factory.is_placeholder(&ev.provider, &ev.model) {
+                                        report.skipped_placeholders += 1;
+                                        continue;
+                                    }
+                                    let resolved = factory.resolve_model(&ev.provider, &ev.model);
+                                    if is_local_test_artifact_event(&ev, resolved.is_local) {
+                                        report.skipped_test_artifacts += 1;
+                                        continue;
+                                    }
+                                    // Canonicalize provider/model and event_id for 1:1 cross-source dedup
+                                    ev.provider = resolved.provider_id;
+                                    ev.model = resolved.model_id;
+                                    if !ev.event_id.starts_with("hm-") {
+                                        ev.event_id = canonical_heav3ns_event_id(
+                                            &ev.turn_id,
+                                            ev.frame_index,
+                                            ev.timestamp_ms,
+                                            &ev.provider,
+                                            &ev.model,
+                                        );
+                                    }
+                                    report.spool_events_ingested += 1;
+                                    insert_event(ev, &mut report.canonical_dedup_coalesced);
                                 }
-                                report.spool_events_ingested += 1;
-                                events.push(ev);
+                            }
+                            Err(_) => {
+                                report.corrupt_shards_skipped += 1;
                             }
                         }
                     }
@@ -325,13 +538,20 @@ fn sync_heav3ns_receipts_inner(
                             if trimmed.is_empty() {
                                 continue;
                             }
-                            if let Ok(ev) = serde_json::from_str::<TelemetryEvent>(trimmed) {
+                            if let Ok(mut ev) = serde_json::from_str::<TelemetryEvent>(trimmed) {
                                 if factory.is_placeholder(&ev.provider, &ev.model) {
                                     report.skipped_placeholders += 1;
                                     continue;
                                 }
+                                let resolved = factory.resolve_model(&ev.provider, &ev.model);
+                                if is_local_test_artifact_event(&ev, resolved.is_local) {
+                                    report.skipped_test_artifacts += 1;
+                                    continue;
+                                }
+                                ev.provider = resolved.provider_id;
+                                ev.model = resolved.model_id;
                                 report.spool_events_ingested += 1;
-                                events.push(ev);
+                                insert_event(ev, &mut report.canonical_dedup_coalesced);
                             }
                         }
                     }
@@ -340,18 +560,27 @@ fn sync_heav3ns_receipts_inner(
         }
     }
 
+    let mut pruned_stale = false;
     if let Ok(mut map) = global_sync_cursors().write() {
+        let before = map.len();
+        map.retain(|p, _| !p.starts_with(workspaces_dir) || live_workspace_files.contains(p));
+        pruned_stale = map.len() < before;
         for (path, state) in cursor_updates {
             map.insert(path, state);
         }
     }
+    if pruned_stale || !live_workspace_files.is_empty() {
+        report.cursor_checkpoint_persisted = persist_sync_cursors(workspaces_dir);
+    }
 
+    let mut events: Vec<TelemetryEvent> = coalesced.into_values().collect();
     if !events.is_empty() {
         // Ingest in chronological order so trend buckets & moving windows stay well-ordered.
         events.sort_by_key(|e| e.timestamp_ms);
         let batch = kernel.ingest_batch(events);
         report.accepted = batch.accepted;
         report.deduplicated = batch.deduplicated;
+        report.enriched = batch.enriched;
         report.rejected_privacy = batch.rejected_privacy;
         report.rejected_invalid = batch.rejected_invalid;
         report.sealed_shards = batch.sealed_shards;
@@ -371,6 +600,10 @@ fn sync_heav3ns_receipts_inner(
         skipped_test_artifacts: report.skipped_test_artifacts,
         accepted_last_sync: report.accepted,
         deduplicated_last_sync: report.deduplicated,
+        glxb_shards_verified: report.glxb_shards_verified,
+        corrupt_shards_skipped: report.corrupt_shards_skipped,
+        canonical_dedup_coalesced: report.canonical_dedup_coalesced,
+        cursor_checkpoint_persisted: report.cursor_checkpoint_persisted,
     });
 
     Ok(report)
@@ -455,8 +688,7 @@ fn project_receipt_json_to_telemetry(
         return None;
     }
 
-    let seed = format!("{session_hash}:{turn_id}:{frame_index}:{timestamp_ms}:{provider}:{model}");
-    let event_id = format!("hm-{}", &sha256_hex(seed.as_bytes())[..24]);
+    let event_id = canonical_heav3ns_event_id(turn_id, frame_index, timestamp_ms, provider, model);
 
     let outcome = match v
         .get("outcome")
@@ -520,6 +752,11 @@ fn project_receipt_json_to_telemetry(
         .unwrap_or(0) as usize;
     let retries = orch
         .and_then(|o| o.get("retries"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let ttft_ms = orch.and_then(|o| o.get("ttftMs")).and_then(Value::as_u64);
+    let serialized_edges = orch
+        .and_then(|o| o.get("serializedEdges"))
         .and_then(Value::as_u64)
         .unwrap_or(0) as usize;
 
@@ -700,7 +937,7 @@ fn project_receipt_json_to_telemetry(
             outcome,
             turn_kind,
             duration_ms,
-            ttft_ms: None,
+            ttft_ms,
             llm_rounds,
             llm_wait_ms: effective_llm_wait_ms,
             tool_exec_ms,
@@ -712,7 +949,7 @@ fn project_receipt_json_to_telemetry(
             parallel_tool_rounds,
             max_parallel_tools,
             coalesced_reads,
-            serialized_edges: 0,
+            serialized_edges,
             retries,
             tool_summaries: Vec::new(),
         },
@@ -870,5 +1107,150 @@ mod tests {
         assert_eq!(rankings[0].total_uncached_prompt_tokens, 42_000);
         assert_eq!(rankings[0].exact_token_metering_rate, 1.0);
         assert!((rankings[0].input_output_token_ratio - 35.0).abs() < 0.01);
+        assert!(r1.cursor_checkpoint_persisted);
+    }
+
+    #[test]
+    fn cross_channel_canonical_coalescing_sha256_quarantine_and_persisted_cursors() {
+        use crate::domain::ToolMetricSummary;
+
+        let dir = TempDir::new().unwrap();
+        let ws = dir.path().join("workspaces").join("ws-dual");
+        let shards_dir = dir.path().join("telemetry_shards");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(&shards_dir).unwrap();
+
+        let ts = 1_766_000_000_000u64;
+        // 1. Bare turn in `receipts.jsonl` (no toolSummaries, no ttftMs)
+        let bare_receipt = serde_json::json!({
+            "schema": "heav3ns.receipt/v1",
+            "turnId": "turn-dual-1",
+            "frameIndex": 1,
+            "timestampMs": ts,
+            "provider": "anthropic",
+            "model": "claude-sonnet-5.5",
+            "outcome": "completed",
+            "durationMs": 12_400,
+            "toolsRun": 2,
+            "usage": { "promptTokens": 20_000, "cachedPromptTokens": 10_000, "completionTokens": 1_200, "isExact": true },
+            "billingKind": "metered",
+            "orchestration": { "llmRounds": 2, "llmWaitMs": 9_500, "toolExecMs": 2_200, "casMs": 100 }
+        });
+        fs::write(ws.join("receipts.jsonl"), format!("{bare_receipt}\n")).unwrap();
+
+        // 2. Rich `TelemetryShipper` frame for the EXACT SAME turn in `telemetry_shards/shard_0000.jsonb`
+        let rich_ev = TelemetryEvent {
+            schema: TELEMETRY_SCHEMA_V2.to_string(),
+            event_id: canonical_heav3ns_event_id(
+                "turn-dual-1",
+                1,
+                ts,
+                "anthropic",
+                "claude-sonnet-5.5",
+            ),
+            turn_id: "turn-dual-1".to_string(),
+            frame_index: 1,
+            timestamp_ms: ts,
+            provider: "anthropic".to_string(),
+            model: "claude-sonnet-5.5".to_string(),
+            runtime_version: "1.1.4".to_string(),
+            app_version: "16.4.9".to_string(),
+            arch: "aarch64".to_string(),
+            os_family: "macos".to_string(),
+            client_install_hash: "heav3ns-local".to_string(),
+            session_hash: "sess-1".to_string(),
+            privacy_class: "structural_only".to_string(),
+            execution: ExecutionFlowMetrics {
+                outcome: TurnOutcome::Completed,
+                turn_kind: TurnKind::Interactive,
+                duration_ms: 12_400,
+                ttft_ms: Some(410),
+                llm_rounds: 2,
+                llm_wait_ms: 9_500,
+                tool_exec_ms: 2_200,
+                cas_ms: 100,
+                approval_wait_ms: 0,
+            },
+            dag: DagAndToolsMetrics {
+                tools_run: 2,
+                parallel_tool_rounds: 1,
+                max_parallel_tools: 2,
+                coalesced_reads: 1,
+                serialized_edges: 0,
+                retries: 0,
+                tool_summaries: vec![ToolMetricSummary {
+                    name: "view_file".to_string(),
+                    calls: 2,
+                    successes: 2,
+                    denied: 0,
+                    truncated: 0,
+                    total_duration_ms: 42,
+                    max_duration_ms: 28,
+                }],
+            },
+            tokens: TokenAndCacheMetrics {
+                prompt_tokens: 20_000,
+                cached_prompt_tokens: 10_000,
+                completion_tokens: 1_200,
+                reasoning_tokens: 0,
+                tokens_exact: true,
+                billing_kind: BillingKind::Metered,
+                estimated_usd: Some(0.042),
+                prefix_status: PrefixStabilityKind::Stable,
+                compaction_triggered: false,
+                compaction_input_tokens: 0,
+                compaction_output_tokens: 0,
+            },
+            ergonomics: ErgonomicsMetrics::default(),
+            safety: SafetyAndOutcomeMetrics::default(),
+        };
+        let (good_shard_bytes, _, _) = encode_compressed_jsonb_shard(&[rich_ev]).unwrap();
+        let good_sha = sha256_hex(&good_shard_bytes);
+        fs::write(shards_dir.join("shard_0000.jsonb"), &good_shard_bytes).unwrap();
+
+        // 3. Corrupt/tampered shard_0001.jsonb whose SHA-256 mismatches manifest.jsonb
+        fs::write(shards_dir.join("shard_0001.jsonb"), b"GLXBcorrupted").unwrap();
+        let manifest_val = serde_json::json!({
+            "schema_version": 2,
+            "shards": [
+                { "file_name": "shard_0000.jsonb", "sha256": good_sha },
+                { "file_name": "shard_0001.jsonb", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }
+            ]
+        });
+        let (manifest_bytes, _, _) = encode_compressed_jsonb_shard(&[manifest_val]).unwrap();
+        fs::write(shards_dir.join("manifest.jsonb"), &manifest_bytes).unwrap();
+
+        let kernel = TelemetryKernel::new(
+            Arc::new(D1Ledger::new()),
+            Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+            TelemetryKernelConfig {
+                auto_restore_from_r2: false,
+                ..TelemetryKernelConfig::default()
+            },
+        );
+
+        let r1 = sync_heav3ns_receipts_from_dir(&dir.path().join("workspaces"), &kernel).unwrap();
+        // Same turn present in BOTH receipts.jsonl AND shard_0000.jsonb must be coalesced into 1 turn!
+        assert_eq!(r1.accepted, 1);
+        assert_eq!(r1.canonical_dedup_coalesced, 1);
+        assert_eq!(r1.glxb_shards_verified, 1);
+        assert_eq!(r1.corrupt_shards_skipped, 1);
+        assert!(r1.cursor_checkpoint_persisted);
+
+        // Rich TelemetryShipper fields (ttft_ms + tool_summaries) must have won over bare receipt!
+        let summary = kernel.summary();
+        assert_eq!(summary.total_turns, 1);
+        assert_eq!(summary.ttft_latency.p50_ms, 410);
+        assert_eq!(summary.top_tools.len(), 1);
+        assert_eq!(summary.top_tools[0].name, "view_file");
+
+        // Simulate restart: wipe RAM cursors and sync incrementally — must hydrate from `.meowacc_sync_cursors.jsonb`
+        if let Ok(mut map) = global_sync_cursors().write() {
+            map.retain(|p, _| !p.starts_with(dir.path()));
+        }
+        let r2 = sync_heav3ns_receipts_from_dir(&dir.path().join("workspaces"), &kernel).unwrap();
+        assert!(r2.incremental_mode);
+        assert_eq!(r2.receipt_files_scanned, 0);
+        assert!(r2.files_unchanged_skipped >= 2);
     }
 }

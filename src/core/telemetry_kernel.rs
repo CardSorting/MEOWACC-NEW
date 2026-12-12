@@ -11,7 +11,7 @@
 //! - O(1) 40-byte header-only shard pruning on time-window queries
 //! - Online cold shard compaction (`CompressionProfile::Balanced`) and verified DR restore.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -63,10 +63,86 @@ impl Default for TelemetryKernelConfig {
     }
 }
 
+const RICH_TOOLS: u8 = 1 << 0;
+const RICH_TTFT: u8 = 1 << 1;
+const RICH_ROUNDTRIP: u8 = 1 << 2;
+const RICH_SUBPROC: u8 = 1 << 3;
+const RICH_REASONING: u8 = 1 << 4;
+
+fn event_richness_bits(ev: &TelemetryEvent) -> u8 {
+    let mut bits = 0u8;
+    if !ev.dag.tool_summaries.is_empty() {
+        bits |= RICH_TOOLS;
+    }
+    if ev.execution.ttft_ms.is_some() {
+        bits |= RICH_TTFT;
+    }
+    if ev.ergonomics.direct_fast_path_hits > 0
+        || ev.ergonomics.fresh_cache_hits > 0
+        || ev.ergonomics.not_modified_304_hits > 0
+        || ev.ergonomics.negative_cache_hits > 0
+        || ev.ergonomics.single_flight_coalesced > 0
+        || ev.ergonomics.origin_loads > 0
+    {
+        bits |= RICH_ROUNDTRIP;
+    }
+    if ev.ergonomics.subprocesses_avoided > 0 {
+        bits |= RICH_SUBPROC;
+    }
+    if ev.tokens.reasoning_tokens > 0 {
+        bits |= RICH_REASONING;
+    }
+    bits
+}
+
+fn merge_telemetry_event_overlay(base: &mut TelemetryEvent, incoming: TelemetryEvent) {
+    if base.dag.tool_summaries.is_empty() && !incoming.dag.tool_summaries.is_empty() {
+        base.dag.tool_summaries = incoming.dag.tool_summaries;
+    }
+    if base.execution.ttft_ms.is_none() && incoming.execution.ttft_ms.is_some() {
+        base.execution.ttft_ms = incoming.execution.ttft_ms;
+    }
+    if base.ergonomics.direct_fast_path_hits == 0
+        && base.ergonomics.fresh_cache_hits == 0
+        && base.ergonomics.not_modified_304_hits == 0
+        && base.ergonomics.negative_cache_hits == 0
+        && base.ergonomics.single_flight_coalesced == 0
+        && base.ergonomics.origin_loads == 0
+    {
+        base.ergonomics.direct_fast_path_hits = incoming.ergonomics.direct_fast_path_hits;
+        base.ergonomics.fresh_cache_hits = incoming.ergonomics.fresh_cache_hits;
+        base.ergonomics.not_modified_304_hits = incoming.ergonomics.not_modified_304_hits;
+        base.ergonomics.negative_cache_hits = incoming.ergonomics.negative_cache_hits;
+        base.ergonomics.single_flight_coalesced = incoming.ergonomics.single_flight_coalesced;
+        base.ergonomics.origin_loads = incoming.ergonomics.origin_loads;
+    }
+    if base.ergonomics.subprocesses_avoided == 0 && incoming.ergonomics.subprocesses_avoided > 0 {
+        base.ergonomics.subprocesses_avoided = incoming.ergonomics.subprocesses_avoided;
+    }
+    if base.tokens.reasoning_tokens == 0 && incoming.tokens.reasoning_tokens > 0 {
+        base.tokens.reasoning_tokens = incoming.tokens.reasoning_tokens;
+    }
+    if !base.tokens.compaction_triggered && incoming.tokens.compaction_triggered {
+        base.tokens.compaction_triggered = true;
+        base.tokens.compaction_input_tokens = incoming.tokens.compaction_input_tokens;
+        base.tokens.compaction_output_tokens = incoming.tokens.compaction_output_tokens;
+    }
+    if base.tokens.estimated_usd.is_none() && incoming.tokens.estimated_usd.is_some() {
+        base.tokens.estimated_usd = incoming.tokens.estimated_usd;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DedupDecision {
+    New,
+    Enrich(u8),
+    Duplicate,
+}
+
 #[derive(Debug)]
 struct DeduplicationRing {
     capacity: usize,
-    seen: HashSet<String>,
+    seen: HashMap<String, u8>,
     order: VecDeque<String>,
 }
 
@@ -74,14 +150,19 @@ impl DeduplicationRing {
     fn new(capacity: usize) -> Self {
         Self {
             capacity: capacity.max(64),
-            seen: HashSet::new(),
+            seen: HashMap::new(),
             order: VecDeque::new(),
         }
     }
 
-    fn insert_if_new(&mut self, id: &str) -> bool {
-        if self.seen.contains(id) {
-            return false;
+    fn insert_or_enrich(&mut self, id: &str, bits: u8) -> DedupDecision {
+        if let Some(existing) = self.seen.get_mut(id) {
+            let missing = bits & !*existing;
+            if missing != 0 {
+                *existing |= missing;
+                return DedupDecision::Enrich(missing);
+            }
+            return DedupDecision::Duplicate;
         }
         if self.order.len() >= self.capacity {
             if let Some(oldest) = self.order.pop_front() {
@@ -89,9 +170,9 @@ impl DeduplicationRing {
             }
         }
         let owned = id.to_string();
-        self.seen.insert(owned.clone());
+        self.seen.insert(owned.clone(), bits);
         self.order.push_back(owned);
-        true
+        DedupDecision::New
     }
 }
 
@@ -428,6 +509,68 @@ impl LiveTelemetryRollups {
             BillingKind::Unknown => m.unknown_billing_turns += 1,
         }
     }
+
+    /// Enriches an already-counted canonical turn with strictly missing supplementary signals
+    /// (Pillar 2 `tool_summaries`, `ttft_ms` histograms, or roundtrip ergonomics counters)
+    /// without double-counting `total_turns`, tokens, duration, or billing.
+    fn enrich(&mut self, ev: &TelemetryEvent, missing_bits: u8) {
+        if missing_bits & RICH_TOOLS != 0 {
+            for ts in &ev.dag.tool_summaries {
+                let entry = self.per_tool.entry(ts.name.clone()).or_default();
+                entry.calls = entry.calls.saturating_add(ts.calls as u64);
+                entry.successes = entry.successes.saturating_add(ts.successes as u64);
+                entry.denied = entry.denied.saturating_add(ts.denied as u64);
+                entry.truncated = entry.truncated.saturating_add(ts.truncated as u64);
+                entry.total_duration_ms =
+                    entry.total_duration_ms.saturating_add(ts.total_duration_ms);
+                if ts.max_duration_ms > entry.max_duration_ms {
+                    entry.max_duration_ms = ts.max_duration_ms;
+                }
+            }
+        }
+        if missing_bits & RICH_TTFT != 0 {
+            if let Some(ttft) = ev.execution.ttft_ms {
+                self.ttft_latency.record(ttft);
+                if let Some(m) = self
+                    .per_model
+                    .get_mut(&(ev.provider.clone(), ev.model.clone()))
+                {
+                    m.ttft_latency.record(ttft);
+                }
+            }
+        }
+        if missing_bits & RICH_ROUNDTRIP != 0 {
+            let rt_hits = ev
+                .ergonomics
+                .direct_fast_path_hits
+                .saturating_add(ev.ergonomics.fresh_cache_hits)
+                .saturating_add(ev.ergonomics.not_modified_304_hits)
+                .saturating_add(ev.ergonomics.negative_cache_hits)
+                .saturating_add(ev.ergonomics.single_flight_coalesced);
+            self.roundtrip_hits = self.roundtrip_hits.saturating_add(rt_hits);
+            self.roundtrip_origin_loads = self
+                .roundtrip_origin_loads
+                .saturating_add(ev.ergonomics.origin_loads);
+        }
+        if missing_bits & RICH_SUBPROC != 0 {
+            self.total_subprocesses_avoided = self
+                .total_subprocesses_avoided
+                .saturating_add(ev.ergonomics.subprocesses_avoided);
+        }
+        if missing_bits & RICH_REASONING != 0 {
+            self.total_reasoning_tokens = self
+                .total_reasoning_tokens
+                .saturating_add(ev.tokens.reasoning_tokens);
+            if let Some(m) = self
+                .per_model
+                .get_mut(&(ev.provider.clone(), ev.model.clone()))
+            {
+                m.total_reasoning_tokens = m
+                    .total_reasoning_tokens
+                    .saturating_add(ev.tokens.reasoning_tokens);
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -509,8 +652,10 @@ impl TelemetryKernel {
                         let mut dedup = self.dedup.write();
                         let mut rollups = self.rollups.write();
                         for ev in events {
-                            if dedup.insert_if_new(&ev.event_id) {
-                                rollups.record(&ev);
+                            match dedup.insert_or_enrich(&ev.event_id, event_richness_bits(&ev)) {
+                                DedupDecision::New => rollups.record(&ev),
+                                DedupDecision::Enrich(missing) => rollups.enrich(&ev, missing),
+                                DedupDecision::Duplicate => {}
                             }
                         }
                     }
@@ -714,15 +859,71 @@ impl TelemetryKernel {
             return report;
         }
 
-        // Phase 2: Single lock acquisition for batch deduplication.
+        // Phase 2: Single lock acquisition for batch deduplication & richness enrichment detection.
         let mut fresh = Vec::with_capacity(validated.len());
+        let mut enrichments: Vec<(TelemetryEvent, u8)> = Vec::new();
         {
             let mut dedup = self.dedup.write();
             for ev in validated {
-                if dedup.insert_if_new(&ev.event_id) {
-                    fresh.push(ev);
+                let bits = event_richness_bits(&ev);
+                match dedup.insert_or_enrich(&ev.event_id, bits) {
+                    DedupDecision::New => fresh.push(ev),
+                    DedupDecision::Enrich(missing_bits) => {
+                        report.enriched += 1;
+                        enrichments.push((ev, missing_bits));
+                    }
+                    DedupDecision::Duplicate => {
+                        report.deduplicated += 1;
+                    }
+                }
+            }
+        }
+        if !enrichments.is_empty() {
+            {
+                let mut rollups = self.rollups.write();
+                for (ev, missing_bits) in &enrichments {
+                    rollups.enrich(ev, *missing_bits);
+                }
+            }
+            for (ev, _) in &enrichments {
+                let _ = self.stream_tx.send(ev.clone());
+            }
+            // Upgrade matching unsealed hot-buffer events in place; if the original bare event
+            // was already sealed into cold R2, persist the enriched frame as a durable overlay
+            // record so container restart hydration preserves tool_summaries & ttft_ms without
+            // double-counting turns or tokens.
+            let mut hot = self.hot_partitions.write();
+            for (ev, missing_bits) in enrichments {
+                let bucket = time_bucket_for_ms(ev.timestamp_ms);
+                let shard_id = shard_index_for_id(&ev.partition_key(), self.config.shard_count);
+                let list = hot.entry((bucket, shard_id)).or_default();
+                if let Some(existing) = list.iter_mut().find(|e| e.event_id == ev.event_id) {
+                    if missing_bits & RICH_TOOLS != 0 {
+                        existing.dag.tool_summaries = ev.dag.tool_summaries;
+                    }
+                    if missing_bits & RICH_TTFT != 0 {
+                        existing.execution.ttft_ms = ev.execution.ttft_ms;
+                    }
+                    if missing_bits & RICH_ROUNDTRIP != 0 {
+                        existing.ergonomics.direct_fast_path_hits =
+                            ev.ergonomics.direct_fast_path_hits;
+                        existing.ergonomics.fresh_cache_hits = ev.ergonomics.fresh_cache_hits;
+                        existing.ergonomics.not_modified_304_hits =
+                            ev.ergonomics.not_modified_304_hits;
+                        existing.ergonomics.negative_cache_hits = ev.ergonomics.negative_cache_hits;
+                        existing.ergonomics.single_flight_coalesced =
+                            ev.ergonomics.single_flight_coalesced;
+                        existing.ergonomics.origin_loads = ev.ergonomics.origin_loads;
+                    }
+                    if missing_bits & RICH_SUBPROC != 0 {
+                        existing.ergonomics.subprocesses_avoided =
+                            ev.ergonomics.subprocesses_avoided;
+                    }
+                    if missing_bits & RICH_REASONING != 0 {
+                        existing.tokens.reasoning_tokens = ev.tokens.reasoning_tokens;
+                    }
                 } else {
-                    report.deduplicated += 1;
+                    list.push(ev);
                 }
             }
         }
@@ -881,8 +1082,7 @@ impl TelemetryKernel {
             if group.len() < 2 {
                 continue;
             }
-            let mut merged_events: Vec<TelemetryEvent> = Vec::new();
-            let mut seen_ids: HashSet<String> = HashSet::new();
+            let mut merged_by_id: BTreeMap<String, TelemetryEvent> = BTreeMap::new();
             let mut bytes_before = 0usize;
 
             for desc in &group {
@@ -898,11 +1098,15 @@ impl TelemetryKernel {
                 let decoded: Vec<TelemetryEvent> = decode_jsonb_shard(&bytes)?;
                 bytes_before = bytes_before.saturating_add(desc.byte_size);
                 for ev in decoded {
-                    if seen_ids.insert(ev.event_id.clone()) {
-                        merged_events.push(ev);
+                    match merged_by_id.get_mut(&ev.event_id) {
+                        Some(existing) => merge_telemetry_event_overlay(existing, ev),
+                        None => {
+                            merged_by_id.insert(ev.event_id.clone(), ev);
+                        }
                     }
                 }
             }
+            let merged_events: Vec<TelemetryEvent> = merged_by_id.into_values().collect();
             if merged_events.is_empty() {
                 continue;
             }
@@ -990,28 +1194,39 @@ impl TelemetryKernel {
             let mut dedup = self.dedup.write();
             let mut rollups = self.rollups.write();
             for ev in events {
-                if dedup.insert_if_new(&ev.event_id) {
-                    rollups.record(&ev);
-                    restored += 1;
+                match dedup.insert_or_enrich(&ev.event_id, event_richness_bits(&ev)) {
+                    DedupDecision::New => {
+                        rollups.record(&ev);
+                        restored += 1;
+                    }
+                    DedupDecision::Enrich(missing) => {
+                        rollups.enrich(&ev, missing);
+                    }
+                    DedupDecision::Duplicate => {}
                 }
             }
         }
         Ok(restored)
     }
 
-    /// Time-windowed + dimensional query across hot buffers and header-pruned `GLXB` v3 cold shards.
+    /// Time-windowed + dimensional query across hot buffers and header-pruned `GLXB` v3 cold shards,
+    /// losslessly merging any bare + enrichment overlay records for the same canonical `event_id`.
     pub fn query(&self, q: &TelemetryQuery) -> Result<TelemetryQueryResult, StudioError> {
         let limit = q.limit.unwrap_or(100).clamp(1, 2000);
-        let mut matched: Vec<TelemetryEvent> = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut matched_by_id: HashMap<String, TelemetryEvent> = HashMap::new();
         let mut hot_buffer_matched = 0usize;
 
         // 1. Scan hot partitions
         for events in self.hot_partitions.read().values() {
             for ev in events {
-                if matches_query(ev, q) && seen.insert(ev.event_id.clone()) {
-                    matched.push(ev.clone());
-                    hot_buffer_matched += 1;
+                if matches_query(ev, q) {
+                    match matched_by_id.get_mut(&ev.event_id) {
+                        Some(existing) => merge_telemetry_event_overlay(existing, ev.clone()),
+                        None => {
+                            matched_by_id.insert(ev.event_id.clone(), ev.clone());
+                            hot_buffer_matched += 1;
+                        }
+                    }
                 }
             }
         }
@@ -1067,12 +1282,18 @@ impl TelemetryKernel {
             decompressed_bytes = decompressed_bytes.saturating_add(header.raw_len as usize);
             let decoded: Vec<TelemetryEvent> = decode_jsonb_shard(&bytes)?;
             for ev in decoded {
-                if matches_query(&ev, q) && seen.insert(ev.event_id.clone()) {
-                    matched.push(ev);
+                if matches_query(&ev, q) {
+                    match matched_by_id.get_mut(&ev.event_id) {
+                        Some(existing) => merge_telemetry_event_overlay(existing, ev),
+                        None => {
+                            matched_by_id.insert(ev.event_id.clone(), ev);
+                        }
+                    }
                 }
             }
         }
 
+        let mut matched: Vec<TelemetryEvent> = matched_by_id.into_values().collect();
         matched.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
         let total_matched = matched.len();
         matched.truncate(limit);
@@ -1087,6 +1308,43 @@ impl TelemetryKernel {
             decompressed_bytes,
             hot_buffer_matched,
         })
+    }
+
+    /// Losslessly collects ALL merged events across hot buffers and every sealed `GLXB` v3 shard
+    /// without the 2,000-event HTTP `query()` cap (used by sharded `.jsonb` bundle exports & DR).
+    pub fn export_all_merged_events(&self) -> Result<Vec<TelemetryEvent>, StudioError> {
+        let mut by_id: HashMap<String, TelemetryEvent> = HashMap::new();
+        for events in self.hot_partitions.read().values() {
+            for ev in events {
+                match by_id.get_mut(&ev.event_id) {
+                    Some(existing) => merge_telemetry_event_overlay(existing, ev.clone()),
+                    None => {
+                        by_id.insert(ev.event_id.clone(), ev.clone());
+                    }
+                }
+            }
+        }
+        for desc in self.ledger.list_telemetry_shards() {
+            let Some(bytes) = self.r2.get_bytes(&desc.r2_key)? else {
+                continue;
+            };
+            if sha256_hex(&bytes) != desc.sha256 {
+                continue;
+            }
+            if let Ok(decoded) = decode_jsonb_shard::<TelemetryEvent>(&bytes) {
+                for ev in decoded {
+                    match by_id.get_mut(&ev.event_id) {
+                        Some(existing) => merge_telemetry_event_overlay(existing, ev),
+                        None => {
+                            by_id.insert(ev.event_id.clone(), ev);
+                        }
+                    }
+                }
+            }
+        }
+        let mut out: Vec<TelemetryEvent> = by_id.into_values().collect();
+        out.sort_by_key(|e| e.timestamp_ms);
+        Ok(out)
     }
 
     pub fn summary(&self) -> TelemetrySummary {
