@@ -1,23 +1,34 @@
 // [LAYER: CORE]
 //! StudioService orchestrator for MEOW/ACC catalog, manifest caching, verification, and telemetry.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::core::telemetry_kernel::{TelemetryKernel, TelemetryKernelConfig};
 use crate::domain::{
-    Arch, CatalogEntry, DataTier, HealthSnapshot, IObjectStore, IRateLimitCoordinator,
-    IReleaseLedger, IUpstreamReleaseClient, RateLimitDecision, ReleaseAuditEvent,
-    ReleaseManifestRecord, ReleaseStatus, StudioError, VerificationRequest, VerificationResult,
+    Arch, CatalogEntry, DataTier, DeviceBindingManifest, HealthSnapshot, IObjectStore,
+    IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, RateLimitDecision,
+    ReleaseAuditEvent, ReleaseManifestRecord, ReleaseStatus, StudioError, VerificationRequest,
+    VerificationResult,
 };
 use crate::plumbing::{constant_time_eq, sha256_hex};
 
 const DEFAULT_MANIFEST_TTL_SECS: u64 = 60;
+
+#[derive(Debug, Clone)]
+pub(crate) struct PendingDeviceAuth {
+    pub device_code: String,
+    pub user_code: String,
+    pub device_label: String,
+    pub expires_at: DateTime<Utc>,
+    pub approved_binding: Option<DeviceBindingManifest>,
+}
 
 #[derive(Clone)]
 pub struct StudioService {
@@ -29,6 +40,7 @@ pub struct StudioService {
     ui_dist_dir: Option<PathBuf>,
     manifest_ttl: Duration,
     pro_desk_key: Option<String>,
+    pending_devices: Arc<Mutex<HashMap<String, PendingDeviceAuth>>>,
 }
 
 impl StudioService {
@@ -73,9 +85,14 @@ impl StudioService {
             ui_dist_dir: None,
             manifest_ttl: Duration::from_secs(DEFAULT_MANIFEST_TTL_SECS),
             pro_desk_key,
+            pending_devices: Arc::new(Mutex::new(HashMap::new())),
         };
         let _ = svc.seed_default_catalog();
         svc
+    }
+
+    pub(crate) fn pending_devices(&self) -> &Arc<Mutex<HashMap<String, PendingDeviceAuth>>> {
+        &self.pending_devices
     }
 
     pub fn telemetry(&self) -> &TelemetryKernel {

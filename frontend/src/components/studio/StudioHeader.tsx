@@ -6,7 +6,7 @@ export function StudioHeader({
   current,
 }: {
   tone?: 'blush' | 'pink';
-  current?: 'releases' | 'code' | 'rankings' | 'ops' | 'auth' | 'account' | 'settings';
+  current?: 'releases' | 'code' | 'rankings' | 'pricing' | 'ops' | 'auth' | 'account' | 'settings';
 }) {
   return (
     <header className={`studio-header studio-header--${tone}`}>
@@ -19,6 +19,7 @@ export function StudioHeader({
         <nav aria-label="Studio" className="studio-nav">
           <Link href="/#catalog" aria-current={current === 'releases' ? 'page' : undefined}>Releases</Link>
           <Link href="/rankings" aria-current={current === 'rankings' ? 'page' : undefined}>Rankings</Link>
+          <Link href="/pricing" aria-current={current === 'pricing' ? 'page' : undefined}>Pricing</Link>
           <Link href="/ops" aria-current={current === 'ops' ? 'page' : undefined}>Ops</Link>
           <Link
             href="/account"

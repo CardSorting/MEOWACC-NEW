@@ -144,7 +144,7 @@ export function SettingsPageClient() {
             <a href="#data-strategy">4. Data Strategy</a>
             <a href="#security">5. Password &amp; Security</a>
             <div className="set-rail__meta">
-              {auth.mode === 'live' ? 'LIVE D1 LEDGER' : 'STATIC PREVIEW'}
+              {auth.mode === 'live' ? 'LIVE D1 LEDGER' : 'SIGN IN REQUIRED'}
               <br />
               {account.account_id}
               <br />

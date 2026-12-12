@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::core::StudioService;
 use crate::domain::{
-    all_valid_token_scopes, permissions_for_role, AccountSettings, AuthPrincipal,
+    all_valid_token_scopes, permissions_for_role, AccountSettings, AccountTier, AuthPrincipal,
     AuthSessionResponse, ChangePasswordRequest, CreateOrgRequest, CreateScopedTokenRequest,
     IssuedScopedTokenResponse, LoginRequest, OrgAccount, OrgAuditEntry, ScopedApiToken,
     ScopedTokenSummary, SeatRole, SessionSummary, SignupRequest, StudioError, UpdateProfileRequest,
@@ -86,15 +86,28 @@ impl StudioService {
             owner_handle
         };
 
+        let initial_tier = if req.defer_tier_activation {
+            AccountTier::Solo
+        } else {
+            req.tier
+        };
+
         let created_org = self.create_org(CreateOrgRequest {
             name: ws_name,
-            tier: req.tier,
+            tier: initial_tier,
             cost_center_code: req.cost_center_code,
             accounting_category: None,
             monthly_budget_usd: req.monthly_budget_usd,
             owner_handle: Some(owner_handle),
             owner_department: Some("Core Engineering".to_string()),
         })?;
+
+        let initial_billing = if req.defer_tier_activation {
+            crate::domain::OrgBillingRecord::pending_onboarding(&created_org.org.org_id)
+        } else {
+            crate::domain::OrgBillingRecord::default_for_org(&created_org.org.org_id, initial_tier)
+        };
+        self.ledger().save_org_billing(initial_billing)?;
 
         let now = Utc::now();
         let account_id = format!("usr_{}", &Uuid::new_v4().simple().to_string()[..12]);
@@ -107,6 +120,7 @@ impl StudioService {
             active_org_id: created_org.org.org_id.clone(),
             org_ids: vec![created_org.org.org_id.clone()],
             settings: AccountSettings::default(),
+            legal_consent: None,
             created_at: now,
             last_login_at: now,
         };
@@ -192,6 +206,8 @@ impl StudioService {
         let active_org = self.ledger().get_org(&active_org_id)?;
         let workspaces = self.build_workspace_summaries(&user);
         let permissions = permissions_for_role(user.role);
+        let (tier_subscribed, subscription_status, onboarding_completed, onboarding_stage) =
+            self.resolve_onboarding_flags(&active_org_id, active_org.tier);
 
         Ok(AuthSessionResponse {
             role: user.role,
@@ -203,6 +219,10 @@ impl StudioService {
             expires_at,
             bearer_token,
             initial_org_desk_key,
+            tier_subscribed,
+            subscription_status,
+            onboarding_completed,
+            onboarding_stage,
         })
     }
 
@@ -248,6 +268,8 @@ impl StudioService {
                 permissions: permissions_for_role(sess.role),
                 session_id: Some(sess.session_id),
                 token_id: None,
+                bound_seat_id: None,
+                bound_install_hash: None,
                 is_cookie_auth,
             });
         }
@@ -266,6 +288,8 @@ impl StudioService {
                 permissions: tok.scopes,
                 session_id: None,
                 token_id: Some(tok.token_id),
+                bound_seat_id: tok.bound_seat_id,
+                bound_install_hash: tok.bound_install_hash,
                 is_cookie_auth: false,
             });
         }
@@ -552,6 +576,8 @@ impl StudioService {
             label: label.to_string(),
             role: principal.role,
             scopes: scopes.clone(),
+            bound_seat_id: None,
+            bound_install_hash: None,
             created_at: now,
             expires_at,
             revoked_at: None,

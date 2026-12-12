@@ -1,0 +1,271 @@
+/* [LAYER: UI] */
+/* /onboarding, /onboarding/plan, /onboarding/workspace — GALXAI 3-Stage Tier Onboarding */
+
+.onb-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--blush-50);
+  color: var(--plum-900);
+}
+
+.onb-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: clamp(22px, 3vw, 40px) var(--page-pad) clamp(56px, 7vw, 92px);
+}
+
+.onb-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+  gap: 28px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .onb-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.onb-card {
+  background: #fff;
+  border-radius: 22px;
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  padding: clamp(20px, 3vw, 30px);
+  box-shadow: 0 18px 42px -28px rgba(51, 9, 31, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* 3-Step Progress Stepper */
+.onb-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.onb-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(51, 9, 31, 0.12);
+  background: rgba(51, 9, 31, 0.03);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: rgba(51, 9, 31, 0.55);
+}
+
+.onb-step--active {
+  border-color: var(--pink-500);
+  background: rgba(235, 38, 130, 0.08);
+  color: var(--plum-900);
+}
+
+.onb-step--done {
+  border-color: rgba(16, 152, 92, 0.35);
+  background: rgba(16, 152, 92, 0.08);
+  color: #0b6e42;
+}
+
+.onb-step__num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: rgba(51, 9, 31, 0.12);
+  color: var(--plum-900);
+}
+
+.onb-step--active .onb-step__num {
+  background: var(--pink-500);
+  color: #fff;
+}
+
+.onb-step--done .onb-step__num {
+  background: #0e8a52;
+  color: #fff;
+}
+
+/* TierSelectionPanel */
+.onb-tier-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.onb-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.onb-tier-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.onb-tier-card {
+  border-radius: 16px;
+  border: 1.5px solid rgba(51, 9, 31, 0.14);
+  background: #fff;
+  padding: 16px 18px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.onb-tier-card--selected {
+  border-color: var(--pink-500);
+  box-shadow: 0 12px 28px -18px rgba(235, 38, 130, 0.35);
+  background: rgba(255, 248, 251, 0.7);
+}
+
+.onb-tier-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+/* Stage 3 Archetype Grid & Form */
+.onb-arch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 600px) {
+  .onb-arch-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.onb-arch-btn {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(51, 9, 31, 0.14);
+  background: #fff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--plum-900);
+}
+
+.onb-arch-btn--active {
+  border-color: var(--pink-500);
+  background: rgba(235, 38, 130, 0.06);
+}
+
+.onb-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .onb-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.onb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.onb-field label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--plum-900);
+}
+
+.onb-field input,
+.onb-field select {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(51, 9, 31, 0.22);
+  background: #fff;
+  color: var(--plum-900);
+  font-size: 14px;
+}
+
+/* Live Sticky Split-Screen Preview (GALXAI OnboardingLivePreview) */
+.onb-preview {
+  position: sticky;
+  top: 24px;
+  background: var(--ink);
+  color: var(--ivory);
+  border-radius: 22px;
+  border: 1px solid rgba(169, 185, 255, 0.2);
+  padding: 24px;
+  box-shadow: 0 24px 56px -28px rgba(5, 6, 10, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.onb-preview__mac {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.onb-preview__dots {
+  display: flex;
+  gap: 6px;
+}
+
+.onb-preview__dots span {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.onb-preview__kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.onb-preview__stat {
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 10px 12px;
+}
+
+.onb-preview__stat-k {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.65;
+}
+
+.onb-preview__stat-v {
+  font-family: var(--font-studio);
+  font-size: 16px;
+  font-weight: 700;
+  margin-top: 2px;
+}

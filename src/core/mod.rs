@@ -3,6 +3,8 @@
 //! Coordinates `domain` contracts and `infrastructure` adapters. Never imports `ui`.
 
 mod auth_service;
+mod billing_service;
+mod device_auth;
 mod org_ops;
 pub mod studio_service;
 pub mod telemetry_kernel;

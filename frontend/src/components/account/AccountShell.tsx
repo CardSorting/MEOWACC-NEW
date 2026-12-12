@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { AuthSessionState } from '@/auth/types';
 import { CommandPalette } from '@/components/ops/CommandPalette';
 
-export type AccountSection = 'workspaces' | 'tokens' | 'sessions' | 'settings';
+export type AccountSection = 'workspaces' | 'billing' | 'tokens' | 'sessions' | 'settings';
 
 export function AccountShell({
   current,
@@ -13,7 +13,7 @@ export function AccountShell({
   session,
 }: {
   current: AccountSection;
-  mode: 'loading' | 'live' | 'preview';
+  mode: 'loading' | 'live' | 'offline';
   session: AuthSessionState;
 }) {
   const activeWs =
@@ -35,11 +35,26 @@ export function AccountShell({
             </span>
             <span className="ws-context-meta">
               {activeWs ? `${activeWs.name} · ${activeWs.cost_center_code}` : 'Not signed in'} ·{' '}
-              {mode === 'live' ? 'LIVE SESSION' : 'STATIC PREVIEW'}
+              {mode === 'live' ? 'LIVE SESSION' : mode === 'loading' ? 'CONNECTING' : 'SIGN IN REQUIRED'}
             </span>
           </div>
 
           <div className="ws-context-right">
+            {session.authenticated &&
+              session.onboarding_stage &&
+              session.onboarding_stage !== 'complete' && (
+                <Link
+                  href={
+                    session.onboarding_stage === 'plan'
+                      ? '/onboarding/plan'
+                      : '/onboarding/workspace'
+                  }
+                  className="acct-action-btn acct-action-btn--primary"
+                  style={{ padding: '6px 12px', fontSize: 13 }}
+                >
+                  Resume Tier Onboarding →
+                </Link>
+              )}
             <CommandPalette />
             <Link href="/ops" className="acct-action-btn" style={{ padding: '6px 12px', fontSize: 13 }}>
               Intelligence Ops →
@@ -50,6 +65,9 @@ export function AccountShell({
         <nav className="ws-subnav" aria-label="Account sections">
           <Link href="/account" aria-current={current === 'workspaces' ? 'page' : undefined}>
             Workspaces
+          </Link>
+          <Link href="/account/billing" aria-current={current === 'billing' ? 'page' : undefined}>
+            Billing &amp; Plans
           </Link>
           <Link href="/account/tokens" aria-current={current === 'tokens' ? 'page' : undefined}>
             API Tokens

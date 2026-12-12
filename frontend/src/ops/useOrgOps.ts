@@ -88,6 +88,7 @@ export function useOrgOps() {
   >({});
 
   const [liveSession, setLiveSession] = useState<LiveOrgSession | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [authWorkspaces, setAuthWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [liveOrg, setLiveOrg] = useState<OrgAccount | null>(null);
   const [liveStatement, setLiveStatement] = useState<QuarterlyOpsStatement | null>(null);
@@ -152,14 +153,15 @@ export function useOrgOps() {
             active_org_id?: string;
             workspaces?: WorkspaceSummary[];
           };
-          if (!cancelled && data.authenticated && data.active_org_id) {
+            if (!cancelled && data.authenticated && data.active_org_id) {
             setAuthWorkspaces(data.workspaces ?? []);
             setLiveSession({ orgId: data.active_org_id, authMode: 'cookie' });
+            setAuthChecked(true);
             return;
           }
         }
       } catch {
-        // Backend offline or static preview — fall through
+        // Backend offline — stay signed out
       }
 
       // 2. Fallback to explicit Desk Key session if provisioned directly
@@ -183,6 +185,7 @@ export function useOrgOps() {
       } catch {
         // Ignore storage errors
       }
+      if (!cancelled) setAuthChecked(true);
     };
 
     void hydrateLiveAuth();
@@ -952,11 +955,12 @@ export function useOrgOps() {
     } catch {
       // ignore
     }
-    setFeedback({ tone: 'info', message: 'Switched to Reference Workspace preview.' });
+    setFeedback({ tone: 'info', message: 'Disconnected from live workspace.' });
   }, []);
 
   return {
     isLive,
+    authChecked,
     authMode: liveSession?.authMode ?? null,
     authWorkspaces,
     accountSettings,

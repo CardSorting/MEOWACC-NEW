@@ -4,10 +4,15 @@
 import Link from 'next/link';
 import { useOrgOps } from '@/ops/useOrgOps';
 import { InvestmentProof } from './InvestmentProof';
+import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 
 export function OpsRoiClient() {
   const ops = useOrgOps();
+
+  if (!ops.isLive) {
+    return <OpsAuthGate section="roi" checking={!ops.authChecked} />;
+  }
 
   return (
     <main id="main">

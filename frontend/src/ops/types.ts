@@ -419,7 +419,7 @@ export const DEMO_WORKSPACES: Record<AccountTier, DemoWorkspaceSeed> = {
   },
   enterprise: {
     id: 'enterprise',
-    label: 'Enterprise Forward Deployment',
+    label: 'Enterprise',
     org: {
       org_id: 'demo_ent_01',
       name: 'Meridian Industrial Systems',
@@ -608,7 +608,7 @@ export const DEMO_WORKSPACES: Record<AccountTier, DemoWorkspaceSeed> = {
         org_id: 'demo_ent_01',
         action: 'org_created',
         actor: 'elena-vp-eng',
-        detail: 'Provisioned Meridian Industrial Systems (Enterprise Forward Deployment, GL ENT-RD-6240)',
+        detail: 'Provisioned Meridian Industrial Systems (Enterprise, GL ENT-RD-6240)',
         created_at: '2025-11-18T08:00:00Z',
       },
     ],

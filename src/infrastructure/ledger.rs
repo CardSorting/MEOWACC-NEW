@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    CatalogEntry, IReleaseLedger, OrgAccount, OrgAuditEntry, ReleaseAuditEvent,
+    BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, CatalogEntry,
+    IReleaseLedger, OrgAccount, OrgAuditEntry, OrgBillingRecord, ReleaseAuditEvent,
     ReleaseManifestRecord, ScopedApiToken, StoredOrgAccount, StoredUserAccount, StudioError,
     TeamSeat, TelemetryShardDescriptor, UserAccount, UserSession,
 };
@@ -37,6 +38,14 @@ struct LedgerSnapshot {
     sessions: HashMap<String, UserSession>,
     #[serde(default)]
     scoped_tokens: HashMap<String, ScopedApiToken>,
+    #[serde(default)]
+    org_billing: HashMap<String, OrgBillingRecord>,
+    #[serde(default)]
+    checkout_sessions: HashMap<String, BillingCheckoutSession>,
+    #[serde(default)]
+    billing_invoices: HashMap<String, Vec<BillingInvoiceRecord>>,
+    #[serde(default)]
+    webhook_events: HashMap<String, BillingWebhookEventRecord>,
 }
 
 #[derive(Debug, Clone)]
@@ -397,6 +406,82 @@ impl IReleaseLedger for D1Ledger {
             }
         }
         Ok(false)
+    }
+
+    fn save_org_billing(&self, record: OrgBillingRecord) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard.org_billing.insert(record.org_id.clone(), record);
+        self.flush(&guard)
+    }
+
+    fn get_org_billing(&self, org_id: &str) -> Option<OrgBillingRecord> {
+        let guard = self.state.read();
+        guard.org_billing.get(org_id).cloned()
+    }
+
+    fn find_org_billing_by_customer(&self, customer_id: &str) -> Option<OrgBillingRecord> {
+        let guard = self.state.read();
+        guard
+            .org_billing
+            .values()
+            .find(|r| r.stripe_customer_id.as_deref() == Some(customer_id))
+            .cloned()
+    }
+
+    fn find_org_billing_by_subscription(&self, subscription_id: &str) -> Option<OrgBillingRecord> {
+        let guard = self.state.read();
+        guard
+            .org_billing
+            .values()
+            .find(|r| r.stripe_subscription_id.as_deref() == Some(subscription_id))
+            .cloned()
+    }
+
+    fn save_checkout_session(&self, session: BillingCheckoutSession) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .checkout_sessions
+            .insert(session.session_id.clone(), session);
+        self.flush(&guard)
+    }
+
+    fn get_checkout_session(&self, session_id: &str) -> Option<BillingCheckoutSession> {
+        let guard = self.state.read();
+        guard.checkout_sessions.get(session_id).cloned()
+    }
+
+    fn save_billing_invoice(&self, invoice: BillingInvoiceRecord) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        let list = guard
+            .billing_invoices
+            .entry(invoice.org_id.clone())
+            .or_default();
+        list.retain(|existing| existing.invoice_id != invoice.invoice_id);
+        list.insert(0, invoice);
+        list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        if list.len() > 100 {
+            list.truncate(100);
+        }
+        self.flush(&guard)
+    }
+
+    fn list_billing_invoices(&self, org_id: &str, limit: usize) -> Vec<BillingInvoiceRecord> {
+        let guard = self.state.read();
+        guard
+            .billing_invoices
+            .get(org_id)
+            .map(|list| list.iter().take(limit.clamp(1, 100)).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn claim_webhook_event(&self, event: BillingWebhookEventRecord) -> Result<bool, StudioError> {
+        let mut guard = self.state.write();
+        if guard.webhook_events.contains_key(&event.event_id) {
+            return Ok(false);
+        }
+        guard.webhook_events.insert(event.event_id.clone(), event);
+        self.flush(&guard)?;
+        Ok(true)
     }
 
     fn ping(&self) -> Result<(), StudioError> {

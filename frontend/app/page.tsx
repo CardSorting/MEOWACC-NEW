@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
 import { Icon } from '@/components/Icon';
+import { HomePricingAndFaq } from '@/components/studio/HomePricingAndFaq';
+import { HOME_FAQ_JSONLD } from '@/components/studio/homeFaqData';
 import { CATALOG } from '@/releases/catalog';
 import './home.css';
 
@@ -54,6 +56,10 @@ export default function StudioHome() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
       />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(HOME_FAQ_JSONLD) }}
+      />
       <StudioHeader tone="blush" current="releases" />
       <main id="main">
         <section className="home-hero" aria-labelledby="home-title">
@@ -83,7 +89,8 @@ export default function StudioHome() {
                 </div>
                 <div className="poster__actions">
                   <Link href="/code" className="btn btn--ivory">See the release <Icon name="arrow-right" /></Link>
-                  <Link href="/code#install" className="btn btn--ghost-ink"><Icon name="apple" /> Download for macOS</Link>
+                  <Link href="/auth?mode=signup&plan=solo&interval=annual" className="btn btn--pink">Start Free ($0/mo)</Link>
+                  <a href="#pricing" className="btn btn--ghost-ink">Pricing &amp; FAQ</a>
                 </div>
                 <figure className="poster__shot">
                   <img src="/releases/heav3ns-code/03-approval.webp" width={1586} height={992}
@@ -160,6 +167,8 @@ export default function StudioHome() {
             </div>
           </div>
         </section>
+
+        <HomePricingAndFaq />
       </main>
       <StudioFooter />
     </>

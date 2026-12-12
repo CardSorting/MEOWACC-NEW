@@ -4,6 +4,7 @@
 import { useState, type FormEvent } from 'react';
 import type { SeatRole } from '@/ops/types';
 import { useOrgOps } from '@/ops/useOrgOps';
+import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 
 type SeatFilter = 'all' | 'active' | 'idle' | 'breach' | 'suspended';
@@ -62,6 +63,10 @@ export function OpsSeatsClient() {
     }
     return true;
   });
+
+  if (!ops.isLive) {
+    return <OpsAuthGate section="seats" checking={!ops.authChecked} />;
+  }
 
   return (
     <main id="main">

@@ -13,9 +13,11 @@ use serde_json::json;
 
 use crate::core::StudioService;
 use crate::domain::{
-    AuthPrincipal, ChangePasswordRequest, CreateOrgRequest, CreateScopedTokenRequest, LoginRequest,
-    RevokeSessionRequest, RevokeTokenRequest, SignupRequest, StudioError, SwitchWorkspaceRequest,
-    UpdateProfileRequest, UpdateSettingsRequest,
+    AccountTier, AuthPrincipal, ChangePasswordRequest, ClientEnrollRequest, CreateOrgRequest,
+    CreateScopedTokenRequest, DeviceAuthApproveRequest, DeviceAuthPollRequest,
+    DeviceAuthStartRequest, LoginRequest, RevokeSessionRequest, RevokeTokenRequest, SeatRole,
+    SignupRequest, StudioError, SwitchWorkspaceRequest, UpdateProfileRequest,
+    UpdateSettingsRequest,
 };
 use crate::ui::auth_cookies::{
     build_clear_session_cookie, build_session_cookie, extract_session_cookie,
@@ -45,6 +47,19 @@ pub fn auth_router() -> Router<StudioService> {
             get(list_tokens_handler).post(issue_token_handler),
         )
         .route("/api/auth/tokens/revoke", post(revoke_token_handler))
+        .route("/api/auth/device/start", post(device_start_handler))
+        .route("/api/auth/device/approve", post(device_approve_handler))
+        .route("/api/auth/device/poll", post(device_poll_handler))
+        .route("/api/auth/client-enroll", post(client_enroll_handler))
+        .route(
+            "/api/auth/client-entitlement",
+            get(client_entitlement_handler),
+        )
+        .route(
+            "/api/auth/client-switch-workspace",
+            post(client_switch_workspace_handler),
+        )
+        .route("/api/tiers", get(list_tiers_handler))
 }
 
 pub fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -132,19 +147,32 @@ async fn session_status_handler(
 ) -> Response {
     match extract_auth_principal(&service, &headers, &Method::GET) {
         Ok(principal) => match service.auth_get_me(&principal) {
-            Ok((account, workspaces)) => (
-                StatusCode::OK,
-                Json(json!({
-                    "authenticated": true,
-                    "account": account,
-                    "active_org_id": principal.active_org_id,
-                    "role": principal.role,
-                    "permissions": principal.permissions,
-                    "workspaces": workspaces,
-                    "session_id": principal.session_id
-                })),
-            )
-                .into_response(),
+            Ok((account, workspaces)) => {
+                let active_tier = workspaces
+                    .iter()
+                    .find(|w| w.org_id == principal.active_org_id)
+                    .map(|w| w.tier)
+                    .unwrap_or(AccountTier::Solo);
+                let (tier_subscribed, subscription_status, onboarding_completed, onboarding_stage) =
+                    service.resolve_onboarding_flags(&principal.active_org_id, active_tier);
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "authenticated": true,
+                        "account": account,
+                        "active_org_id": principal.active_org_id,
+                        "role": principal.role,
+                        "permissions": principal.permissions,
+                        "workspaces": workspaces,
+                        "session_id": principal.session_id,
+                        "tier_subscribed": tier_subscribed,
+                        "subscription_status": subscription_status,
+                        "onboarding_completed": onboarding_completed,
+                        "onboarding_stage": onboarding_stage
+                    })),
+                )
+                    .into_response()
+            }
             Err(_) => (StatusCode::OK, Json(json!({ "authenticated": false }))).into_response(),
         },
         Err(_) => (StatusCode::OK, Json(json!({ "authenticated": false }))).into_response(),
@@ -157,18 +185,31 @@ async fn me_handler(State(service): State<StudioService>, headers: HeaderMap) ->
         Err(e) => return map_error(e),
     };
     match service.auth_get_me(&principal) {
-        Ok((account, workspaces)) => (
-            StatusCode::OK,
-            Json(json!({
-                "account": account,
-                "active_org_id": principal.active_org_id,
-                "role": principal.role,
-                "permissions": principal.permissions,
-                "workspaces": workspaces,
-                "session_id": principal.session_id
-            })),
-        )
-            .into_response(),
+        Ok((account, workspaces)) => {
+            let active_tier = workspaces
+                .iter()
+                .find(|w| w.org_id == principal.active_org_id)
+                .map(|w| w.tier)
+                .unwrap_or(AccountTier::Solo);
+            let (tier_subscribed, subscription_status, onboarding_completed, onboarding_stage) =
+                service.resolve_onboarding_flags(&principal.active_org_id, active_tier);
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "account": account,
+                    "active_org_id": principal.active_org_id,
+                    "role": principal.role,
+                    "permissions": principal.permissions,
+                    "workspaces": workspaces,
+                    "session_id": principal.session_id,
+                    "tier_subscribed": tier_subscribed,
+                    "subscription_status": subscription_status,
+                    "onboarding_completed": onboarding_completed,
+                    "onboarding_stage": onboarding_stage
+                })),
+            )
+                .into_response()
+        }
         Err(e) => map_error(e),
     }
 }
@@ -355,4 +396,117 @@ async fn revoke_token_handler(
         Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
         Err(e) => map_error(e),
     }
+}
+
+fn infer_public_base_url(headers: &HeaderMap) -> String {
+    if let Ok(explicit) = std::env::var("MEOWACC_PUBLIC_URL") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("meowacc.com");
+    let scheme = if is_secure_cookie_request(headers) {
+        "https"
+    } else {
+        "http"
+    };
+    format!("{scheme}://{host}")
+}
+
+async fn device_start_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Json(req): Json<DeviceAuthStartRequest>,
+) -> Response {
+    let base = infer_public_base_url(&headers);
+    match service.auth_device_start(req, &base) {
+        Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn device_approve_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    method: Method,
+    Json(req): Json<DeviceAuthApproveRequest>,
+) -> Response {
+    let principal = match extract_auth_principal(&service, &headers, &method) {
+        Ok(p) => p,
+        Err(e) => return map_error(e),
+    };
+    match service.auth_device_approve(&principal, req) {
+        Ok(binding) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "binding": binding })),
+        )
+            .into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn device_poll_handler(
+    State(service): State<StudioService>,
+    Json(req): Json<DeviceAuthPollRequest>,
+) -> Response {
+    match service.auth_device_poll(req) {
+        Ok(resp) => (StatusCode::OK, Json(resp)).into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn client_enroll_handler(
+    State(service): State<StudioService>,
+    Json(req): Json<ClientEnrollRequest>,
+) -> Response {
+    match service.auth_client_enroll(req) {
+        Ok(binding) => (StatusCode::OK, Json(binding)).into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn client_entitlement_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    let principal = match extract_auth_principal(&service, &headers, &Method::GET) {
+        Ok(p) => p,
+        Err(e) => return map_error(e),
+    };
+    match service.auth_client_entitlement(&principal) {
+        Ok(ent) => (StatusCode::OK, Json(ent)).into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn client_switch_workspace_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    method: Method,
+    Json(req): Json<SwitchWorkspaceRequest>,
+) -> Response {
+    let principal = match extract_auth_principal(&service, &headers, &method) {
+        Ok(p) => p,
+        Err(e) => return map_error(e),
+    };
+    match service.auth_client_switch_workspace(&principal, &req.org_id) {
+        Ok(binding) => (StatusCode::OK, Json(binding)).into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn list_tiers_handler() -> impl IntoResponse {
+    let tiers = [
+        AccountTier::Solo.native_permissions(SeatRole::Owner, false),
+        AccountTier::Studio.native_permissions(SeatRole::Owner, false),
+        AccountTier::Enterprise.native_permissions(SeatRole::Owner, false),
+    ];
+    (StatusCode::OK, Json(json!({ "tiers": tiers })))
 }

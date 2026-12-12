@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { useOrgOps } from '@/ops/useOrgOps';
+import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 
 type AuditFilter = 'all' | 'seat' | 'key' | 'token';
@@ -34,6 +35,10 @@ export function OpsAuditClient() {
       setCopiedKey(false);
     }
   };
+
+  if (!ops.isLive) {
+    return <OpsAuthGate section="audit" checking={!ops.authChecked} />;
+  }
 
   return (
     <main id="main">

@@ -86,6 +86,10 @@ export interface AuthSessionState {
   permissions: string[];
   workspaces: WorkspaceSummary[];
   session_id: string | null;
+  tier_subscribed?: boolean;
+  subscription_status?: string;
+  onboarding_completed?: boolean;
+  onboarding_stage?: 'account' | 'plan' | 'workspace' | 'complete';
 }
 
 export interface SignupPayload {
@@ -96,6 +100,7 @@ export interface SignupPayload {
   tier?: AccountTier;
   cost_center_code?: string;
   monthly_budget_usd?: number;
+  defer_tier_activation?: boolean;
 }
 
 export interface LoginPayload {
@@ -197,19 +202,23 @@ export const DEMO_AUTH_STATE: {
         name: 'Northstar Product Studio',
         tier: 'studio',
         cost_center_code: 'GL-6420-AI',
-        seat_limit: 25,
+        seat_limit: 15,
         active: true,
       },
       {
         org_id: 'org_preview_fwd',
-        name: 'Forward Deployment Unit',
+        name: 'Enterprise Engineering',
         tier: 'enterprise',
         cost_center_code: 'GL-9010-FWD',
-        seat_limit: 500,
+        seat_limit: 250,
         active: false,
       },
     ],
     session_id: 'sess_preview_local',
+    tier_subscribed: true,
+    subscription_status: 'active',
+    onboarding_completed: true,
+    onboarding_stage: 'complete',
   },
   sessions: [
     {

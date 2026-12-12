@@ -6,6 +6,12 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AccountTier } from '@/auth/types';
 import { useAuthSession } from '@/auth/useAuthSession';
+import type { BillingInterval } from '@/billing/types';
+import {
+  extractSignupAttribution,
+  ONBOARDING_ROUTES,
+  saveOnboardingDraft,
+} from '@/onboarding/routing';
 
 type AuthMode = 'login' | 'signup';
 
@@ -37,6 +43,8 @@ export function AuthPageClient() {
   const [signupPassword, setSignupPassword] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
   const [tier, setTier] = useState<AccountTier>('studio');
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('annual');
+  const [promoCode, setPromoCode] = useState('');
   const [costCenter, setCostCenter] = useState('GL-6420-AI');
   const [monthlyBudget, setMonthlyBudget] = useState('3500');
 
@@ -46,10 +54,28 @@ export function AuthPageClient() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('mode') === 'signup') {
+    if (params.get('mode') === 'signup' || params.get('tab') === 'signup') {
       setTab('signup');
     }
+    const reqPlan = (params.get('plan') ?? '').trim().toLowerCase();
+    if (reqPlan === 'solo' || reqPlan === 'studio' || reqPlan === 'enterprise') {
+      setTier(reqPlan);
+    }
+    const reqInterval = (params.get('interval') ?? params.get('billing') ?? '').trim().toLowerCase();
+    if (reqInterval === 'monthly' || reqInterval === 'annual') {
+      setBillingInterval(reqInterval);
+    }
+    const reqPromo = (params.get('promo') ?? params.get('coupon') ?? '').trim().toUpperCase();
+    if (reqPromo) {
+      setPromoCode(reqPromo);
+    }
   }, []);
+
+  const onboardingNextUrl = (() => {
+    const q = new URLSearchParams({ plan: tier, interval: billingInterval });
+    if (promoCode) q.set('promo', promoCode);
+    return `${ONBOARDING_ROUTES.plan}?${q.toString()}`;
+  })();
 
   const pwStrength = scorePassword(signupPassword);
 
@@ -68,6 +94,22 @@ export function AuthPageClient() {
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedBudget = Number(monthlyBudget);
+    const attribution =
+      typeof window !== 'undefined'
+        ? extractSignupAttribution(new URLSearchParams(window.location.search))
+        : undefined;
+    saveOnboardingDraft({
+      step: 2,
+      email: signupEmail.trim(),
+      displayName: displayName.trim(),
+      workspaceName: workspaceName.trim() || undefined,
+      costCenterCode: costCenter.trim() || undefined,
+      monthlyBudgetUsd: Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : undefined,
+      intendedPlan: tier,
+      billingInterval,
+      promoCode: promoCode || undefined,
+      attribution,
+    });
     const res = await auth.signup({
       email: signupEmail,
       display_name: displayName,
@@ -76,12 +118,13 @@ export function AuthPageClient() {
       tier,
       cost_center_code: costCenter || undefined,
       monthly_budget_usd: Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : undefined,
+      defer_tier_activation: true,
     });
     if (res.ok) {
       if (res.initialDeskKey) {
         setMintedDeskKey(res.initialDeskKey);
       } else {
-        router.push('/account');
+        router.push(onboardingNextUrl);
       }
     }
   };
@@ -171,12 +214,12 @@ export function AuthPageClient() {
           </div>
 
           <span
-            className={`auth-mode-pill ${auth.mode === 'preview' ? 'auth-mode-pill--preview' : ''}`}
+            className={`auth-mode-pill ${auth.mode === 'offline' ? 'auth-mode-pill--preview' : ''}`}
           >
             {auth.mode === 'live'
               ? 'LIVE AUTH API'
-              : auth.mode === 'preview'
-                ? 'STATIC PREVIEW'
+              : auth.mode === 'offline'
+                ? 'API OFFLINE'
                 : 'CHECKING…'}
           </span>
         </div>
@@ -218,11 +261,11 @@ export function AuthPageClient() {
               </button>
             </div>
             <div className="auth-banner__actions">
-              <Link href="/account" className="auth-btn-secondary">
-                Continue to Account Hub →
+              <Link href={onboardingNextUrl} className="auth-btn-secondary">
+                Continue to Step 2: Activate Tier →
               </Link>
-              <Link href="/settings" className="auth-btn-secondary">
-                Configure FinOps Defaults
+              <Link href="/account" className="auth-btn-secondary">
+                Account Hub
               </Link>
             </div>
           </div>
@@ -378,8 +421,8 @@ export function AuthPageClient() {
                 {(
                   [
                     { id: 'solo', title: 'Solo', meta: '1 seat' },
-                    { id: 'studio', title: 'Small Studio', meta: 'Up to 25' },
-                    { id: 'enterprise', title: 'Enterprise', meta: 'Up to 500' },
+                    { id: 'studio', title: 'Small Studio', meta: 'Up to 15' },
+                    { id: 'enterprise', title: 'Enterprise', meta: 'Up to 250' },
                   ] as const
                 ).map((item) => (
                   <button

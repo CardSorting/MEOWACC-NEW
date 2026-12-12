@@ -3,6 +3,7 @@
 
 pub mod auth_api;
 pub mod auth_cookies;
+pub mod billing_api;
 pub mod http_helpers;
 pub mod orgs_api;
 pub mod static_assets;

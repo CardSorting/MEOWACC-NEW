@@ -17,6 +17,7 @@ use serde_json::json;
 use crate::core::StudioService;
 use crate::domain::VerificationRequest;
 use crate::ui::auth_api::auth_router;
+use crate::ui::billing_api::billing_router;
 use crate::ui::http_helpers::{
     extract_client_ip, map_error, resolve_request_id, validate_resource_id,
 };
@@ -37,6 +38,7 @@ pub fn build_router(service: StudioService) -> Router {
         .route("/api/releases/:slug/verify", post(verify_release_handler))
         .route("/api/releases/:slug/audit", get(list_release_audit_handler))
         .merge(auth_router())
+        .merge(billing_router())
         .merge(telemetry_router())
         .merge(orgs_router())
         .fallback(serve_nextjs_static_handler)

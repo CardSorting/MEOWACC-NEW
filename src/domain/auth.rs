@@ -5,23 +5,34 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::orgs::{AccountTier, OrgAccount, SeatRole};
+use crate::domain::billing::{OnboardingStage, SubscriptionBillingStatus};
+use crate::domain::orgs::{AccountTier, NativeClientPermissions, OrgAccount, SeatRole};
+
+pub const CURRENT_TERMS_VERSION: &str = "2026.12";
+pub const CURRENT_PRIVACY_VERSION: &str = "2026.12";
+pub const CURRENT_TELEMETRY_POLICY_VERSION: &str = "2026.12";
 
 pub const DEFAULT_PERMISSIONS_OWNER: &[&str] = &[
     "rankings:pro",
     "ops:read",
     "ops:write",
+    "billing:write",
     "seats:manage",
     "statements:read",
     "tokens:manage",
     "settings:write",
+    "telemetry:ingest",
+    "entitlement:read",
 ];
 
 pub const DEFAULT_PERMISSIONS_FINANCE: &[&str] = &[
     "rankings:pro",
     "ops:read",
+    "billing:write",
     "statements:read",
     "settings:write",
+    "telemetry:ingest",
+    "entitlement:read",
 ];
 
 pub const DEFAULT_PERMISSIONS_LEAD: &[&str] = &[
@@ -31,9 +42,17 @@ pub const DEFAULT_PERMISSIONS_LEAD: &[&str] = &[
     "statements:read",
     "tokens:manage",
     "settings:write",
+    "telemetry:ingest",
+    "entitlement:read",
 ];
 
-pub const DEFAULT_PERMISSIONS_ENGINEER: &[&str] = &["rankings:pro", "ops:read", "settings:write"];
+pub const DEFAULT_PERMISSIONS_ENGINEER: &[&str] = &[
+    "rankings:pro",
+    "ops:read",
+    "settings:write",
+    "telemetry:ingest",
+    "entitlement:read",
+];
 
 pub fn permissions_for_role(role: SeatRole) -> Vec<String> {
     let slice = match role {
@@ -49,10 +68,22 @@ pub fn all_valid_token_scopes() -> &'static [&'static str] {
     &[
         "rankings:pro",
         "ops:read",
+        "ops:write",
+        "billing:write",
         "seats:manage",
         "statements:read",
         "settings:write",
+        "telemetry:ingest",
+        "entitlement:read",
     ]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegalConsentRecord {
+    pub terms_version: String,
+    pub privacy_version: String,
+    pub telemetry_policy_version: String,
+    pub accepted_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,6 +124,8 @@ pub struct UserAccount {
     pub active_org_id: String,
     pub org_ids: Vec<String>,
     pub settings: AccountSettings,
+    #[serde(default)]
+    pub legal_consent: Option<LegalConsentRecord>,
     pub created_at: DateTime<Utc>,
     pub last_login_at: DateTime<Utc>,
 }
@@ -109,6 +142,8 @@ pub struct StoredUserAccount {
     pub org_ids: Vec<String>,
     #[serde(default)]
     pub settings: AccountSettings,
+    #[serde(default)]
+    pub legal_consent: Option<LegalConsentRecord>,
     pub created_at: DateTime<Utc>,
     pub last_login_at: DateTime<Utc>,
 }
@@ -124,6 +159,7 @@ impl From<UserAccount> for StoredUserAccount {
             active_org_id: u.active_org_id,
             org_ids: u.org_ids,
             settings: u.settings,
+            legal_consent: u.legal_consent,
             created_at: u.created_at,
             last_login_at: u.last_login_at,
         }
@@ -141,6 +177,7 @@ impl From<StoredUserAccount> for UserAccount {
             active_org_id: s.active_org_id,
             org_ids: s.org_ids,
             settings: s.settings,
+            legal_consent: s.legal_consent,
             created_at: s.created_at,
             last_login_at: s.last_login_at,
         }
@@ -180,6 +217,10 @@ pub struct ScopedApiToken {
     pub label: String,
     pub role: SeatRole,
     pub scopes: Vec<String>,
+    #[serde(default)]
+    pub bound_seat_id: Option<String>,
+    #[serde(default)]
+    pub bound_install_hash: Option<String>,
     pub created_at: DateTime<Utc>,
     pub expires_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
@@ -230,6 +271,8 @@ pub struct AuthPrincipal {
     pub permissions: Vec<String>,
     pub session_id: Option<String>,
     pub token_id: Option<String>,
+    pub bound_seat_id: Option<String>,
+    pub bound_install_hash: Option<String>,
     pub is_cookie_auth: bool,
 }
 
@@ -245,6 +288,10 @@ pub struct AuthSessionResponse {
     pub bearer_token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub initial_org_desk_key: Option<String>,
+    pub tier_subscribed: bool,
+    pub subscription_status: SubscriptionBillingStatus,
+    pub onboarding_completed: bool,
+    pub onboarding_stage: OnboardingStage,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -260,6 +307,10 @@ pub struct SignupRequest {
     pub cost_center_code: Option<String>,
     #[serde(default)]
     pub monthly_budget_usd: Option<f64>,
+    /// GALXAI 3-stage onboarding mode: creates the account unsubscribed on Solo so
+    /// Stage 2 (`/onboarding/plan`) enforces explicit Solo ($0) or paid Checkout activation.
+    #[serde(default)]
+    pub defer_tier_activation: bool,
 }
 
 fn default_signup_tier() -> AccountTier {
@@ -329,4 +380,125 @@ pub struct RevokeTokenRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct RevokeSessionRequest {
     pub session_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeviceAuthStartRequest {
+    #[serde(default)]
+    pub client_name: Option<String>,
+    #[serde(default)]
+    pub app_version: Option<String>,
+    #[serde(default)]
+    pub os_family: Option<String>,
+    #[serde(default)]
+    pub arch: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceAuthStartResponse {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in_secs: u64,
+    pub interval_secs: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeviceAuthApproveRequest {
+    pub user_code: String,
+    #[serde(default)]
+    pub org_id: Option<String>,
+    #[serde(default)]
+    pub seat_handle: Option<String>,
+    pub accept_terms: bool,
+    pub accept_privacy: bool,
+    pub accept_telemetry_policy: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeviceAuthPollRequest {
+    pub device_code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceBindingManifest {
+    pub bearer_token: String,
+    pub token_id: String,
+    pub account_id: String,
+    pub email: String,
+    pub display_name: String,
+    pub org_id: String,
+    pub org_name: String,
+    pub plan_tier: AccountTier,
+    pub cost_center_code: String,
+    pub seat_id: String,
+    pub seat_handle: String,
+    pub seat_role: SeatRole,
+    pub seat_status: String,
+    pub client_install_hash: String,
+    pub monthly_budget_cap_usd: Option<f64>,
+    pub telemetry_opt_in: bool,
+    pub legal_consent: LegalConsentRecord,
+    pub native_permissions: NativeClientPermissions,
+    pub workspaces: Vec<WorkspaceSummary>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceAuthPollResponse {
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binding: Option<DeviceBindingManifest>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClientEnrollRequest {
+    #[serde(default = "default_enroll_mode")]
+    pub mode: String,
+    pub email: String,
+    pub password: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub workspace_name: Option<String>,
+    #[serde(default)]
+    pub org_id: Option<String>,
+    #[serde(default)]
+    pub tier: Option<AccountTier>,
+    #[serde(default)]
+    pub cost_center_code: Option<String>,
+    #[serde(default)]
+    pub monthly_budget_usd: Option<f64>,
+    #[serde(default)]
+    pub device_label: Option<String>,
+    pub accept_terms: bool,
+    pub accept_privacy: bool,
+    pub accept_telemetry_policy: bool,
+}
+
+fn default_enroll_mode() -> String {
+    "login".to_string()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClientEntitlementResponse {
+    pub account_id: String,
+    pub email: String,
+    pub display_name: String,
+    pub org_id: String,
+    pub org_name: String,
+    pub plan_tier: AccountTier,
+    pub cost_center_code: String,
+    pub seat_id: String,
+    pub seat_handle: String,
+    pub seat_role: SeatRole,
+    pub seat_status: String,
+    pub client_install_hash: String,
+    pub monthly_budget_cap_usd: Option<f64>,
+    pub current_month_spend_usd: f64,
+    pub cap_breached: bool,
+    pub telemetry_opt_in: bool,
+    pub pro_desk_unlocked: bool,
+    pub legal_consent: Option<LegalConsentRecord>,
+    pub native_permissions: NativeClientPermissions,
+    pub workspaces: Vec<WorkspaceSummary>,
 }

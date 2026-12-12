@@ -9,7 +9,7 @@ import './ops-shell.css';
 export const metadata: Metadata = {
   title: 'Org Operations, Team Seats & Quarterly Accounting — MEOW/ACC',
   description:
-    'Operational clarity for solo makers, small studios, and enterprise forward deployments. Manage team seats, catch idle spend, and generate signed quarterly OPEX accounting statements.',
+    'Operational clarity for solo makers, small studios, and enterprise engineering orgs. Manage team seats, catch idle spend, and generate signed quarterly OPEX accounting statements.',
   openGraph: {
     title: 'Org Operations & Quarterly Accounting — MEOW/ACC',
     description:

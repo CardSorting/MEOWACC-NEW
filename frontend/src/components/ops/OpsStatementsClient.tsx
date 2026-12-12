@@ -3,6 +3,7 @@
 
 import { Icon } from '@/components/Icon';
 import { useOrgOps } from '@/ops/useOrgOps';
+import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 
 function fmtMoney(val: number): string {
@@ -18,6 +19,10 @@ function fmtTokens(n: number): string {
 export function OpsStatementsClient() {
   const ops = useOrgOps();
   const { statement } = ops;
+
+  if (!ops.isLive) {
+    return <OpsAuthGate section="statements" checking={!ops.authChecked} />;
+  }
 
   return (
     <main id="main">

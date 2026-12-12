@@ -345,7 +345,7 @@ async fn workspace_switching_pro_desk_unlock_scoped_tokens_and_persistence() {
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
-                        "name": "Forward Deployment Enterprise",
+                        "name": "Enterprise Workspace",
                         "tier": "enterprise",
                         "cost_center_code": "GL-9010-FWD",
                         "monthly_budget_usd": 24000.0
@@ -639,4 +639,299 @@ async fn workspace_switching_pro_desk_unlock_scoped_tokens_and_persistence() {
     assert_eq!(relogin.status(), StatusCode::OK);
     let relogin_body = body_json(relogin).await;
     assert_eq!(relogin_body["workspaces"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn native_device_auth_consent_and_spoof_proof_telemetry_ingest() {
+    let dir = tempdir().unwrap();
+    let app = build_router(build_studio(dir.path()));
+
+    // 1. Direct native client-enroll MUST reject unchecked legal/telemetry agreements
+    let rejected = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/client-enroll")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "mode": "signup",
+                        "email": "native@heav3ns.dev",
+                        "display_name": "Native Lead",
+                        "password": "hardened-native-pass!",
+                        "workspace_name": "HEAV3NS Native Team",
+                        "tier": "studio",
+                        "accept_terms": true,
+                        "accept_privacy": true,
+                        "accept_telemetry_policy": false
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+    // 2. Direct native client-enroll with all 3 agreements mints a seat-bound token + binding manifest
+    let enrolled = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/client-enroll")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "mode": "signup",
+                        "email": "native@heav3ns.dev",
+                        "display_name": "Native Lead",
+                        "password": "hardened-native-pass!",
+                        "workspace_name": "HEAV3NS Native Team",
+                        "tier": "studio",
+                        "accept_terms": true,
+                        "accept_privacy": true,
+                        "accept_telemetry_policy": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(enrolled.status(), StatusCode::OK);
+    let binding = body_json(enrolled).await;
+    let device_tok = binding["bearer_token"].as_str().unwrap().to_string();
+    let install_hash = binding["client_install_hash"].as_str().unwrap().to_string();
+    assert!(device_tok.starts_with("meow_tok_"));
+    assert_eq!(binding["plan_tier"], "studio");
+    assert_eq!(binding["legal_consent"]["terms_version"], "2026.12");
+    assert_eq!(binding["native_permissions"]["seat_limit"], 15);
+    assert_eq!(
+        binding["native_permissions"]["max_concurrent_workspaces"],
+        6
+    );
+    assert_eq!(binding["native_permissions"]["agent_swarm_enabled"], true);
+    assert_eq!(
+        binding["native_permissions"]["critical_review_enabled"],
+        false
+    );
+
+    // 2b. GET /api/tiers exposes canonical 1 / 15 / 250 seat limits & capability matrix
+    let tiers_resp = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/tiers")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let tiers = tiers_resp["tiers"].as_array().unwrap();
+    assert_eq!(tiers.len(), 3);
+    assert_eq!(tiers[0]["seat_limit"], 1);
+    assert_eq!(tiers[0]["agent_swarm_enabled"], false);
+    assert_eq!(tiers[1]["seat_limit"], 15);
+    assert_eq!(tiers[1]["agent_swarm_enabled"], true);
+    assert_eq!(tiers[2]["seat_limit"], 250);
+    assert_eq!(tiers[2]["critical_review_enabled"], true);
+
+    // 3. GET /api/auth/client-entitlement returns live plan, seat, and consent
+    let ent_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/auth/client-entitlement")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ent_resp.status(), StatusCode::OK);
+    let ent = body_json(ent_resp).await;
+    assert_eq!(ent["plan_tier"], "studio");
+    assert_eq!(ent["client_install_hash"], install_hash);
+    assert_eq!(ent["telemetry_opt_in"], true);
+
+    // 4. Spoofed clientInstallHash is REJECTED (403) when authenticated with a seat-bound token
+    let spoofed = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/telemetry/ingest")
+                .header("content-type", "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::from(
+                    json!({
+                        "schema": "heav3ns.telemetry/v2",
+                        "eventId": "ev-spoof-001",
+                        "turnId": "turn-1",
+                        "frameIndex": 1,
+                        "timestampMs": 1_765_500_000_000_u64,
+                        "provider": "anthropic",
+                        "model": "claude-sonnet-4",
+                        "runtimeVersion": "1.1.2",
+                        "appVersion": "16.4.9",
+                        "arch": "arm64",
+                        "osFamily": "macos",
+                        "clientInstallHash": "inst-forged-other-seat",
+                        "sessionHash": "sess-1",
+                        "privacyClass": "structural_only",
+                        "execution": { "outcome": "completed", "turnKind": "interactive", "durationMs": 1800, "llmRounds": 1, "llmWaitMs": 1200, "toolExecMs": 400, "casMs": 50, "approvalWaitMs": 0 },
+                        "dag": { "toolsRun": 2, "parallelToolRounds": 1, "maxParallelTools": 2, "coalescedReads": 0, "serializedEdges": 0, "retries": 0, "toolSummaries": [] },
+                        "tokens": { "promptTokens": 4000, "cachedPromptTokens": 3000, "completionTokens": 200, "reasoningTokens": 0, "tokensExact": true, "billingKind": "metered", "estimatedUsd": 0.01, "prefixStatus": "stable", "compactionTriggered": false, "compactionInputTokens": 0, "compactionOutputTokens": 0 },
+                        "ergonomics": {},
+                        "safety": { "filesChangedCount": 1, "linesAdded": 10, "linesRemoved": 2, "casSnapshotCreated": true, "casUndoInvoked": false, "commandsRun": 0, "commandsSandboxed": 0, "commandsFailed": 0, "ciGateRan": true, "ciGatePassed": true, "ciGateBlockingCount": 0, "ciGateDurationMs": 120 }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(spoofed.status(), StatusCode::FORBIDDEN);
+
+    // 5. Matching clientInstallHash is ACCEPTED (200)
+    let valid_ingest = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/telemetry/ingest")
+                .header("content-type", "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::from(
+                    json!({
+                        "schema": "heav3ns.telemetry/v2",
+                        "eventId": "ev-valid-001",
+                        "turnId": "turn-1",
+                        "frameIndex": 1,
+                        "timestampMs": 1_765_500_000_000_u64,
+                        "provider": "anthropic",
+                        "model": "claude-sonnet-4",
+                        "runtimeVersion": "1.1.2",
+                        "appVersion": "16.4.9",
+                        "arch": "arm64",
+                        "osFamily": "macos",
+                        "clientInstallHash": install_hash,
+                        "sessionHash": "sess-1",
+                        "privacyClass": "structural_only",
+                        "execution": { "outcome": "completed", "turnKind": "interactive", "durationMs": 1800, "llmRounds": 1, "llmWaitMs": 1200, "toolExecMs": 400, "casMs": 50, "approvalWaitMs": 0 },
+                        "dag": { "toolsRun": 2, "parallelToolRounds": 1, "maxParallelTools": 2, "coalescedReads": 0, "serializedEdges": 0, "retries": 0, "toolSummaries": [] },
+                        "tokens": { "promptTokens": 4000, "cachedPromptTokens": 3000, "completionTokens": 200, "reasoningTokens": 0, "tokensExact": true, "billingKind": "metered", "estimatedUsd": 0.01, "prefixStatus": "stable", "compactionTriggered": false, "compactionInputTokens": 0, "compactionOutputTokens": 0 },
+                        "ergonomics": {},
+                        "safety": { "filesChangedCount": 1, "linesAdded": 10, "linesRemoved": 2, "casSnapshotCreated": true, "casUndoInvoked": false, "commandsRun": 0, "commandsSandboxed": 0, "commandsFailed": 0, "ciGateRan": true, "ciGatePassed": true, "ciGateBlockingCount": 0, "ciGateDurationMs": 120 }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(valid_ingest.status(), StatusCode::OK);
+
+    // 6. Browser Device-Code Flow: start -> login web cookie -> approve -> poll once
+    let started = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/device/start")
+                    .header("content-type", "application/json")
+                    .header(header::HOST, "127.0.0.1:8080")
+                    .body(Body::from(
+                        json!({ "client_name": "HEAV3NS-CODE" }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let dev_code = started["device_code"].as_str().unwrap().to_string();
+    let user_code = started["user_code"].as_str().unwrap().to_string();
+    assert!(user_code.starts_with("MEOW-"));
+
+    let login_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "email": "native@heav3ns.dev", "password": "hardened-native-pass!" })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let web_cookie = extract_set_cookie_pair(&login_resp);
+
+    let approve = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/device/approve")
+                .header(header::COOKIE, &web_cookie)
+                .header(header::HOST, "127.0.0.1:8080")
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "user_code": user_code,
+                        "accept_terms": true,
+                        "accept_privacy": true,
+                        "accept_telemetry_policy": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(approve.status(), StatusCode::OK);
+
+    let polled = body_json(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/device/poll")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "device_code": dev_code }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(polled["status"], "approved");
+    assert_eq!(polled["binding"]["client_install_hash"], install_hash);
+
+    // Replay poll must return expired (one-time pickup!)
+    let replayed = body_json(
+        app.oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/device/poll")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "device_code": dev_code }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(replayed["status"], "expired");
 }

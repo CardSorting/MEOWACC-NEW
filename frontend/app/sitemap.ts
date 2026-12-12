@@ -8,6 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '', priority: 1, freq: 'weekly' },
     { path: '/code', priority: 0.9, freq: 'weekly' },
     { path: '/rankings', priority: 0.85, freq: 'weekly' },
+    { path: '/pricing', priority: 0.9, freq: 'weekly' },
     { path: '/ops', priority: 0.85, freq: 'weekly' },
     { path: '/ops/budgets', priority: 0.82, freq: 'weekly' },
     { path: '/ops/guardrails', priority: 0.8, freq: 'weekly' },
@@ -16,10 +17,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/ops/statements', priority: 0.8, freq: 'weekly' },
     { path: '/ops/audit', priority: 0.75, freq: 'weekly' },
     { path: '/account', priority: 0.75, freq: 'weekly' },
+    { path: '/account/billing', priority: 0.75, freq: 'weekly' },
     { path: '/account/tokens', priority: 0.7, freq: 'monthly' },
     { path: '/account/sessions', priority: 0.7, freq: 'monthly' },
     { path: '/settings', priority: 0.7, freq: 'monthly' },
     { path: '/auth', priority: 0.7, freq: 'monthly' },
+    { path: '/auth/device', priority: 0.6, freq: 'monthly' },
   ];
 
   return routes.map((r) => ({

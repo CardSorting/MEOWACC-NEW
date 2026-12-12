@@ -3,6 +3,7 @@
 //! Contains entities, value objects, domain errors, 6-pillar telemetry contracts/codec, and formal `I*` interfaces.
 
 pub mod auth;
+pub mod billing;
 pub mod errors;
 pub mod interfaces;
 pub mod orgs;
@@ -10,6 +11,7 @@ pub mod telemetry;
 pub mod types;
 
 pub use self::auth::*;
+pub use self::billing::*;
 pub use self::errors::StudioError;
 pub use self::interfaces::{
     IObjectStore, IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats,

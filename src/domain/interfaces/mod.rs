@@ -5,6 +5,9 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::domain::auth::{ScopedApiToken, UserAccount, UserSession};
+use crate::domain::billing::{
+    BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, OrgBillingRecord,
+};
 use crate::domain::errors::StudioError;
 use crate::domain::orgs::{OrgAccount, OrgAuditEntry, TeamSeat};
 use crate::domain::telemetry::TelemetryShardDescriptor;
@@ -64,6 +67,17 @@ pub trait IReleaseLedger: Send + Sync {
     fn find_scoped_token_by_hash(&self, sha256_hex: &str) -> Option<ScopedApiToken>;
     fn list_scoped_tokens(&self, org_id: &str) -> Vec<ScopedApiToken>;
     fn revoke_scoped_token(&self, org_id: &str, token_id: &str) -> Result<bool, StudioError>;
+
+    // Subscription billing, checkout sessions, invoices & webhook deduplication
+    fn save_org_billing(&self, record: OrgBillingRecord) -> Result<(), StudioError>;
+    fn get_org_billing(&self, org_id: &str) -> Option<OrgBillingRecord>;
+    fn find_org_billing_by_customer(&self, customer_id: &str) -> Option<OrgBillingRecord>;
+    fn find_org_billing_by_subscription(&self, subscription_id: &str) -> Option<OrgBillingRecord>;
+    fn save_checkout_session(&self, session: BillingCheckoutSession) -> Result<(), StudioError>;
+    fn get_checkout_session(&self, session_id: &str) -> Option<BillingCheckoutSession>;
+    fn save_billing_invoice(&self, invoice: BillingInvoiceRecord) -> Result<(), StudioError>;
+    fn list_billing_invoices(&self, org_id: &str, limit: usize) -> Vec<BillingInvoiceRecord>;
+    fn claim_webhook_event(&self, event: BillingWebhookEventRecord) -> Result<bool, StudioError>;
 
     fn ping(&self) -> Result<(), StudioError>;
 }

@@ -228,7 +228,7 @@ export function AccountPageClient() {
                         type="text"
                         required
                         className="acct-input"
-                        placeholder="Forward Deployment Team"
+                        placeholder="Enterprise Engineering"
                         value={wsName}
                         onChange={(e) => setWsName(e.target.value)}
                       />
@@ -242,8 +242,8 @@ export function AccountPageClient() {
                         onChange={(e) => setWsTier(e.target.value as AccountTier)}
                       >
                         <option value="solo">Solo (1 seat)</option>
-                        <option value="studio">Studio (25 seats)</option>
-                        <option value="enterprise">Enterprise (500 seats)</option>
+                        <option value="studio">Studio (15 seats)</option>
+                        <option value="enterprise">Enterprise (250 seats)</option>
                       </select>
                     </div>
                     <div className="acct-field">

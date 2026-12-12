@@ -3,12 +3,7 @@
 
 import Link from 'next/link';
 import type { WorkspaceSummary } from '@/auth/types';
-import {
-  DEMO_WORKSPACES,
-  type AccountingPeriod,
-  type AccountTier,
-  type QuarterlyOpsStatement,
-} from '@/ops/types';
+import type { AccountingPeriod, AccountTier, QuarterlyOpsStatement } from '@/ops/types';
 import { CommandPalette } from './CommandPalette';
 
 export type OpsSection =
@@ -21,7 +16,6 @@ export type OpsSection =
   | 'audit';
 
 const PERIODS: AccountingPeriod[] = ['Q1', 'Q2', 'Q3', 'Q4', 'FY'];
-const TIERS: AccountTier[] = ['solo', 'studio', 'enterprise'];
 
 export function OpsShell({
   current,
@@ -78,31 +72,12 @@ export function OpsShell({
             )}
             <span className="ws-context-meta">
               {statement.cost_center_code} ·{' '}
-              {isLive
-                ? authMode === 'cookie'
-                  ? 'LIVE SESSION'
-                  : 'LIVE DESK KEY'
-                : 'REFERENCE PREVIEW'}
+              {authMode === 'desk_key' ? 'LIVE DESK KEY' : 'LIVE SESSION'}
             </span>
           </div>
 
           <div className="ws-context-right">
             <CommandPalette onSelectPeriod={onPeriodChange} />
-
-            {!isLive && (
-              <div className="ws-seg" role="group" aria-label="Reference workspace scale">
-                {TIERS.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    className={demoTier === t ? 'is-active' : ''}
-                    onClick={() => onDemoTierChange(t)}
-                  >
-                    {DEMO_WORKSPACES[t].label.split(' ')[0]}
-                  </button>
-                ))}
-              </div>
-            )}
 
             <div className="ws-seg" role="tablist" aria-label="Accounting period">
               {PERIODS.map((p) => (

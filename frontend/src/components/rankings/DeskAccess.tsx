@@ -149,29 +149,21 @@ export function DeskAccess({
               </span>
             </div>
 
-            {!serverEnforced && (
+            {!isProDesk && (
               <div className="desk-block">
-                <span className="desk-block__label">Interactive tier preview</span>
-                <div className="seg-inline desk-seg" role="group" aria-label="Preview data tier">
-                  <button
-                    type="button"
-                    className={!isProDesk ? 'is-active' : ''}
-                    onClick={() => onTierPreviewChange('public_tape')}
-                  >
-                    Public Tape (Free)
-                  </button>
-                  <button
-                    type="button"
-                    className={isProDesk ? 'is-active' : ''}
-                    onClick={() => onTierPreviewChange('pro_desk')}
-                  >
-                    Pro Desk (Preview)
-                  </button>
-                </div>
-                <p className="desk-block__hint">
-                  Flip between Public Tape and Pro Desk to see how intraday windows, the Org Cost
-                  Simulator, 5-pillar attribution, and terminal watchlists unlock.
+                <span className="desk-block__label">Unlock Pro Desk &amp; Team FinOps</span>
+                <p className="desk-block__hint" style={{ marginTop: 4 }}>
+                  Sign in or activate a Small Studio / Enterprise workspace to unlock intraday
+                  windows, the Org Cost Analyzer, and SHA-256 quarterly OPEX statements.
                 </p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                  <Link href="/auth?mode=signup&plan=studio&interval=annual" className="btn btn--pink" style={{ padding: '8px 14px', fontSize: 13 }}>
+                    Start Onboarding →
+                  </Link>
+                  <Link href="/pricing" className="btn btn--ghost-ink" style={{ padding: '8px 14px', fontSize: 13 }}>
+                    Compare Pricing Tiers
+                  </Link>
+                </div>
               </div>
             )}
 

@@ -3,6 +3,7 @@
 
 import Link from 'next/link';
 import { useOrgOps } from '@/ops/useOrgOps';
+import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 
 function fmtMoney(val: number): string {
@@ -26,6 +27,10 @@ export function OpsGuardrailsClient() {
     (wasteOverCeiling ? 1 : 0) +
     (breachedSeats.length > 0 ? 1 : 0) +
     (highWasteProviders.length > 0 ? 1 : 0);
+
+  if (!ops.isLive) {
+    return <OpsAuthGate section="guardrails" checking={!ops.authChecked} />;
+  }
 
   return (
     <main id="main">

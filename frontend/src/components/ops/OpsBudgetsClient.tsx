@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useOrgOps } from '@/ops/useOrgOps';
+import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 
 function fmtMoney(val: number): string {
@@ -66,6 +67,10 @@ export function OpsBudgetsClient() {
     qFirst && qLast && qFirst.costPerShipped > 0
       ? ((qFirst.costPerShipped - qLast.costPerShipped) / qFirst.costPerShipped) * 100
       : 0;
+
+  if (!ops.isLive) {
+    return <OpsAuthGate section="budgets" checking={!ops.authChecked} />;
+  }
 
   return (
     <main id="main">

@@ -26,9 +26,93 @@ impl AccountTier {
         match self {
             Self::Solo => "Solo Maker",
             Self::Studio => "Small Studio",
-            Self::Enterprise => "Enterprise Forward Deployment",
+            Self::Enterprise => "Enterprise",
         }
     }
+
+    /// Computes authoritative native desktop & runtime permissions for `(tier, role, cap_breached)`.
+    /// Single source of truth synced to `HEAV3NS-MICRO` and `HEAV3NS-CODE` macOS app.
+    pub fn native_permissions(self, role: SeatRole, cap_breached: bool) -> NativeClientPermissions {
+        let max_concurrent_workspaces = match self {
+            Self::Solo => 2,
+            Self::Studio => 6,
+            Self::Enterprise => 32,
+        };
+        let mut allowed_postures: Vec<String> = match role {
+            SeatRole::Finance => vec!["plan".to_string(), "ask".to_string()],
+            _ => match self {
+                Self::Solo => vec![
+                    "plan".to_string(),
+                    "ask".to_string(),
+                    "accept_edits".to_string(),
+                ],
+                Self::Studio => vec![
+                    "plan".to_string(),
+                    "ask".to_string(),
+                    "accept_edits".to_string(),
+                    "auto_review".to_string(),
+                ],
+                Self::Enterprise => vec![
+                    "plan".to_string(),
+                    "ask".to_string(),
+                    "accept_edits".to_string(),
+                    "auto_review".to_string(),
+                    "full_access".to_string(),
+                ],
+            },
+        };
+        if cap_breached {
+            allowed_postures.retain(|p| p != "full_access");
+        }
+
+        let is_finance = role == SeatRole::Finance;
+        let agent_swarm_enabled = !is_finance && matches!(self, Self::Studio | Self::Enterprise);
+        let specialist_teams_enabled =
+            !is_finance && matches!(self, Self::Studio | Self::Enterprise);
+        let critical_review_enabled = !is_finance && matches!(self, Self::Enterprise);
+        let swarm_radar_enabled = !is_finance && matches!(self, Self::Studio | Self::Enterprise);
+
+        NativeClientPermissions {
+            tier: self,
+            tier_label: self.label().to_string(),
+            seat_limit: self.default_seat_limit(),
+            max_concurrent_workspaces,
+            allowed_postures,
+            agent_swarm_enabled,
+            specialist_teams_enabled,
+            critical_review_enabled,
+            swarm_radar_enabled,
+            pro_desk_rankings: true,
+            can_manage_seats: matches!(role, SeatRole::Owner | SeatRole::Lead),
+            can_manage_budgets: matches!(role, SeatRole::Owner | SeatRole::Finance),
+            can_view_statements: matches!(
+                role,
+                SeatRole::Owner | SeatRole::Finance | SeatRole::Lead
+            ),
+            can_rotate_desk_key: role == SeatRole::Owner,
+            org_guardrails_enforced: matches!(self, Self::Studio | Self::Enterprise),
+        }
+    }
+}
+
+/// Authoritative native desktop & runtime capability contract synced from MEOW/ACC to HEAV3NS-CODE.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeClientPermissions {
+    pub tier: AccountTier,
+    pub tier_label: String,
+    pub seat_limit: usize,
+    pub max_concurrent_workspaces: usize,
+    pub allowed_postures: Vec<String>,
+    pub agent_swarm_enabled: bool,
+    pub specialist_teams_enabled: bool,
+    pub critical_review_enabled: bool,
+    pub swarm_radar_enabled: bool,
+    pub pro_desk_rankings: bool,
+    pub can_manage_seats: bool,
+    pub can_manage_budgets: bool,
+    pub can_view_statements: bool,
+    pub can_rotate_desk_key: bool,
+    pub org_guardrails_enforced: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

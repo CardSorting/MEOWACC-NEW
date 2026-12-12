@@ -50,7 +50,7 @@ impl StudioService {
         });
     }
 
-    /// Provisions a new Solo, Small Studio, or Enterprise Forward Deployment org account,
+    /// Provisions a new Solo, Small Studio, or Enterprise org account,
     /// creates its initial Owner seat, and returns a one-time Desk Key (stored only as SHA-256).
     pub fn create_org(&self, req: CreateOrgRequest) -> Result<CreatedOrgResponse, StudioError> {
         let name = validate_safe_label("organization name", &req.name, 80)?;

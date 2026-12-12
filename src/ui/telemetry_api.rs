@@ -164,9 +164,21 @@ async fn ingest_telemetry_handler(
         || content_type.contains("octet-stream")
         || content_type.contains("glxb");
 
+    let bearer_or_key = extract_desk_key(&headers);
+
     if is_glxb {
+        let bound_seat = match service.validate_telemetry_ingest_auth(bearer_or_key.as_deref(), &[])
+        {
+            Ok(seat) => seat,
+            Err(e) => return map_error(e),
+        };
         return match service.telemetry().ingest_glxb_bytes(&body) {
             Ok(report) => {
+                if report.accepted > 0 {
+                    if let Some((org_id, seat_id)) = bound_seat {
+                        service.touch_seat_activity(&org_id, &seat_id);
+                    }
+                }
                 let status = if report.accepted == 0
                     && report.deduplicated == 0
                     && (report.rejected_privacy > 0 || report.rejected_invalid > 0)
@@ -198,7 +210,18 @@ async fn ingest_telemetry_handler(
         IngestPayload::Single(one) => vec![*one],
     };
 
+    let bound_seat = match service.validate_telemetry_ingest_auth(bearer_or_key.as_deref(), &events)
+    {
+        Ok(seat) => seat,
+        Err(e) => return map_error(e),
+    };
+
     let report = service.telemetry().ingest_batch(events);
+    if report.accepted > 0 {
+        if let Some((org_id, seat_id)) = bound_seat {
+            service.touch_seat_activity(&org_id, &seat_id);
+        }
+    }
     let status = if report.accepted == 0
         && report.deduplicated == 0
         && (report.rejected_privacy > 0 || report.rejected_invalid > 0)
