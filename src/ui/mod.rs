@@ -4,7 +4,9 @@
 pub mod auth_api;
 pub mod auth_cookies;
 pub mod billing_api;
+pub mod billing_cli;
 pub mod http_helpers;
 pub mod orgs_api;
+pub mod rollout;
 pub mod static_assets;
 pub mod telemetry_api;

@@ -18,8 +18,20 @@ enabled = true
 head_sampling_rate = 0.1
 
 [vars]
+CLOUDFLARE_ACCOUNT_ID = "33f8b2564698c222880cbad3e42decad"
 MEOWACC_UPSTREAM_MANIFEST_URL = "https://releases.heav3ns.com/latest.json"
-MEOWACC_CORS_ORIGINS = "https://meowacc.com,https://www.meowacc.com"
+MEOWACC_PUBLIC_ORIGIN = "https://meowacc.com"
+MEOWACC_PUBLIC_URL = "https://meowacc.com"
+MEOWACC_CORS_ORIGINS = "https://meowacc.com,https://www.meowacc.com,https://meowacc-studio.notsosuper688651.workers.dev"
+MEOWACC_ALLOWED_REDIRECT_ORIGINS = "https://meowacc.com,https://www.meowacc.com,https://meowacc-studio.notsosuper688651.workers.dev"
+# Stripe LIVE MODE (MarieCoder acct_1T7uANAd7zyi1QuG) non-secret configuration IDs
+MEOWACC_REQUIRE_STRIPE_BILLING = "1"
+STRIPE_PUBLISHABLE_KEY = "pk_live_51T7uANAd7zyi1QuGcUt4JVZikWgfiHXt3O3O46Y3f1GlFFEQdn8B15FTbhfp7ihE8CgKOeidUnDITSRKpEnZUv0Q00FHCLsNi0"
+STRIPE_PRICE_STUDIO_MONTHLY = "price_1UllqzAd7zyi1QuGu1kMAOPW"
+STRIPE_PRICE_STUDIO_ANNUAL = "price_1UllqzAd7zyi1QuGPScTys8L"
+STRIPE_PRICE_ENTERPRISE_MONTHLY = "price_1UllqzAd7zyi1QuGfubbO7xX"
+STRIPE_PRICE_ENTERPRISE_ANNUAL = "price_1UllqzAd7zyi1QuGWvS3eMn6"
+STRIPE_BILLING_PORTAL_CONFIG_ID = "bpc_1UllyUAd7zyi1QuGiwlAoPte"
 
 # Static Next.js export served via Workers Assets
 [assets]
@@ -32,7 +44,7 @@ not_found_handling = "404-page"
 [[d1_databases]]
 binding = "DB"
 database_name = "meowacc-ledger"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "054af059-05e3-465d-bd66-c98344e1eae9"
 migrations_dir = "migrations"
 
 # Cloudflare R2: Cached Release Manifests & Artifacts
@@ -43,7 +55,7 @@ bucket_name = "meowacc-r2"
 # Cloudflare KV: Edge Manifest Cache
 [[kv_namespaces]]
 binding = "MANIFEST_CACHE"
-id = "00000000000000000000000000000000"
+id = "0c89853a009945a0a1f40ed529b1ea6d"
 
 # Cloudflare Durable Objects: Single-Flight & Rust Container
 [[durable_objects.bindings]]
@@ -63,3 +75,4 @@ new_sqlite_classes = ["SingleFlightDO", "MeowaccContainer"]
 class_name = "MeowaccContainer"
 image = "../Dockerfile"
 max_instances = 4
+instance_type = "standard-1"

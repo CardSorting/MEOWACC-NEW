@@ -71,6 +71,7 @@ pub trait IReleaseLedger: Send + Sync {
     // Subscription billing, checkout sessions, invoices & webhook deduplication
     fn save_org_billing(&self, record: OrgBillingRecord) -> Result<(), StudioError>;
     fn get_org_billing(&self, org_id: &str) -> Option<OrgBillingRecord>;
+    fn list_all_org_billing(&self) -> Vec<OrgBillingRecord>;
     fn find_org_billing_by_customer(&self, customer_id: &str) -> Option<OrgBillingRecord>;
     fn find_org_billing_by_subscription(&self, subscription_id: &str) -> Option<OrgBillingRecord>;
     fn save_checkout_session(&self, session: BillingCheckoutSession) -> Result<(), StudioError>;
@@ -78,6 +79,19 @@ pub trait IReleaseLedger: Send + Sync {
     fn save_billing_invoice(&self, invoice: BillingInvoiceRecord) -> Result<(), StudioError>;
     fn list_billing_invoices(&self, org_id: &str, limit: usize) -> Vec<BillingInvoiceRecord>;
     fn claim_webhook_event(&self, event: BillingWebhookEventRecord) -> Result<bool, StudioError>;
+    fn release_webhook_event_claim(&self, event_id: &str) -> Result<(), StudioError>;
+    fn update_webhook_event_outcome(
+        &self,
+        event_id: &str,
+        org_id: Option<String>,
+        outcome: String,
+        detail: Option<String>,
+    ) -> Result<(), StudioError>;
+    fn list_webhook_events(
+        &self,
+        org_id: Option<&str>,
+        limit: usize,
+    ) -> Vec<BillingWebhookEventRecord>;
 
     fn ping(&self) -> Result<(), StudioError>;
 }

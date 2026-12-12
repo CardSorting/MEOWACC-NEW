@@ -419,6 +419,11 @@ impl IReleaseLedger for D1Ledger {
         guard.org_billing.get(org_id).cloned()
     }
 
+    fn list_all_org_billing(&self) -> Vec<OrgBillingRecord> {
+        let guard = self.state.read();
+        guard.org_billing.values().cloned().collect()
+    }
+
     fn find_org_billing_by_customer(&self, customer_id: &str) -> Option<OrgBillingRecord> {
         let guard = self.state.read();
         guard
@@ -482,6 +487,51 @@ impl IReleaseLedger for D1Ledger {
         guard.webhook_events.insert(event.event_id.clone(), event);
         self.flush(&guard)?;
         Ok(true)
+    }
+
+    fn release_webhook_event_claim(&self, event_id: &str) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        if guard.webhook_events.remove(event_id).is_some() {
+            self.flush(&guard)?;
+        }
+        Ok(())
+    }
+
+    fn update_webhook_event_outcome(
+        &self,
+        event_id: &str,
+        org_id: Option<String>,
+        outcome: String,
+        detail: Option<String>,
+    ) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        if let Some(rec) = guard.webhook_events.get_mut(event_id) {
+            rec.org_id = org_id;
+            rec.outcome = Some(outcome);
+            rec.detail = detail;
+            self.flush(&guard)?;
+        }
+        Ok(())
+    }
+
+    fn list_webhook_events(
+        &self,
+        org_id: Option<&str>,
+        limit: usize,
+    ) -> Vec<BillingWebhookEventRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<BillingWebhookEventRecord> = guard
+            .webhook_events
+            .values()
+            .filter(|ev| match org_id {
+                Some(oid) => ev.org_id.as_deref() == Some(oid),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.processed_at.cmp(&a.processed_at));
+        items.truncate(limit.clamp(1, 200));
+        items
     }
 
     fn ping(&self) -> Result<(), StudioError> {

@@ -13,7 +13,8 @@ pub use self::rate_limiter::LocalRateLimitCoordinator;
 pub use self::release_client::{MockReleaseClient, UpstreamReleaseClient};
 pub use self::storage::R2ObjectStore;
 pub use self::stripe_client::{
-    is_strict_stripe_billing_active, read_stripe_webhook_secret, resolve_price_id_from_env,
-    resolve_tier_from_price_id_env, stripe_readiness_view, verify_stripe_webhook_signature,
-    StripeBillingClient,
+    is_strict_stripe_billing_active, read_billing_portal_config_id, read_stripe_webhook_secret,
+    resolve_price_id_from_env, resolve_tier_from_price_id_env, stripe_readiness_view,
+    stripe_readiness_with_probe, verify_stripe_webhook_signature, StripeBillingClient,
+    StripeSubscriptionResp,
 };

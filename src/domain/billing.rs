@@ -2,6 +2,8 @@
 //! Pure MEOW/ACC subscription tier catalog, annual/monthly pricing, TCO savings math,
 //! promo-code evaluation, Stripe subscription/checkout/invoice records (0% I/O).
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -557,6 +559,12 @@ pub struct BillingWebhookEventRecord {
     pub event_id: String,
     pub event_type: String,
     pub livemode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     pub processed_at: DateTime<Utc>,
 }
 
@@ -565,6 +573,35 @@ pub struct StripeReadinessView {
     pub configured: bool,
     pub mode: String,
     pub publishable_key_present: bool,
+    #[serde(default)]
+    pub strict_stripe_billing: bool,
+    #[serde(default)]
+    pub webhook_secret_configured: bool,
+    #[serde(default)]
+    pub billing_portal_configured: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prices_configured: BTreeMap<String, bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform_account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges_enabled: Option<bool>,
+}
+
+impl StripeReadinessView {
+    /// Minimal public-safe view for unauthenticated `/api/billing/plans`.
+    pub fn redacted(&self) -> Self {
+        Self {
+            configured: self.configured,
+            mode: self.mode.clone(),
+            publishable_key_present: self.publishable_key_present,
+            strict_stripe_billing: self.strict_stripe_billing,
+            webhook_secret_configured: false,
+            billing_portal_configured: false,
+            prices_configured: BTreeMap::new(),
+            platform_account_id: None,
+            charges_enabled: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

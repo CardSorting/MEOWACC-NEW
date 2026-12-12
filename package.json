@@ -16,6 +16,10 @@
     "verify": "npm run fmt:check && npm run lint:clippy && npm test && npm run verify:frontend && npm run verify:worker",
     "dev:frontend": "cd frontend && npm run dev",
     "dev:backend": "cargo run -- serve --bind 127.0.0.1:8080 --data-dir .meowacc-local --ui-dist frontend/out --local",
+    "stripe:tiers": "node bin/stripe-setup.mjs --tiers",
+    "stripe:verify": "node bin/stripe-setup.mjs --verify",
+    "stripe:provision": "node bin/stripe-setup.mjs --provision --base-url https://meowacc.com --wrangler-commands",
+    "stripe:listen": "node bin/stripe-setup.mjs --listen",
     "deploy:worker": "cd cloudflare && npx wrangler deploy"
   }
 }

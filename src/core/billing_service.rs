@@ -1,8 +1,9 @@
 // [LAYER: CORE]
-//! Subscription billing, Stripe Checkout / Portal orchestration, promo evaluation,
-//! seat-capacity downgrade guards, and idempotent Stripe webhook reconciliation.
+//! Subscription billing, Stripe Checkout / Portal / Subscription orchestration, promo evaluation,
+//! duplicate-subscription & seat-capacity guards, active Stripe reconciliation, and hardened
+//! out-of-order idempotent Stripe webhook state machine ported from GALXAI.
 
-use chrono::{Duration, TimeZone, Utc};
+use chrono::{DateTime, Duration, TimeZone, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -10,17 +11,18 @@ use crate::core::StudioService;
 use crate::domain::{
     apply_promo_discount_cents, billing_plan_for_tier, estimate_ide_tco_savings,
     list_billing_plans, list_workspace_archetypes, parse_plan_code_or_tier, resolve_promo_code,
-    AccountTier, AuthPrincipal, BillingCheckoutSession, BillingInterval, BillingInvoiceRecord,
-    BillingPlansResponse, BillingSessionUrlResponse, BillingWebhookEventRecord,
-    ChangeSubscriptionPlanRequest, CompleteOnboardingRequest, CreatePortalSessionRequest,
-    CreateSeatRequest, OnboardingStage, OnboardingStatusResponse, OrgAuditEntry, OrgBillingRecord,
-    OrgBillingSummary, SeatRole, SeatStatus, StudioError, SubscribePlanRequest,
-    SubscribePlanResponse, SubscriptionBillingStatus,
+    tier_rank, AccountTier, AuthPrincipal, BillingCheckoutSession, BillingInterval,
+    BillingInvoiceRecord, BillingPlansResponse, BillingSessionUrlResponse,
+    BillingWebhookEventRecord, ChangeSubscriptionPlanRequest, CompleteOnboardingRequest,
+    CreatePortalSessionRequest, CreateSeatRequest, OnboardingStage, OnboardingStatusResponse,
+    OrgAuditEntry, OrgBillingRecord, OrgBillingSummary, SeatRole, SeatStatus, StripeReadinessView,
+    StudioError, SubscribePlanRequest, SubscribePlanResponse, SubscriptionBillingStatus,
 };
 use crate::infrastructure::{
-    is_strict_stripe_billing_active, read_stripe_webhook_secret, resolve_price_id_from_env,
-    resolve_tier_from_price_id_env, stripe_readiness_view, verify_stripe_webhook_signature,
-    StripeBillingClient,
+    is_strict_stripe_billing_active, read_billing_portal_config_id, read_stripe_webhook_secret,
+    resolve_price_id_from_env, resolve_tier_from_price_id_env, stripe_readiness_view,
+    stripe_readiness_with_probe, verify_stripe_webhook_signature, StripeBillingClient,
+    StripeSubscriptionResp,
 };
 
 fn period_duration(interval: BillingInterval) -> Duration {
@@ -30,13 +32,99 @@ fn period_duration(interval: BillingInterval) -> Duration {
     }
 }
 
+fn is_no_such_customer_err(err: &StudioError) -> bool {
+    err.to_string()
+        .to_ascii_lowercase()
+        .contains("no such customer")
+}
+
+fn is_no_such_subscription_err(err: &StudioError) -> bool {
+    err.to_string()
+        .to_ascii_lowercase()
+        .contains("no such subscription")
+}
+
+fn sub_priority(status: SubscriptionBillingStatus) -> u8 {
+    match status {
+        SubscriptionBillingStatus::Active => 4,
+        SubscriptionBillingStatus::Trialing => 3,
+        SubscriptionBillingStatus::PastDue => 2,
+        SubscriptionBillingStatus::Incomplete => 1,
+        SubscriptionBillingStatus::Paused
+        | SubscriptionBillingStatus::Unpaid
+        | SubscriptionBillingStatus::Canceled
+        | SubscriptionBillingStatus::Free
+        | SubscriptionBillingStatus::Unsubscribed => 0,
+    }
+}
+
+fn unix_to_utc(ts: Option<i64>) -> Option<DateTime<Utc>> {
+    ts.and_then(|s| Utc.timestamp_opt(s, 0).single())
+}
+
+fn is_stale_subscription_event(existing_ts: Option<i64>, incoming_ts: Option<i64>) -> bool {
+    matches!((existing_ts, incoming_ts), (Some(prev), Some(curr)) if curr < prev)
+}
+
+fn record_event_timestamp(target: &mut OrgBillingRecord, ts: Option<i64>) {
+    if let Some(t) = ts {
+        target.last_event_created = Some(target.last_event_created.map_or(t, |prev| prev.max(t)));
+    }
+}
+
+fn extract_invoice_subscription_id(obj: &Value) -> Option<&str> {
+    obj.get("subscription")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            obj.get("parent")
+                .and_then(|p| p.get("subscription_details"))
+                .and_then(|sd| sd.get("subscription"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+}
+
+fn extract_subscription_period_end(obj: &Value) -> Option<DateTime<Utc>> {
+    let raw = obj
+        .get("current_period_end")
+        .and_then(Value::as_i64)
+        .or_else(|| {
+            obj.get("items")
+                .and_then(|i| i.get("data"))
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .and_then(|item| item.get("current_period_end"))
+                .and_then(Value::as_i64)
+        });
+    unix_to_utc(raw)
+}
+
 impl StudioService {
     pub fn billing_plans_catalog(&self) -> BillingPlansResponse {
         BillingPlansResponse {
             plans: list_billing_plans(),
             tco_benchmark_example: estimate_ide_tco_savings(AccountTier::Studio, 10, true),
-            stripe: stripe_readiness_view(),
+            stripe: stripe_readiness_view().redacted(),
         }
+    }
+
+    pub async fn stripe_readiness_report(&self, probe_live: bool) -> StripeReadinessView {
+        stripe_readiness_with_probe(probe_live).await
+    }
+
+    pub fn list_all_org_billing_records(&self) -> Vec<OrgBillingRecord> {
+        self.ledger().list_all_org_billing()
+    }
+
+    pub fn list_billing_webhook_events(
+        &self,
+        org_id: Option<&str>,
+        limit: usize,
+    ) -> Vec<BillingWebhookEventRecord> {
+        self.ledger().list_webhook_events(org_id, limit)
     }
 
     fn resolve_org_billing(&self, org_id: &str, current_tier: AccountTier) -> OrgBillingRecord {
@@ -243,6 +331,112 @@ impl StudioService {
         Ok(())
     }
 
+    fn apply_stripe_subscription_record(
+        rec: &mut OrgBillingRecord,
+        sub: &StripeSubscriptionResp,
+        hint_tier: Option<AccountTier>,
+        hint_interval: Option<BillingInterval>,
+        fallback_tier: AccountTier,
+    ) -> AccountTier {
+        let price_id = sub
+            .first_item()
+            .and_then(|item| item.price.as_ref())
+            .map(|p| p.id.clone());
+        let from_price = price_id.as_deref().and_then(resolve_tier_from_price_id_env);
+        let from_meta_tier = sub
+            .metadata
+            .get("plan_tier")
+            .or_else(|| sub.metadata.get("tier"))
+            .or_else(|| sub.metadata.get("plan_code"))
+            .and_then(|s| parse_plan_code_or_tier(s));
+        let from_meta_interval = sub
+            .metadata
+            .get("billing_interval")
+            .or_else(|| sub.metadata.get("interval"))
+            .and_then(|s| BillingInterval::parse(s));
+
+        let status = SubscriptionBillingStatus::parse(&sub.status);
+        let resolved_tier = from_price
+            .map(|(t, _)| t)
+            .or(from_meta_tier)
+            .or(hint_tier)
+            .unwrap_or(fallback_tier);
+        let resolved_interval = from_price
+            .map(|(_, i)| i)
+            .or(from_meta_interval)
+            .or(hint_interval)
+            .unwrap_or(rec.billing_interval);
+
+        if let Some(ref cid) = sub.customer {
+            if !cid.trim().is_empty() {
+                rec.stripe_customer_id = Some(cid.clone());
+            }
+        }
+        rec.stripe_subscription_id = Some(sub.id.clone());
+        if price_id.is_some() {
+            rec.stripe_price_id = price_id;
+        }
+        rec.billing_interval = resolved_interval;
+        rec.subscription_status = status;
+        rec.current_period_end = unix_to_utc(sub.effective_period_end());
+        rec.cancel_at_period_end = sub.cancel_at_period_end;
+        record_event_timestamp(rec, sub.created);
+        let effective_tier = if status.is_paid_entitled() {
+            resolved_tier
+        } else {
+            AccountTier::Solo
+        };
+        rec.plan_tier = effective_tier;
+        rec.updated_at = Utc::now();
+        effective_tier
+    }
+
+    pub async fn sync_customer_invoices_live(
+        &self,
+        org_id: &str,
+        fallback_tier: AccountTier,
+        fallback_interval: BillingInterval,
+    ) -> Vec<BillingInvoiceRecord> {
+        let billing = self.resolve_org_billing(org_id, fallback_tier);
+        if let (Some(stripe), Some(cid)) = (
+            StripeBillingClient::from_env_opt(),
+            billing
+                .stripe_customer_id
+                .as_deref()
+                .filter(|c| c.starts_with("cus_") && !c.starts_with("cus_sim_")),
+        ) {
+            if let Ok(list) = stripe.list_customer_invoices(cid, 25).await {
+                for item in list.data {
+                    let created_at = unix_to_utc(Some(item.created)).unwrap_or_else(Utc::now);
+                    let stripe_sub_id = item.effective_subscription_id();
+                    let _ = self.ledger().save_billing_invoice(BillingInvoiceRecord {
+                        invoice_id: item.id,
+                        org_id: org_id.to_string(),
+                        stripe_subscription_id: stripe_sub_id,
+                        plan_tier: billing.plan_tier,
+                        billing_interval: fallback_interval,
+                        status: item.status.unwrap_or_else(|| "open".to_string()),
+                        amount_due_cents: item.amount_due,
+                        amount_paid_cents: item.amount_paid,
+                        currency: if item.currency.trim().is_empty() {
+                            "usd".to_string()
+                        } else {
+                            item.currency
+                        },
+                        description: item.description.or_else(|| {
+                            Some(format!("{} Stripe invoice", billing.plan_tier.label()))
+                        }),
+                        hosted_invoice_url: item.hosted_invoice_url,
+                        period_start: unix_to_utc(item.period_start),
+                        period_end: unix_to_utc(item.period_end),
+                        created_at,
+                    });
+                }
+            }
+        }
+        self.ledger().list_billing_invoices(org_id, 25)
+    }
+
     pub fn get_org_billing_summary(&self, org_id: &str) -> Result<OrgBillingSummary, StudioError> {
         let org = self.ledger().get_org(org_id)?;
         let billing = self.resolve_org_billing(org_id, org.tier);
@@ -263,7 +457,7 @@ impl StudioService {
             native_permissions,
             tco_savings,
             invoices,
-            stripe: stripe_readiness_view(),
+            stripe: stripe_readiness_view().redacted(),
         })
     }
 
@@ -288,8 +482,9 @@ impl StudioService {
 
     /// GALXAI-style unified plan subscription flow:
     /// - Solo (`$0/mo`) activates immediately with `requires_checkout: false`
-    /// - Studio / Enterprise creates a live Stripe Checkout Session (when configured) or a
-    ///   first-class interactive `/checkout?session_id=...` session locally.
+    /// - Studio / Enterprise creates a live Stripe Checkout Session (with duplicate-subscription
+    ///   prevention & idempotent customer self-healing) or a first-class interactive `/checkout`
+    ///   session locally when Stripe isn't configured.
     pub async fn subscribe_org_plan(
         &self,
         principal: &AuthPrincipal,
@@ -305,6 +500,18 @@ impl StudioService {
         // Instant self-serve $0 Solo activation (no card required)
         if target_tier == AccountTier::Solo {
             let mut rec = self.resolve_org_billing(&org.org_id, org.tier);
+            if rec
+                .stripe_subscription_id
+                .as_deref()
+                .is_some_and(|s| s.starts_with("sub_") && !s.starts_with("sub_sim_"))
+                && rec.subscription_status.is_paid_entitled()
+                && is_strict_stripe_billing_active()
+            {
+                return Err(StudioError::Conflict(
+                    "Active Stripe subscription detected; cancel at period end via the Billing Portal to downgrade to Solo Maker"
+                        .to_string(),
+                ));
+            }
             rec.plan_tier = AccountTier::Solo;
             rec.billing_interval = req.interval;
             rec.subscription_status = SubscriptionBillingStatus::Free;
@@ -401,25 +608,118 @@ impl StudioService {
                 (base_amount_cents, 0, None)
             };
 
-        let existing_billing = self.resolve_org_billing(&org.org_id, org.tier);
+        let mut existing_billing = self.resolve_org_billing(&org.org_id, org.tier);
 
-        // Attempt live Stripe Checkout if configured with matching price ID
+        // Live Stripe Checkout flow with GALXAI duplicate-subscription guard & customer self-healing
         if let (Some(stripe), Some(price_id)) = (
             StripeBillingClient::from_env_opt(),
             resolve_price_id_from_env(target_tier, interval),
         ) {
-            let live_sess = stripe
+            if let Some(sub_id) = existing_billing
+                .stripe_subscription_id
+                .clone()
+                .filter(|s| s.starts_with("sub_") && !s.starts_with("sub_sim_"))
+            {
+                match stripe.retrieve_subscription(&sub_id).await {
+                    Ok(sub) => {
+                        if SubscriptionBillingStatus::parse(&sub.status).is_paid_entitled() {
+                            return Err(StudioError::Conflict(
+                                "Workspace already has an active Stripe subscription; switch plans or intervals directly without creating a duplicate subscription"
+                                    .to_string(),
+                            ));
+                        }
+                    }
+                    Err(err) if is_no_such_subscription_err(&err) => {
+                        existing_billing.stripe_subscription_id = None;
+                        existing_billing.stripe_price_id = None;
+                        existing_billing.updated_at = Utc::now();
+                        let _ = self.ledger().save_org_billing(existing_billing.clone());
+                    }
+                    Err(_) if existing_billing.subscription_status.is_paid_entitled() => {
+                        return Err(StudioError::Conflict(
+                            "Workspace already has an active Stripe subscription; switch plans or intervals directly without creating a duplicate subscription"
+                                .to_string(),
+                        ));
+                    }
+                    Err(_) => {}
+                }
+            }
+
+            let bucket = Utc::now().timestamp() / 60;
+            let customer_id = if let Some(cid) = existing_billing
+                .stripe_customer_id
+                .clone()
+                .filter(|c| c.starts_with("cus_") && !c.starts_with("cus_sim_"))
+            {
+                cid
+            } else {
+                let cust_idem = format!("cust_{}_{bucket}", org.org_id);
+                let cust = stripe
+                    .create_customer_idempotent(
+                        Some(&principal.email),
+                        Some(&org.name),
+                        &org.org_id,
+                        Some(&cust_idem),
+                    )
+                    .await?;
+                existing_billing.stripe_customer_id = Some(cust.id.clone());
+                existing_billing.updated_at = Utc::now();
+                let _ = self.ledger().save_org_billing(existing_billing.clone());
+                cust.id
+            };
+
+            let tier_slug = format!("{target_tier:?}").to_ascii_lowercase();
+            let sess_idem = format!(
+                "subchk_{}_{}_{}_{bucket}",
+                org.org_id,
+                tier_slug,
+                interval.as_str()
+            );
+            let live_sess = match stripe
                 .create_subscription_checkout(
                     &org.org_id,
-                    existing_billing.stripe_customer_id.as_deref(),
+                    Some(&customer_id),
                     Some(&principal.email),
                     target_tier,
                     interval,
                     &price_id,
                     &safe_success_url,
                     &safe_cancel_url,
+                    Some(&sess_idem),
                 )
-                .await?;
+                .await
+            {
+                Ok(s) => s,
+                Err(err) if is_no_such_customer_err(&err) => {
+                    let replace_idem = format!("cust_re_{}_{customer_id}_{bucket}", org.org_id);
+                    let cust = stripe
+                        .create_customer_idempotent(
+                            Some(&principal.email),
+                            Some(&org.name),
+                            &org.org_id,
+                            Some(&replace_idem),
+                        )
+                        .await?;
+                    existing_billing.stripe_customer_id = Some(cust.id.clone());
+                    existing_billing.updated_at = Utc::now();
+                    let _ = self.ledger().save_org_billing(existing_billing.clone());
+                    stripe
+                        .create_subscription_checkout(
+                            &org.org_id,
+                            Some(&cust.id),
+                            Some(&principal.email),
+                            target_tier,
+                            interval,
+                            &price_id,
+                            &safe_success_url,
+                            &safe_cancel_url,
+                            Some(&format!("{sess_idem}_r")),
+                        )
+                        .await?
+                }
+                Err(err) => return Err(err),
+            };
+
             let checkout_url = live_sess.url.ok_or_else(|| {
                 StudioError::UpstreamError("Stripe Checkout response missing url".to_string())
             })?;
@@ -447,7 +747,7 @@ impl StudioService {
 
         if is_strict_stripe_billing_active() {
             return Err(StudioError::UpstreamError(
-                "Live Stripe Checkout is required (configure STRIPE_SECRET_KEY and MEOWACC_STRIPE_PRICE_* env vars)"
+                "Live Stripe Checkout is required (configure STRIPE_SECRET_KEY and STRIPE_PRICE_* env vars)"
                     .to_string(),
             ));
         }
@@ -479,45 +779,168 @@ impl StudioService {
 
     /// Reconciles a completed Stripe or simulated checkout session and immediately upgrades
     /// the org's tier, seat limit, and synced `HEAV3NS-CODE` native permissions.
+    /// Supports retrieving live `cs_...` sessions directly from Stripe even after container restarts
+    /// with fail-closed org ownership verification.
     pub async fn sync_checkout_session_for_org(
         &self,
         principal: &AuthPrincipal,
         session_id: &str,
     ) -> Result<OrgBillingSummary, StudioError> {
-        let mut session =
-            self.get_checkout_session_for_org(&principal.active_org_id, session_id)?;
-        if session.status == "complete" {
-            return self.get_org_billing_summary(&principal.active_org_id);
-        }
+        let clean_sid = session_id.trim();
+        let org = self.ledger().get_org(&principal.active_org_id)?;
+        let local_session_opt = self.ledger().get_checkout_session(clean_sid);
 
-        let mut customer_id = format!("cus_sim_{}", &principal.active_org_id);
-        let mut subscription_id = format!("sub_sim_{}", Uuid::new_v4().simple());
-        if session.mode != "simulated" {
-            let stripe = StripeBillingClient::from_env_opt().ok_or_else(|| {
-                StudioError::UpstreamError("Stripe client unavailable for session sync".to_string())
-            })?;
-            let remote = stripe
-                .retrieve_checkout_session(&session.session_id)
-                .await?;
-            let paid = matches!(
-                remote.payment_status.as_deref(),
-                Some("paid" | "no_payment_required")
-            ) || remote.status.as_deref() == Some("complete");
-            if !paid {
-                return Err(StudioError::Conflict(
-                    "Checkout session has not completed payment yet".to_string(),
+        if let Some(ref local) = local_session_opt {
+            if local.org_id != org.org_id {
+                return Err(StudioError::Forbidden(
+                    "checkout session belongs to another organization".to_string(),
                 ));
             }
-            if let Some(ref cid) = remote.customer {
-                customer_id = cid.clone();
-            }
-            if let Some(sid) = remote.subscription_id() {
-                subscription_id = sid;
+            if local.status == "complete" {
+                return self.get_org_billing_summary(&org.org_id);
             }
         }
 
+        let is_simulated = local_session_opt
+            .as_ref()
+            .is_some_and(|s| s.mode == "simulated");
+
+        if !is_simulated {
+            if let Some(stripe) = StripeBillingClient::from_env_opt() {
+                let remote = stripe.retrieve_checkout_session(clean_sid).await?;
+                let mut billing = self.resolve_org_billing(&org.org_id, org.tier);
+
+                let meta_org = remote
+                    .metadata
+                    .get("org_id")
+                    .map(String::as_str)
+                    .or(remote.client_reference_id.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let matches_org = meta_org == Some(org.org_id.as_str())
+                    || (meta_org.is_none()
+                        && remote
+                            .customer
+                            .as_deref()
+                            .is_some_and(|c| billing.stripe_customer_id.as_deref() == Some(c)));
+                if !matches_org {
+                    return Err(StudioError::Forbidden(
+                        "Stripe Checkout Session does not belong to this workspace".to_string(),
+                    ));
+                }
+                if let Some(ref mode) = remote.mode {
+                    if mode != "subscription" {
+                        return Err(StudioError::BadRequest(format!(
+                            "Checkout Session '{}' is mode '{}', expected 'subscription'",
+                            remote.id, mode
+                        )));
+                    }
+                }
+
+                let hint_tier = remote
+                    .metadata
+                    .get("plan_tier")
+                    .or_else(|| remote.metadata.get("tier"))
+                    .or_else(|| remote.metadata.get("plan_code"))
+                    .and_then(|s| parse_plan_code_or_tier(s))
+                    .or_else(|| local_session_opt.as_ref().map(|s| s.target_tier));
+                let hint_interval = remote
+                    .metadata
+                    .get("billing_interval")
+                    .or_else(|| remote.metadata.get("interval"))
+                    .and_then(|s| BillingInterval::parse(s))
+                    .or_else(|| local_session_opt.as_ref().map(|s| s.billing_interval));
+
+                let expanded_sub = if let Some(sub) = remote.expanded_subscription() {
+                    Some(sub)
+                } else if let Some(sub_id) = remote.subscription_id() {
+                    Some(stripe.retrieve_subscription(&sub_id).await?)
+                } else {
+                    None
+                };
+
+                let effective_tier = if let Some(ref sub) = expanded_sub {
+                    if let Some(ref cid) = remote.customer {
+                        if !cid.trim().is_empty() {
+                            billing.stripe_customer_id = Some(cid.clone());
+                        }
+                    }
+                    let eff = Self::apply_stripe_subscription_record(
+                        &mut billing,
+                        sub,
+                        hint_tier,
+                        hint_interval,
+                        org.tier,
+                    );
+                    self.ledger().save_org_billing(billing.clone())?;
+                    eff
+                } else {
+                    let paid_or_complete = remote.status.as_deref() == Some("complete")
+                        && matches!(
+                            remote.payment_status.as_deref(),
+                            Some("paid" | "no_payment_required")
+                        );
+                    if !paid_or_complete {
+                        return Err(StudioError::Conflict(
+                            "Checkout session has not completed payment yet".to_string(),
+                        ));
+                    }
+                    let tier = hint_tier.unwrap_or(org.tier);
+                    let interval = hint_interval.unwrap_or(billing.billing_interval);
+                    if let Some(ref cid) = remote.customer {
+                        billing.stripe_customer_id = Some(cid.clone());
+                    }
+                    if let Some(sid) = remote.subscription_id() {
+                        billing.stripe_subscription_id = Some(sid);
+                    }
+                    billing.plan_tier = tier;
+                    billing.billing_interval = interval;
+                    billing.subscription_status = SubscriptionBillingStatus::Active;
+                    billing.cancel_at_period_end = false;
+                    billing.updated_at = Utc::now();
+                    self.ledger().save_org_billing(billing.clone())?;
+                    tier
+                };
+
+                if let Some(mut local) = local_session_opt {
+                    local.status = "complete".to_string();
+                    local.completed_at = Some(Utc::now());
+                    let _ = self.ledger().save_checkout_session(local);
+                }
+
+                let plan = billing_plan_for_tier(effective_tier);
+                self.apply_org_tier_transition(
+                    &org.org_id,
+                    effective_tier,
+                    &principal.email,
+                    "billing.checkout.completed",
+                    format!(
+                        "Synced live Stripe Checkout session {} -> {} ({})",
+                        remote.id,
+                        plan.name,
+                        billing.billing_interval.as_str()
+                    ),
+                )?;
+                let _ = self
+                    .sync_customer_invoices_live(
+                        &org.org_id,
+                        effective_tier,
+                        billing.billing_interval,
+                    )
+                    .await;
+                return self.get_org_billing_summary(&org.org_id);
+            }
+        }
+
+        // Simulated checkout fallback path
+        let mut session = local_session_opt.ok_or_else(|| {
+            StudioError::NotFound(format!("checkout session '{clean_sid}' not found"))
+        })?;
         let now = Utc::now();
         let period_end = now + period_duration(session.billing_interval);
+        let customer_id = format!("cus_sim_{}", &principal.active_org_id);
+        let subscription_id = format!("sub_sim_{}", Uuid::new_v4().simple());
+
         let mut billing = self.resolve_org_billing(&principal.active_org_id, session.target_tier);
         billing.stripe_customer_id = Some(customer_id);
         billing.stripe_subscription_id = Some(subscription_id.clone());
@@ -581,7 +1004,9 @@ impl StudioService {
     }
 
     /// In-place subscription tier or billing-interval switch (GALXAI `/subscription/change`).
-    pub fn change_org_subscription_plan(
+    /// Calls Stripe Subscriptions API with smart proration (`always_invoice` on upgrades or
+    /// monthly→annual, `create_prorations` on downgrades) when a live Stripe subscription exists.
+    pub async fn change_org_subscription_plan(
         &self,
         principal: &AuthPrincipal,
         req: ChangeSubscriptionPlanRequest,
@@ -592,10 +1017,140 @@ impl StudioService {
         self.enforce_seat_capacity_for_tier(&org.org_id, target_tier)?;
 
         let mut billing = self.resolve_org_billing(&org.org_id, org.tier);
-        let now = Utc::now();
-        let period_end = now + period_duration(req.interval);
         let plan = billing_plan_for_tier(target_tier);
 
+        // Live Stripe subscription in-place update path
+        if let Some(stripe) = StripeBillingClient::from_env_opt() {
+            let live_sub_id = if let Some(id) = billing
+                .stripe_subscription_id
+                .clone()
+                .filter(|s| s.starts_with("sub_") && !s.starts_with("sub_sim_"))
+            {
+                Some(id)
+            } else if let Some(cid) = billing
+                .stripe_customer_id
+                .as_deref()
+                .filter(|c| c.starts_with("cus_") && !c.starts_with("cus_sim_"))
+            {
+                stripe
+                    .list_customer_subscriptions(cid, 10)
+                    .await
+                    .ok()
+                    .and_then(|list| {
+                        list.data
+                            .into_iter()
+                            .find(|s| {
+                                SubscriptionBillingStatus::parse(&s.status).is_paid_entitled()
+                            })
+                            .map(|s| s.id)
+                    })
+            } else {
+                None
+            };
+
+            if let Some(sub_id) = live_sub_id {
+                if target_tier == AccountTier::Solo {
+                    return Err(StudioError::BadRequest(
+                        "Solo Maker cannot be switched via in-place Stripe price update; use the Billing Portal to cancel at period end"
+                            .to_string(),
+                    ));
+                }
+                let target_price_id = resolve_price_id_from_env(target_tier, req.interval)
+                    .ok_or_else(|| {
+                        StudioError::BadRequest(format!(
+                            "Stripe recurring Price ID for '{}' ({}) is not configured",
+                            plan.code,
+                            req.interval.as_str()
+                        ))
+                    })?;
+                let current_sub = stripe.retrieve_subscription(&sub_id).await?;
+                let current_status = SubscriptionBillingStatus::parse(&current_sub.status);
+                if !current_status.is_paid_entitled() {
+                    return Err(StudioError::Conflict(format!(
+                        "Current subscription '{}' is '{}'; start a new Checkout Session to subscribe",
+                        current_sub.id, current_sub.status
+                    )));
+                }
+                let first_item = current_sub.first_item().ok_or_else(|| {
+                    StudioError::Internal("Stripe subscription missing item".to_string())
+                })?;
+                let current_price = first_item.price.as_ref().map(|p| p.id.as_str());
+                let updated_sub = if current_price == Some(target_price_id.as_str())
+                    && !current_sub.cancel_at_period_end
+                {
+                    current_sub
+                } else {
+                    let item_id = first_item.id.as_deref().ok_or_else(|| {
+                        StudioError::Internal("Stripe subscription item missing id".to_string())
+                    })?;
+                    let (current_tier, current_interval) = current_price
+                        .and_then(resolve_tier_from_price_id_env)
+                        .unwrap_or((billing.plan_tier, billing.billing_interval));
+                    let proration_behavior = if tier_rank(target_tier) > tier_rank(current_tier)
+                        || (tier_rank(target_tier) == tier_rank(current_tier)
+                            && req.interval == BillingInterval::Annual
+                            && current_interval == BillingInterval::Monthly)
+                    {
+                        "always_invoice"
+                    } else {
+                        "create_prorations"
+                    };
+                    let tier_slug = format!("{target_tier:?}").to_ascii_lowercase();
+                    let idem = format!(
+                        "sub_chg_{}_{}_{}_{}",
+                        org.org_id,
+                        tier_slug,
+                        req.interval.as_str(),
+                        Utc::now().timestamp() / 5
+                    );
+                    stripe
+                        .update_subscription_price(
+                            &current_sub.id,
+                            item_id,
+                            &target_price_id,
+                            &org.org_id,
+                            target_tier,
+                            req.interval,
+                            proration_behavior,
+                            Some(&idem),
+                        )
+                        .await?
+                };
+                let eff = Self::apply_stripe_subscription_record(
+                    &mut billing,
+                    &updated_sub,
+                    Some(target_tier),
+                    Some(req.interval),
+                    org.tier,
+                );
+                self.ledger().save_org_billing(billing.clone())?;
+                self.apply_org_tier_transition(
+                    &org.org_id,
+                    eff,
+                    &principal.email,
+                    "billing.subscription.changed",
+                    format!(
+                        "Updated live Stripe subscription {} -> {} ({})",
+                        updated_sub.id,
+                        plan.name,
+                        req.interval.as_str()
+                    ),
+                )?;
+                let _ = self
+                    .sync_customer_invoices_live(&org.org_id, eff, req.interval)
+                    .await;
+                return self.get_org_billing_summary(&org.org_id);
+            } else if is_strict_stripe_billing_active() && target_tier != AccountTier::Solo {
+                return Err(StudioError::BadRequest(
+                    "No active Stripe subscription found for this workspace; start Checkout first"
+                        .to_string(),
+                ));
+            }
+        }
+
+        // Local / simulated fallback plan switch
+        let now = Utc::now();
+        let period_end = now + period_duration(req.interval);
         if target_tier == AccountTier::Solo {
             billing.plan_tier = AccountTier::Solo;
             billing.billing_interval = req.interval;
@@ -683,6 +1238,77 @@ impl StudioService {
         self.get_org_billing_summary(&org.org_id)
     }
 
+    /// Active Stripe subscription & invoice reconciliation (`POST /api/billing/sync`),
+    /// ported directly from GALXAI's `sync_live_subscription_impl`.
+    pub async fn sync_live_subscription_for_org(
+        &self,
+        principal: &AuthPrincipal,
+    ) -> Result<OrgBillingSummary, StudioError> {
+        let org = self.ledger().get_org(&principal.active_org_id)?;
+        let mut billing = self.resolve_org_billing(&org.org_id, org.tier);
+
+        if let (Some(stripe), Some(cid)) = (
+            StripeBillingClient::from_env_opt(),
+            billing
+                .stripe_customer_id
+                .clone()
+                .filter(|c| c.starts_with("cus_") && !c.starts_with("cus_sim_")),
+        ) {
+            let subs = stripe.list_customer_subscriptions(&cid, 10).await?;
+            let best = subs.data.into_iter().max_by_key(|s| {
+                let st = SubscriptionBillingStatus::parse(&s.status);
+                (sub_priority(st), s.effective_period_end().unwrap_or(0))
+            });
+            let eff = if let Some(sub) = best {
+                let e = Self::apply_stripe_subscription_record(
+                    &mut billing,
+                    &sub,
+                    None,
+                    None,
+                    org.tier,
+                );
+                self.ledger().save_org_billing(billing.clone())?;
+                e
+            } else if billing
+                .stripe_subscription_id
+                .as_deref()
+                .is_some_and(|s| s.starts_with("sub_") && !s.starts_with("sub_sim_"))
+            {
+                billing.stripe_subscription_id = None;
+                billing.stripe_price_id = None;
+                billing.subscription_status = SubscriptionBillingStatus::Canceled;
+                billing.cancel_at_period_end = false;
+                billing.plan_tier = AccountTier::Solo;
+                billing.updated_at = Utc::now();
+                self.ledger().save_org_billing(billing.clone())?;
+                AccountTier::Solo
+            } else if billing.subscription_status.is_paid_entitled() {
+                billing.plan_tier
+            } else {
+                AccountTier::Solo
+            };
+
+            if eff != org.tier {
+                self.apply_org_tier_transition(
+                    &org.org_id,
+                    eff,
+                    &principal.email,
+                    "billing.subscription.synced",
+                    format!(
+                        "Reconciled live Stripe subscription state -> {} ({})",
+                        eff.label(),
+                        billing.subscription_status.as_str()
+                    ),
+                )?;
+            }
+            let _ = self
+                .sync_customer_invoices_live(&org.org_id, eff, billing.billing_interval)
+                .await;
+        }
+
+        self.get_org_billing_summary(&org.org_id)
+    }
+
     pub async fn create_billing_portal_session_for_org(
         &self,
         principal: &AuthPrincipal,
@@ -692,22 +1318,43 @@ impl StudioService {
         let org = self.ledger().get_org(&principal.active_org_id)?;
         let mut billing = self.resolve_org_billing(&org.org_id, org.tier);
 
-        if let (Some(stripe), Some(customer_id)) = (
-            StripeBillingClient::from_env_opt(),
-            billing
+        if let Some(stripe) = StripeBillingClient::from_env_opt() {
+            if let Some(customer_id) = billing
                 .stripe_customer_id
                 .as_deref()
-                .filter(|c| !c.starts_with("cus_sim_")),
-        ) {
-            let portal = stripe
-                .create_portal_session(customer_id, &safe_return_url)
-                .await?;
-            return Ok(BillingSessionUrlResponse {
-                url: portal.url,
-                session_id: portal.id,
-                mode: stripe.mode,
-                summary: None,
-            });
+                .filter(|c| c.starts_with("cus_") && !c.starts_with("cus_sim_"))
+            {
+                let portal_cfg = read_billing_portal_config_id();
+                let portal = stripe
+                    .create_portal_session_with_options(
+                        customer_id,
+                        &safe_return_url,
+                        portal_cfg.as_deref(),
+                        req.flow.as_deref(),
+                        billing
+                            .stripe_subscription_id
+                            .as_deref()
+                            .filter(|s| s.starts_with("sub_") && !s.starts_with("sub_sim_")),
+                    )
+                    .await?;
+                return Ok(BillingSessionUrlResponse {
+                    url: portal.url,
+                    session_id: portal.id,
+                    mode: stripe.mode,
+                    summary: None,
+                });
+            }
+            if is_strict_stripe_billing_active() {
+                return Err(StudioError::BadRequest(
+                    "No Stripe customer is linked to this workspace yet; upgrade to a paid plan first"
+                        .to_string(),
+                ));
+            }
+        } else if is_strict_stripe_billing_active() {
+            return Err(StudioError::UpstreamError(
+                "Stripe Billing Portal requires STRIPE_SECRET_KEY in strict billing mode"
+                    .to_string(),
+            ));
         }
 
         // Local portal actions (`subscription_cancel` / `subscription_resume`)
@@ -750,9 +1397,8 @@ impl StudioService {
         })
     }
 
-    /// Handles verified, idempotent Stripe webhooks (`checkout.session.completed`,
-    /// `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
-    /// `invoice.payment_failed`).
+    /// Handles verified, idempotent, monotonic Stripe webhooks covering all 11 GALXAI platform
+    /// subscription lifecycle events with out-of-order protection and claim rollback on write error.
     pub fn process_stripe_webhook(
         &self,
         signature_header: Option<&str>,
@@ -791,12 +1437,37 @@ impl StudioService {
                 event_id: event_id.to_string(),
                 event_type: event_type.clone(),
                 livemode,
+                org_id: None,
+                outcome: Some("processing".to_string()),
+                detail: None,
                 processed_at: Utc::now(),
             })?;
         if !claimed {
             return Ok((true, event_type));
         }
 
+        let res = self.apply_stripe_webhook_event(&envelope, event_id, &event_type, event_created);
+        match res {
+            Ok((org_id_opt, outcome, detail)) => {
+                let _ = self
+                    .ledger()
+                    .update_webhook_event_outcome(event_id, org_id_opt, outcome, detail);
+                Ok((false, event_type))
+            }
+            Err(err) => {
+                let _ = self.ledger().release_webhook_event_claim(event_id);
+                Err(err)
+            }
+        }
+    }
+
+    fn apply_stripe_webhook_event(
+        &self,
+        envelope: &Value,
+        event_id: &str,
+        event_type: &str,
+        event_created: Option<i64>,
+    ) -> Result<(Option<String>, String, Option<String>), StudioError> {
         let obj = envelope
             .get("data")
             .and_then(|d| d.get("object"))
@@ -806,15 +1477,23 @@ impl StudioService {
             .and_then(|m| m.get("org_id"))
             .and_then(Value::as_str)
             .or_else(|| obj.get("client_reference_id").and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .map(ToString::to_string);
-        let customer_id = obj.get("customer").and_then(Value::as_str);
-        let sub_id = obj.get("subscription").and_then(Value::as_str).or_else(|| {
-            if event_type.starts_with("customer.subscription.") {
-                obj.get("id").and_then(Value::as_str)
-            } else {
-                None
-            }
-        });
+        let customer_id = obj
+            .get("customer")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let sub_id = if event_type.starts_with("customer.subscription.") {
+            obj.get("id").and_then(Value::as_str)
+        } else if event_type.starts_with("invoice.") {
+            extract_invoice_subscription_id(obj)
+        } else {
+            obj.get("subscription").and_then(Value::as_str)
+        }
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
         let resolved_org = meta_org
             .or_else(|| {
@@ -829,18 +1508,21 @@ impl StudioService {
             });
 
         let Some(org_id) = resolved_org else {
-            return Ok((false, event_type));
+            return Ok((
+                None,
+                "ignored".to_string(),
+                Some("could not resolve org_id from metadata, subscription, or customer".into()),
+            ));
         };
         let Ok(org) = self.ledger().get_org(&org_id) else {
-            return Ok((false, event_type));
+            return Ok((
+                Some(org_id),
+                "ignored".to_string(),
+                Some("organization not found in ledger".to_string()),
+            ));
         };
 
         let mut billing = self.resolve_org_billing(&org_id, org.tier);
-        if let (Some(prev), Some(curr)) = (billing.last_event_created, event_created) {
-            if curr < prev && event_type.starts_with("customer.subscription.") {
-                return Ok((false, event_type));
-            }
-        }
 
         let price_id = obj
             .get("items")
@@ -852,7 +1534,7 @@ impl StudioService {
             .and_then(Value::as_str);
 
         let meta_tier = meta
-            .and_then(|m| m.get("tier"))
+            .and_then(|m| m.get("plan_tier").or_else(|| m.get("tier")))
             .and_then(Value::as_str)
             .and_then(parse_plan_code_or_tier)
             .or_else(|| {
@@ -861,7 +1543,7 @@ impl StudioService {
                     .map(|(t, _)| t)
             });
         let meta_interval = meta
-            .and_then(|m| m.get("interval"))
+            .and_then(|m| m.get("billing_interval").or_else(|| m.get("interval")))
             .and_then(Value::as_str)
             .and_then(BillingInterval::parse)
             .or_else(|| {
@@ -870,18 +1552,190 @@ impl StudioService {
                     .map(|(_, i)| i)
             });
 
-        match event_type.as_str() {
-            "checkout.session.completed" | "customer.subscription.updated" => {
-                let target_tier = meta_tier.unwrap_or(billing.plan_tier);
+        match event_type {
+            "checkout.session.completed" | "checkout.session.async_payment_succeeded" => {
+                if let Some(mode) = obj.get("mode").and_then(Value::as_str) {
+                    if mode != "subscription" {
+                        return Ok((
+                            Some(org_id),
+                            "ignored".to_string(),
+                            Some(format!("non-subscription checkout mode '{mode}'")),
+                        ));
+                    }
+                }
+                if is_stale_subscription_event(billing.last_event_created, event_created) {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("ignored stale checkout session event".to_string()),
+                    ));
+                }
+                if billing.subscription_status == SubscriptionBillingStatus::Canceled
+                    && sub_id.is_some()
+                    && sub_id == billing.stripe_subscription_id.as_deref()
+                {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("ignored delayed checkout event for already-canceled sub".to_string()),
+                    ));
+                }
+                let target_tier = meta_tier.unwrap_or(AccountTier::Studio);
                 let interval = meta_interval.unwrap_or(billing.billing_interval);
-                let status_str = obj
+                let payment_status = obj.get("payment_status").and_then(Value::as_str);
+
+                if let Some(cid) = customer_id {
+                    billing.stripe_customer_id = Some(cid.to_string());
+                }
+                if let Some(sid) = sub_id {
+                    billing.stripe_subscription_id = Some(sid.to_string());
+                }
+                billing.billing_interval = interval;
+                billing.cancel_at_period_end = false;
+
+                let detail = if event_type == "checkout.session.completed"
+                    && payment_status == Some("unpaid")
+                {
+                    billing.subscription_status = SubscriptionBillingStatus::Incomplete;
+                    record_event_timestamp(&mut billing, event_created);
+                    billing.updated_at = Utc::now();
+                    self.ledger().save_org_billing(billing)?;
+                    "checkout session completed awaiting async payment settlement".to_string()
+                } else {
+                    billing.plan_tier = target_tier;
+                    billing.subscription_status = SubscriptionBillingStatus::Active;
+                    record_event_timestamp(&mut billing, event_created);
+                    billing.updated_at = Utc::now();
+                    self.ledger().save_org_billing(billing)?;
+                    let _ = self.apply_org_tier_transition(
+                        &org_id,
+                        target_tier,
+                        "stripe-webhook",
+                        "billing.webhook.entitled",
+                        format!(
+                            "Stripe webhook {event_type} ({event_id}) activated {} ({})",
+                            target_tier.label(),
+                            interval.as_str()
+                        ),
+                    );
+                    format!("activated {} ({})", target_tier.label(), interval.as_str())
+                };
+                Ok((Some(org_id), "applied".to_string(), Some(detail)))
+            }
+            "checkout.session.async_payment_failed" => {
+                if obj.get("mode").and_then(Value::as_str) != Some("subscription") {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("non-subscription async payment failure".to_string()),
+                    ));
+                }
+                if is_stale_subscription_event(billing.last_event_created, event_created) {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("ignored stale async payment failure".to_string()),
+                    ));
+                }
+                if let Some(ref active_id) = billing.stripe_subscription_id {
+                    if sub_id != Some(active_id.as_str()) {
+                        return Ok((
+                            Some(org_id),
+                            "ignored".to_string(),
+                            Some("ignored async payment failure for non-active sub".to_string()),
+                        ));
+                    }
+                }
+                if let Some(cid) = customer_id {
+                    billing.stripe_customer_id = Some(cid.to_string());
+                }
+                billing.subscription_status = SubscriptionBillingStatus::Unpaid;
+                billing.plan_tier = AccountTier::Solo;
+                record_event_timestamp(&mut billing, event_created);
+                billing.updated_at = Utc::now();
+                self.ledger().save_org_billing(billing)?;
+                let _ = self.apply_org_tier_transition(
+                    &org_id,
+                    AccountTier::Solo,
+                    "stripe-webhook",
+                    "billing.webhook.async_payment_failed",
+                    format!("Async payment failed ({event_id}); reverted to Solo Maker"),
+                );
+                Ok((
+                    Some(org_id),
+                    "applied".to_string(),
+                    Some("async checkout payment failed; downgraded to unpaid/solo".to_string()),
+                ))
+            }
+            "customer.subscription.created"
+            | "customer.subscription.updated"
+            | "customer.subscription.paused"
+            | "customer.subscription.resumed" => {
+                if is_stale_subscription_event(billing.last_event_created, event_created) {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("ignored out-of-order subscription event".to_string()),
+                    ));
+                }
+                let mut status = obj
                     .get("status")
                     .and_then(Value::as_str)
-                    .unwrap_or("active");
-                let status = if event_type == "checkout.session.completed" {
-                    SubscriptionBillingStatus::Active
+                    .map(SubscriptionBillingStatus::parse)
+                    .unwrap_or(SubscriptionBillingStatus::Active);
+                if event_type == "customer.subscription.paused" {
+                    status = SubscriptionBillingStatus::Paused;
+                }
+                if billing
+                    .last_event_created
+                    .is_some_and(|prev| event_created.is_some_and(|curr| curr == prev))
+                    && event_type == "customer.subscription.created"
+                    && billing.subscription_status.is_paid_entitled()
+                    && !status.is_paid_entitled()
+                    && sub_id == billing.stripe_subscription_id.as_deref()
+                {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some(
+                            "ignored same-second non-entitled subscription.created over active sub"
+                                .to_string(),
+                        ),
+                    ));
+                }
+                if billing.subscription_status == SubscriptionBillingStatus::Canceled
+                    && event_type != "customer.subscription.created"
+                    && billing.stripe_subscription_id.is_some()
+                    && sub_id == billing.stripe_subscription_id.as_deref()
+                {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("ignored delayed update for already-canceled subscription".into()),
+                    ));
+                }
+                if let (Some(active_id), Some(inc_id)) =
+                    (billing.stripe_subscription_id.as_deref(), sub_id)
+                {
+                    if active_id != inc_id
+                        && billing.subscription_status.is_paid_entitled()
+                        && !status.is_paid_entitled()
+                    {
+                        return Ok((
+                            Some(org_id),
+                            "ignored".to_string(),
+                            Some(format!(
+                                "ignored non-entitled update for secondary subscription '{inc_id}'"
+                            )),
+                        ));
+                    }
+                }
+                let target_tier = meta_tier.unwrap_or(billing.plan_tier);
+                let interval = meta_interval.unwrap_or(billing.billing_interval);
+                let effective_tier = if status.is_paid_entitled() {
+                    target_tier
                 } else {
-                    SubscriptionBillingStatus::parse(status_str)
+                    AccountTier::Solo
                 };
                 if let Some(cid) = customer_id {
                     billing.stripe_customer_id = Some(cid.to_string());
@@ -892,37 +1746,65 @@ impl StudioService {
                 if let Some(pid) = price_id {
                     billing.stripe_price_id = Some(pid.to_string());
                 }
-                billing.plan_tier = target_tier;
+                billing.plan_tier = effective_tier;
                 billing.billing_interval = interval;
                 billing.subscription_status = status;
                 billing.cancel_at_period_end = obj
                     .get("cancel_at_period_end")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                if let Some(ts) = obj.get("current_period_end").and_then(Value::as_i64) {
-                    billing.current_period_end = Utc.timestamp_opt(ts, 0).single();
+                if let Some(end) = extract_subscription_period_end(obj) {
+                    billing.current_period_end = Some(end);
                 }
-                billing.last_event_created = event_created;
+                record_event_timestamp(&mut billing, event_created);
                 billing.updated_at = Utc::now();
                 self.ledger().save_org_billing(billing)?;
-                if status.is_paid_entitled() {
-                    let _ = self.apply_org_tier_transition(
-                        &org_id,
-                        target_tier,
-                        "stripe-webhook",
-                        "billing.webhook.entitled",
-                        format!(
-                            "Stripe webhook {event_type} ({event_id}) activated {}",
-                            target_tier.label()
-                        ),
-                    );
-                }
+                let _ = self.apply_org_tier_transition(
+                    &org_id,
+                    effective_tier,
+                    "stripe-webhook",
+                    "billing.webhook.subscription",
+                    format!(
+                        "Stripe webhook {event_type} ({event_id}) status={} tier={}",
+                        status.as_str(),
+                        effective_tier.label()
+                    ),
+                );
+                Ok((
+                    Some(org_id),
+                    "applied".to_string(),
+                    Some(format!(
+                        "subscription status={} tier={}",
+                        status.as_str(),
+                        effective_tier.label()
+                    )),
+                ))
             }
             "customer.subscription.deleted" => {
+                if is_stale_subscription_event(billing.last_event_created, event_created) {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("ignored out-of-order subscription.deleted".to_string()),
+                    ));
+                }
+                if let (Some(active_id), Some(inc_del_id)) =
+                    (billing.stripe_subscription_id.as_deref(), sub_id)
+                {
+                    if active_id != inc_del_id && billing.subscription_status.is_paid_entitled() {
+                        return Ok((
+                            Some(org_id),
+                            "ignored".to_string(),
+                            Some(format!(
+                                "ignored stale subscription.deleted for '{inc_del_id}' (active: '{active_id}')"
+                            )),
+                        ));
+                    }
+                }
                 billing.plan_tier = AccountTier::Solo;
                 billing.subscription_status = SubscriptionBillingStatus::Canceled;
                 billing.cancel_at_period_end = false;
-                billing.last_event_created = event_created;
+                record_event_timestamp(&mut billing, event_created);
                 billing.updated_at = Utc::now();
                 self.ledger().save_org_billing(billing)?;
                 let _ = self.apply_org_tier_transition(
@@ -932,8 +1814,13 @@ impl StudioService {
                     "billing.webhook.canceled",
                     format!("Stripe subscription canceled ({event_id}); reverted to Solo Maker"),
                 );
+                Ok((
+                    Some(org_id),
+                    "applied".to_string(),
+                    Some("subscription canceled; downgraded to Solo Maker".to_string()),
+                ))
             }
-            "invoice.paid" => {
+            "invoice.paid" | "invoice.payment_succeeded" => {
                 let inv_id = obj
                     .get("id")
                     .and_then(Value::as_str)
@@ -964,25 +1851,63 @@ impl StudioService {
                         .get("hosted_invoice_url")
                         .and_then(Value::as_str)
                         .map(ToString::to_string),
-                    period_start: obj
-                        .get("period_start")
-                        .and_then(Value::as_i64)
-                        .and_then(|t| Utc.timestamp_opt(t, 0).single()),
-                    period_end: obj
-                        .get("period_end")
-                        .and_then(Value::as_i64)
-                        .and_then(|t| Utc.timestamp_opt(t, 0).single()),
+                    period_start: unix_to_utc(obj.get("period_start").and_then(Value::as_i64)),
+                    period_end: unix_to_utc(obj.get("period_end").and_then(Value::as_i64)),
                     created_at: Utc::now(),
                 });
+                let matches_active =
+                    sub_id.is_some() && sub_id == billing.stripe_subscription_id.as_deref();
+                if matches_active
+                    && matches!(
+                        billing.subscription_status,
+                        SubscriptionBillingStatus::PastDue | SubscriptionBillingStatus::Incomplete
+                    )
+                {
+                    billing.subscription_status = SubscriptionBillingStatus::Active;
+                    billing.updated_at = Utc::now();
+                    self.ledger().save_org_billing(billing)?;
+                }
+                Ok((
+                    Some(org_id),
+                    "applied".to_string(),
+                    Some("recorded paid Stripe invoice".to_string()),
+                ))
             }
             "invoice.payment_failed" => {
+                let matches_active = billing.stripe_subscription_id.is_none()
+                    || sub_id.is_none()
+                    || sub_id == billing.stripe_subscription_id.as_deref();
+                if !matches_active {
+                    return Ok((
+                        Some(org_id),
+                        "ignored".to_string(),
+                        Some("ignored invoice.payment_failed for non-active subscription".into()),
+                    ));
+                }
                 billing.subscription_status = SubscriptionBillingStatus::PastDue;
                 billing.updated_at = Utc::now();
                 self.ledger().save_org_billing(billing)?;
+                let _ = self.ledger().record_org_audit(OrgAuditEntry {
+                    id: format!("aud_{}", Uuid::new_v4().simple()),
+                    org_id: org_id.clone(),
+                    action: "billing.invoice.payment_failed".to_string(),
+                    actor: "stripe-webhook".to_string(),
+                    detail: format!(
+                        "Stripe invoice payment failed ({event_id}); workspace marked past_due"
+                    ),
+                    created_at: Utc::now(),
+                });
+                Ok((
+                    Some(org_id),
+                    "applied".to_string(),
+                    Some("marked subscription past_due after invoice failure".to_string()),
+                ))
             }
-            _ => {}
+            _ => Ok((
+                Some(org_id),
+                "ignored".to_string(),
+                Some(format!("unhandled Stripe event type '{event_type}'")),
+            )),
         }
-
-        Ok((false, event_type))
     }
 }

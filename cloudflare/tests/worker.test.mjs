@@ -43,3 +43,17 @@ test("D1 migration 0004_auth_sessions_settings.sql defines user accounts, sessio
   assert.match(sql, /CREATE TABLE IF NOT EXISTS user_sessions/);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS scoped_api_tokens/);
 });
+
+test("D1 migration 0005_billing_subscriptions.sql defines org_billing, checkout sessions, invoices, and webhooks", () => {
+  const sql = fs.readFileSync(path.resolve("cloudflare/migrations/0005_billing_subscriptions.sql"), "utf8");
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS org_billing/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS billing_checkout_sessions/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS billing_invoices/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS billing_webhook_events/);
+});
+
+test("wrangler.toml uses real Cloudflare D1 and KV identifiers (no zero placeholders)", () => {
+  const toml = fs.readFileSync(path.resolve("cloudflare/wrangler.toml"), "utf8");
+  assert.doesNotMatch(toml, /00000000-0000-0000-0000-000000000000/);
+  assert.doesNotMatch(toml, /00000000000000000000000000000000/);
+});

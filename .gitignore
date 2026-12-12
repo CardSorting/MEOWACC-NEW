@@ -12,3 +12,7 @@ cloudflare/.wrangler/
 .impeccable/review/
 .impeccable/mocks/
 .impeccable/config.local.json
+.env
+.env.*
+!.env.example
+cloudflare/.dev.vars

@@ -67,6 +67,12 @@ export interface StripeReadinessView {
   configured: boolean;
   mode: string;
   publishable_key_present: boolean;
+  strict_stripe_billing?: boolean;
+  webhook_secret_configured?: boolean;
+  billing_portal_configured?: boolean;
+  prices_configured?: Record<string, boolean>;
+  platform_account_id?: string | null;
+  charges_enabled?: boolean | null;
 }
 
 export interface BillingPlansResponse {

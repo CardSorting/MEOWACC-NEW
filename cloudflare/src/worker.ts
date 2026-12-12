@@ -10,8 +10,37 @@ export interface Env {
   MANIFEST_CACHE?: KVNamespaceLike;
   SINGLE_FLIGHT?: DurableObjectNamespaceLike;
   MEOWACC_CONTAINER?: DurableObjectNamespaceLike;
+  CLOUDFLARE_ACCOUNT_ID?: string;
   MEOWACC_UPSTREAM_MANIFEST_URL?: string;
+  MEOWACC_HEAV3NS_CODE_MANIFEST_URL?: string;
   MEOWACC_CORS_ORIGINS?: string;
+  MEOWACC_PUBLIC_ORIGIN?: string;
+  MEOWACC_PUBLIC_URL?: string;
+  MEOWACC_ALLOWED_REDIRECT_ORIGINS?: string;
+  MEOWACC_INTERNAL_SECRET?: string;
+  MEOWACC_PRO_API_KEY?: string;
+  MEOWACC_R2_CACHE_MB?: string;
+  MEOWACC_STRICT_STRIPE_BILLING?: string;
+  MEOWACC_REQUIRE_STRIPE_BILLING?: string;
+  STRIPE_SECRET_KEY?: string;
+  MEOWACC_STRIPE_SECRET_KEY?: string;
+  STRIPE_PUBLISHABLE_KEY?: string;
+  MEOWACC_STRIPE_PUBLISHABLE_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  MEOWACC_STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_PRICE_STUDIO_MONTHLY?: string;
+  MEOWACC_STRIPE_PRICE_STUDIO_MONTHLY?: string;
+  STRIPE_PRICE_STUDIO_ANNUAL?: string;
+  MEOWACC_STRIPE_PRICE_STUDIO_ANNUAL?: string;
+  STRIPE_PRICE_ENTERPRISE_MONTHLY?: string;
+  MEOWACC_STRIPE_PRICE_ENTERPRISE_MONTHLY?: string;
+  STRIPE_PRICE_ENTERPRISE_ANNUAL?: string;
+  MEOWACC_STRIPE_PRICE_ENTERPRISE_ANNUAL?: string;
+  STRIPE_BILLING_PORTAL_CONFIG_ID?: string;
+  MEOWACC_STRIPE_BILLING_PORTAL_CONFIG_ID?: string;
+  STRIPE_API_BASE?: string;
+  MEOWACC_STRIPE_API_BASE?: string;
+  LOCAL_CONTAINER_URL?: string;
 }
 
 interface D1DatabaseLike {
@@ -28,9 +57,55 @@ interface DurableObjectNamespaceLike {
   idFromName(name: string): unknown;
   get(id: unknown): { fetch(input: Request | string, init?: RequestInit): Promise<Response> };
 }
+interface ContainerTcpPort {
+  fetch(input: Request | string, init?: RequestInit): Promise<Response>;
+}
+interface ContainerControl {
+  readonly running: boolean;
+  start(options?: { enableInternet?: boolean; env?: Record<string, string> }): Promise<void> | void;
+  getTcpPort?(port: number): ContainerTcpPort;
+  fetch?(request: Request): Promise<Response>;
+}
+interface ContainerDurableObjectState {
+  container?: ContainerControl;
+  fetch?: (req: Request) => Promise<Response>;
+}
 
 const DEFAULT_UPSTREAM_MANIFEST_URL = "https://releases.heav3ns.com/latest.json";
 const MANIFEST_PATH = "/api/releases/heav3ns-code/latest.json";
+
+const CONTAINER_FORWARDED_ENV_KEYS = [
+  "CLOUDFLARE_ACCOUNT_ID",
+  "MEOWACC_UPSTREAM_MANIFEST_URL",
+  "MEOWACC_HEAV3NS_CODE_MANIFEST_URL",
+  "MEOWACC_CORS_ORIGINS",
+  "MEOWACC_PUBLIC_ORIGIN",
+  "MEOWACC_PUBLIC_URL",
+  "MEOWACC_ALLOWED_REDIRECT_ORIGINS",
+  "MEOWACC_INTERNAL_SECRET",
+  "MEOWACC_PRO_API_KEY",
+  "MEOWACC_R2_CACHE_MB",
+  "MEOWACC_STRICT_STRIPE_BILLING",
+  "MEOWACC_REQUIRE_STRIPE_BILLING",
+  "STRIPE_SECRET_KEY",
+  "MEOWACC_STRIPE_SECRET_KEY",
+  "STRIPE_PUBLISHABLE_KEY",
+  "MEOWACC_STRIPE_PUBLISHABLE_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+  "MEOWACC_STRIPE_WEBHOOK_SECRET",
+  "STRIPE_PRICE_STUDIO_MONTHLY",
+  "MEOWACC_STRIPE_PRICE_STUDIO_MONTHLY",
+  "STRIPE_PRICE_STUDIO_ANNUAL",
+  "MEOWACC_STRIPE_PRICE_STUDIO_ANNUAL",
+  "STRIPE_PRICE_ENTERPRISE_MONTHLY",
+  "MEOWACC_STRIPE_PRICE_ENTERPRISE_MONTHLY",
+  "STRIPE_PRICE_ENTERPRISE_ANNUAL",
+  "MEOWACC_STRIPE_PRICE_ENTERPRISE_ANNUAL",
+  "STRIPE_BILLING_PORTAL_CONFIG_ID",
+  "MEOWACC_STRIPE_BILLING_PORTAL_CONFIG_ID",
+  "STRIPE_API_BASE",
+  "MEOWACC_STRIPE_API_BASE",
+] as const;
 
 export function resolveRequestId(request: Request): string {
   const incoming = request.headers.get("x-request-id")?.trim();
@@ -50,7 +125,12 @@ export function resolveAllowedCorsOrigin(origin: string | null, env: Env): strin
   return allowed.includes(origin) ? origin : null;
 }
 
-export function attachSecurityHeaders(resp: Response, reqId: string, durationMs: number, allowOrigin: string | null): Response {
+export function attachSecurityHeaders(
+  resp: Response,
+  reqId: string,
+  durationMs: number,
+  allowOrigin: string | null
+): Response {
   const hdrs = new Headers(resp.headers);
   hdrs.set("x-request-id", reqId);
   hdrs.set("x-content-type-options", "nosniff");
@@ -61,6 +141,7 @@ export function attachSecurityHeaders(resp: Response, reqId: string, durationMs:
   hdrs.set("server-timing", existingTiming ? `${existingTiming}, ${edgeTiming}` : edgeTiming);
   if (allowOrigin) {
     hdrs.set("access-control-allow-origin", allowOrigin);
+    hdrs.set("access-control-allow-credentials", "true");
     hdrs.set("vary", "Origin");
   }
   return new Response(resp.body, {
@@ -94,15 +175,197 @@ export class SingleFlightDO {
 }
 
 export class MeowaccContainer {
-  private readonly ctx: { fetch?: (req: Request) => Promise<Response> };
+  private bootPromise: Promise<void> | null = null;
+  private tcpPort: ContainerTcpPort | null = null;
+  private ready = false;
 
-  constructor(ctx: { fetch?: (req: Request) => Promise<Response> }) {
-    this.ctx = ctx;
+  constructor(
+    private readonly state: ContainerDurableObjectState,
+    private readonly env: Env = {} as Env
+  ) {}
+
+  private buildForwardedHeaders(request: Request, incoming: URL): Headers {
+    const fwdHeaders = new Headers(request.headers);
+    const rawForwardedHost = fwdHeaders.get("x-forwarded-host")?.split(",")[0]?.trim().toLowerCase();
+    if (!this.env.LOCAL_CONTAINER_URL || !rawForwardedHost || rawForwardedHost !== incoming.host.toLowerCase()) {
+      fwdHeaders.set("x-forwarded-host", incoming.host);
+    }
+    if (!this.env.LOCAL_CONTAINER_URL || !fwdHeaders.has("x-forwarded-proto")) {
+      fwdHeaders.set("x-forwarded-proto", incoming.protocol.replace(/:$/, "") || "https");
+    }
+    return fwdHeaders;
+  }
+
+  private buildForwardedRequest(request: Request, signal?: AbortSignal): Request {
+    const incoming = new URL(request.url);
+    const fwdHeaders = this.buildForwardedHeaders(request, incoming);
+    const targetUrl = new URL(incoming.toString());
+    targetUrl.protocol = "http:";
+    const hasBody = request.method !== "GET" && request.method !== "HEAD";
+    const init: RequestInit & { duplex?: "half" } = {
+      method: request.method,
+      headers: fwdHeaders,
+      body: hasBody ? request.body : undefined,
+      redirect: "manual",
+      ...(signal ? { signal } : {}),
+    };
+    if (hasBody && request.body) {
+      init.duplex = "half";
+    }
+    return new Request(targetUrl.toString(), init);
+  }
+
+  private getCachedTcpPort(container: ContainerControl): ContainerTcpPort {
+    if (!this.tcpPort) {
+      if (typeof container.getTcpPort !== "function") {
+        throw new Error("MeowaccContainer missing getTcpPort binding");
+      }
+      this.tcpPort = container.getTcpPort(8080);
+    }
+    return this.tcpPort;
+  }
+
+  private async ensureBooted(container: ContainerControl): Promise<void> {
+    if (this.bootPromise) {
+      await this.bootPromise;
+      return;
+    }
+    if (container.running && this.ready) return;
+    this.ready = false;
+    this.bootPromise = (async () => {
+      this.tcpPort = null;
+      const envMap: Record<string, string> = {
+        MEOWACC_CLOUDFLARE: "1",
+        MEOWACC_BIND: "0.0.0.0:8080",
+      };
+      for (const key of CONTAINER_FORWARDED_ENV_KEYS) {
+        const val = this.env[key];
+        if (val) {
+          envMap[key] = val;
+        }
+      }
+      if (!container.running) {
+        try {
+          await container.start({ enableInternet: true, env: envMap });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!container.running && !/already running/i.test(msg)) {
+            throw err;
+          }
+        }
+      }
+      const tcp = this.getCachedTcpPort(container);
+      const backoffMs = [25, 50, 75, 100, 150, 200];
+      const deadlineMs = Date.now() + 20_000;
+      let booted = false;
+      for (let attempt = 0; attempt < 90 && Date.now() < deadlineMs; attempt++) {
+        try {
+          const probe = await tcp.fetch("http://container/healthz", {
+            signal: AbortSignal.timeout(2_500),
+          });
+          const ok = probe.ok;
+          void probe.body?.cancel();
+          if (ok) {
+            booted = true;
+            break;
+          }
+        } catch {
+          // Wait for Rust axum listener startup on :8080.
+        }
+        const delay = backoffMs[Math.min(attempt, backoffMs.length - 1)];
+        await new Promise((r) => setTimeout(r, delay));
+      }
+      if (!booted) {
+        this.tcpPort = null;
+        this.ready = false;
+        throw new Error("MeowaccContainer failed readiness /healthz check");
+      }
+      this.ready = true;
+    })().finally(() => {
+      this.bootPromise = null;
+    });
+    await this.bootPromise;
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (typeof this.ctx.fetch === "function") {
-      return this.ctx.fetch(request);
+    const container = this.state.container;
+    if (container) {
+      if (typeof container.getTcpPort === "function") {
+        const method = request.method.toUpperCase();
+        const canRetryEviction = method === "GET" || method === "HEAD";
+        const tBoot = Date.now();
+        await this.ensureBooted(container);
+        const bootDurMs = Date.now() - tBoot;
+        const activePort = this.getCachedTcpPort(container);
+        const tProxy = Date.now();
+        const isTransientEvictionStatus = (status: number) =>
+          status === 502 || status === 503 || status === 504;
+        const resetPortIfCurrent = () => {
+          if (this.tcpPort === activePort) {
+            this.tcpPort = null;
+            this.ready = false;
+          }
+        };
+        const withContainerTiming = (resp: Response, retried: boolean): Response => {
+          const hdrs = new Headers(resp.headers);
+          const existing = hdrs.get("server-timing");
+          const cTiming = `c_boot;dur=${bootDurMs}, c_proxy;dur=${Date.now() - tProxy}`;
+          hdrs.set("server-timing", existing ? `${existing}, ${cTiming}` : cTiming);
+          if (retried) {
+            hdrs.set("x-meowacc-container-retry", "1");
+          }
+          return new Response(resp.body, {
+            status: resp.status,
+            statusText: resp.statusText,
+            headers: hdrs,
+          });
+        };
+
+        try {
+          const firstResp = await activePort.fetch(this.buildForwardedRequest(request, request.signal));
+          if (canRetryEviction && isTransientEvictionStatus(firstResp.status) && !request.signal?.aborted) {
+            void firstResp.body?.cancel();
+            resetPortIfCurrent();
+            await this.ensureBooted(container);
+            const retryResp = await this.getCachedTcpPort(container).fetch(
+              this.buildForwardedRequest(request, request.signal)
+            );
+            return withContainerTiming(retryResp, true);
+          }
+          return withContainerTiming(firstResp, false);
+        } catch (err) {
+          resetPortIfCurrent();
+          if (canRetryEviction && !request.signal?.aborted) {
+            await this.ensureBooted(container);
+            const retryPort = this.getCachedTcpPort(container);
+            const retryResp = await retryPort.fetch(this.buildForwardedRequest(request, request.signal));
+            return withContainerTiming(retryResp, true);
+          }
+          throw err;
+        }
+      }
+      if (typeof container.fetch === "function") {
+        return container.fetch(this.buildForwardedRequest(request));
+      }
+    }
+
+    if (this.env.LOCAL_CONTAINER_URL) {
+      const incoming = new URL(request.url);
+      const fwdHeaders = this.buildForwardedHeaders(request, incoming);
+      const targetBase = this.env.LOCAL_CONTAINER_URL.replace(/\/+$/, "");
+      const targetUrl = `${targetBase}${incoming.pathname}${incoming.search}`;
+      const hasBody = request.method !== "GET" && request.method !== "HEAD";
+      return fetch(
+        new Request(targetUrl, {
+          method: request.method,
+          headers: fwdHeaders,
+          body: hasBody ? request.body : undefined,
+        })
+      );
+    }
+
+    if (typeof this.state.fetch === "function") {
+      return this.state.fetch(request);
     }
     return Response.json({ error: "container_unavailable" }, { status: 503 });
   }
@@ -120,8 +383,10 @@ export default {
         status: 204,
         headers: {
           "access-control-allow-origin": allowOrigin,
-          "access-control-allow-methods": "GET, HEAD, POST, OPTIONS",
-          "access-control-allow-headers": "content-type, x-request-id, x-meowacc-internal-secret",
+          "access-control-allow-credentials": "true",
+          "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+          "access-control-allow-headers":
+            "authorization, content-type, idempotency-key, x-request-id, x-meowacc-internal-secret, x-meowacc-desk-key",
           "access-control-max-age": "86400",
           "x-request-id": reqId,
         },

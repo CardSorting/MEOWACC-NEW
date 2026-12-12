@@ -16,6 +16,7 @@ import {
   isSafeCheckoutRedirect,
   subscribeToPlan,
   syncCheckoutSession,
+  syncLiveSubscription,
   tierOrder,
 } from '@/billing/client';
 import type {
@@ -277,6 +278,28 @@ export function AccountBillingClient() {
     }
   };
 
+  const handleSyncLive = async () => {
+    setBanner(null);
+    setBusyKey('sync-live');
+    try {
+      const synced = await syncLiveSubscription();
+      setSummary(synced);
+      setInterval(synced.billing.billing_interval);
+      await auth.refresh();
+      setBanner({
+        kind: 'success',
+        text: `Subscription & invoices reconciled (${synced.plan.name} · ${synced.billing.subscription_status.toUpperCase()}).`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to sync subscription with Stripe',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const activeTier: AccountTier = summary?.billing.plan_tier ?? 'studio';
   const hasPaidSub =
     summary?.billing.subscription_status === 'active' ||
@@ -346,7 +369,22 @@ export function AccountBillingClient() {
                 </p>
               </div>
 
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="bill-badge bill-badge--pink">
+                  {summary?.stripe.mode === 'live'
+                    ? 'STRIPE LIVE'
+                    : summary?.stripe.mode === 'test'
+                      ? 'STRIPE TEST'
+                      : 'CHECKOUT SANDBOX'}
+                </span>
+                <button
+                  type="button"
+                  className="acct-action-btn"
+                  disabled={busyKey !== null}
+                  onClick={() => void handleSyncLive()}
+                >
+                  {busyKey === 'sync-live' ? 'Syncing…' : 'Sync with Stripe'}
+                </button>
                 {hasPaidSub && !summary?.billing.cancel_at_period_end && (
                   <button
                     type="button"
@@ -579,6 +617,7 @@ export function AccountBillingClient() {
                         <th>Status</th>
                         <th>Paid</th>
                         <th>Date</th>
+                        <th>Receipt</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -595,6 +634,22 @@ export function AccountBillingClient() {
                           </td>
                           <td className="mono">
                             {new Date(inv.created_at).toLocaleDateString()}
+                          </td>
+                          <td>
+                            {inv.hosted_invoice_url &&
+                            inv.hosted_invoice_url.startsWith('https://') ? (
+                              <a
+                                href={inv.hosted_invoice_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="acct-action-btn"
+                                style={{ padding: '4px 10px', fontSize: 12 }}
+                              >
+                                View Receipt ↗
+                              </a>
+                            ) : (
+                              <span style={{ opacity: 0.55, fontSize: 12 }}>Ledger Record</span>
+                            )}
                           </td>
                         </tr>
                       ))}

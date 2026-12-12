@@ -283,3 +283,14 @@ export async function createBillingPortalSession(req: {
   }
   return (await res.json()) as BillingSessionUrlResponse;
 }
+
+export async function syncLiveSubscription(): Promise<OrgBillingSummary> {
+  const res = await fetch('/api/billing/sync', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Could not reconcile subscription with Stripe'));
+  }
+  return (await res.json()) as OrgBillingSummary;
+}

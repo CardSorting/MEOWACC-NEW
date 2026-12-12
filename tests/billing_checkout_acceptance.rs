@@ -221,8 +221,14 @@ async fn pricing_catalog_checkout_promo_sync_and_seat_downgrade_guard() {
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
+static WEBHOOK_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn stripe_webhook_verifies_hmac_and_deduplicates_replays() {
+    let _guard = WEBHOOK_ENV_LOCK.lock().await;
+    let prev_primary = std::env::var("STRIPE_WEBHOOK_SECRET").ok();
+    let prev_alias = std::env::var("MEOWACC_STRIPE_WEBHOOK_SECRET").ok();
+    std::env::remove_var("STRIPE_WEBHOOK_SECRET");
     std::env::set_var("MEOWACC_STRIPE_WEBHOOK_SECRET", "whsec_test_acceptance_key");
     let app = build_test_app();
 
@@ -323,6 +329,15 @@ async fn stripe_webhook_verifies_hmac_and_deduplicates_replays() {
     assert_eq!(summary["billing"]["plan_tier"], "studio");
     assert_eq!(summary["billing"]["billing_interval"], "annual");
     assert_eq!(summary["seat_limit"], 15);
+
+    match prev_primary {
+        Some(v) => std::env::set_var("STRIPE_WEBHOOK_SECRET", v),
+        None => std::env::remove_var("STRIPE_WEBHOOK_SECRET"),
+    }
+    match prev_alias {
+        Some(v) => std::env::set_var("MEOWACC_STRIPE_WEBHOOK_SECRET", v),
+        None => std::env::remove_var("MEOWACC_STRIPE_WEBHOOK_SECRET"),
+    }
 }
 
 #[tokio::test]
@@ -438,4 +453,283 @@ async fn staged_tier_onboarding_fail_closed_gate_and_workspace_completion() {
     assert_eq!(done["cost_center_code"], "GL-6420-ENG");
     assert_eq!(done["seats_used"], 2);
     assert_eq!(done["archetype"], "product_studio");
+}
+
+#[tokio::test]
+async fn stripe_webhooks_enforce_monotonic_ordering_secondary_sub_isolation_and_sync_routes() {
+    let _guard = WEBHOOK_ENV_LOCK.lock().await;
+    let secret = "whsec_meowacc_galxai_strategy_test";
+    let prev_wh = std::env::var("STRIPE_WEBHOOK_SECRET").ok();
+    std::env::set_var("STRIPE_WEBHOOK_SECRET", secret);
+
+    let app = build_test_app();
+    let (status, signup) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/signup",
+        None,
+        Some(json!({
+            "email": "ops@galx-parity.dev",
+            "display_name": "Parity Ops",
+            "password": "StrongPassword#2026",
+            "workspace_name": "Parity Studio",
+            "tier": "solo"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let bearer = signup["bearer_token"].as_str().unwrap().to_string();
+    let org_id = signup["account"]["active_org_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let sign_and_send = |app: &axum::Router, payload: Value| {
+        let app = app.clone();
+        async move {
+            let body = serde_json::to_vec(&payload).unwrap();
+            let ts = Utc::now().timestamp();
+            let mut signed = format!("{ts}.").into_bytes();
+            signed.extend_from_slice(&body);
+            let sig = hex::encode(hmac_sha256(secret.as_bytes(), &signed));
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/billing/webhooks/stripe")
+                .header("content-type", "application/json")
+                .header("stripe-signature", format!("t={ts},v1={sig}"))
+                .body(Body::from(body))
+                .unwrap();
+            let resp = app.oneshot(req).await.unwrap();
+            let st = resp.status();
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            let val: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
+            (st, val)
+        }
+    };
+
+    // 1. Async checkout session with payment_status="unpaid" stays incomplete (no premature upgrade!)
+    let (st, _) = sign_and_send(
+        &app,
+        json!({
+            "id": "evt_async_unpaid_1",
+            "type": "checkout.session.completed",
+            "created": 1_750_000_100,
+            "livemode": false,
+            "data": {
+                "object": {
+                    "id": "cs_test_async_1",
+                    "mode": "subscription",
+                    "payment_status": "unpaid",
+                    "customer": "cus_parity_1",
+                    "subscription": "sub_active_new",
+                    "metadata": { "org_id": org_id, "plan_tier": "studio", "billing_interval": "annual" }
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, sum) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/summary",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(sum["billing"]["subscription_status"], "incomplete");
+    assert_eq!(sum["billing"]["plan_tier"], "solo");
+
+    // 2. async_payment_succeeded activates Small Studio
+    let (st, _) = sign_and_send(
+        &app,
+        json!({
+            "id": "evt_async_paid_2",
+            "type": "checkout.session.async_payment_succeeded",
+            "created": 1_750_000_200,
+            "livemode": false,
+            "data": {
+                "object": {
+                    "id": "cs_test_async_1",
+                    "mode": "subscription",
+                    "payment_status": "paid",
+                    "customer": "cus_parity_1",
+                    "subscription": "sub_active_new",
+                    "metadata": { "org_id": org_id, "plan_tier": "studio", "billing_interval": "annual" }
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, sum) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/summary",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(sum["billing"]["subscription_status"], "active");
+    assert_eq!(sum["billing"]["plan_tier"], "studio");
+    assert_eq!(sum["seat_limit"], 15);
+
+    // 3. Stale/secondary subscription.deleted for a DIFFERENT old subscription MUST NOT cancel active sub!
+    let (st, _) = sign_and_send(
+        &app,
+        json!({
+            "id": "evt_stale_del_3",
+            "type": "customer.subscription.deleted",
+            "created": 1_750_000_300,
+            "livemode": false,
+            "data": {
+                "object": {
+                    "id": "sub_old_secondary",
+                    "customer": "cus_parity_1",
+                    "status": "canceled",
+                    "metadata": { "org_id": org_id }
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, sum) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/summary",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(sum["billing"]["subscription_status"], "active");
+    assert_eq!(sum["billing"]["plan_tier"], "studio");
+
+    // 4. Out-of-order older subscription.updated (created < 1_750_000_200) MUST be ignored
+    let (st, _) = sign_and_send(
+        &app,
+        json!({
+            "id": "evt_out_of_order_4",
+            "type": "customer.subscription.updated",
+            "created": 1_750_000_050,
+            "livemode": false,
+            "data": {
+                "object": {
+                    "id": "sub_active_new",
+                    "customer": "cus_parity_1",
+                    "status": "unpaid",
+                    "metadata": { "org_id": org_id, "plan_tier": "studio" }
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, sum) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/summary",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(sum["billing"]["subscription_status"], "active");
+
+    // 5. invoice.payment_failed -> past_due, then invoice.paid (Stripe 2025 parent format) -> active + hosted URL
+    let (st, _) = sign_and_send(
+        &app,
+        json!({
+            "id": "evt_inv_fail_5",
+            "type": "invoice.payment_failed",
+            "created": 1_750_000_400,
+            "livemode": false,
+            "data": {
+                "object": {
+                    "id": "in_fail_1",
+                    "customer": "cus_parity_1",
+                    "subscription": "sub_active_new"
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, sum) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/summary",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(sum["billing"]["subscription_status"], "past_due");
+
+    let (st, _) = sign_and_send(
+        &app,
+        json!({
+            "id": "evt_inv_paid_6",
+            "type": "invoice.paid",
+            "created": 1_750_000_500,
+            "livemode": false,
+            "data": {
+                "object": {
+                    "id": "in_paid_2025",
+                    "customer": "cus_parity_1",
+                    "parent": { "subscription_details": { "subscription": "sub_active_new" } },
+                    "amount_due": 46800,
+                    "amount_paid": 46800,
+                    "currency": "usd",
+                    "hosted_invoice_url": "https://invoice.stripe.com/i/acct_test/in_paid_2025"
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, sum) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/summary",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(sum["billing"]["subscription_status"], "active");
+    assert_eq!(
+        sum["invoices"][0]["hosted_invoice_url"],
+        "https://invoice.stripe.com/i/acct_test/in_paid_2025"
+    );
+
+    // 6. Verify /api/billing/sync, /api/billing/stripe/status, and /api/billing/webhooks/events
+    let (st, sync_res) =
+        send_json(&app, Method::POST, "/api/billing/sync", Some(&bearer), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(sync_res["billing"]["plan_tier"], "studio");
+
+    let (st, status_res) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/stripe/status",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(status_res["org_billing"]["plan_tier"], "studio");
+
+    let (st, ev_res) = send_json(
+        &app,
+        Method::GET,
+        "/api/billing/webhooks/events",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(ev_res["events"].as_array().unwrap().len() >= 6);
+
+    match prev_wh {
+        Some(v) => std::env::set_var("STRIPE_WEBHOOK_SECRET", v),
+        None => std::env::remove_var("STRIPE_WEBHOOK_SECRET"),
+    }
 }

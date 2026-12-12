@@ -4,23 +4,46 @@
 
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::core::StudioService;
 use crate::domain::{
-    parse_plan_code_or_tier, ChangeSubscriptionPlanRequest, CompleteOnboardingRequest,
-    CreatePortalSessionRequest, StudioError, SubscribePlanRequest, SyncCheckoutSessionRequest,
+    billing_plan_for_tier, parse_plan_code_or_tier, AccountTier, BillingInterval,
+    ChangeSubscriptionPlanRequest, CompleteOnboardingRequest, CreatePortalSessionRequest,
+    StudioError, SubscribePlanRequest, SyncCheckoutSessionRequest,
 };
+use crate::plumbing::constant_time_eq;
 use crate::ui::auth_api::extract_auth_principal;
 use crate::ui::http_helpers::map_error;
 
 const MAX_STRIPE_WEBHOOK_BYTES: usize = 256 * 1024;
+
+#[derive(Debug, Default, Deserialize)]
+struct StripeStatusQuery {
+    #[serde(default)]
+    probe: Option<String>,
+}
+
+fn is_internal_operator(headers: &HeaderMap) -> bool {
+    let expected = std::env::var("MEOWACC_INTERNAL_SECRET").unwrap_or_default();
+    let expected = expected.trim();
+    if expected.is_empty() {
+        return false;
+    }
+    let provided = headers
+        .get("x-meowacc-internal-secret")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or_default();
+    !provided.is_empty() && constant_time_eq(provided.as_bytes(), expected.as_bytes())
+}
 
 pub fn billing_router() -> Router<StudioService> {
     Router::new()
@@ -44,9 +67,15 @@ pub fn billing_router() -> Router<StudioService> {
             "/api/billing/subscription/change",
             post(change_subscription_plan_handler),
         )
+        .route("/api/billing/sync", post(sync_live_subscription_handler))
         .route(
             "/api/billing/portal-session",
             post(create_portal_session_handler),
+        )
+        .route("/api/billing/stripe/status", get(get_stripe_status_handler))
+        .route(
+            "/api/billing/webhooks/events",
+            get(list_webhook_events_handler),
         )
         .route("/api/billing/webhooks/stripe", post(stripe_webhook_handler))
         .route("/api/onboarding/status", get(get_onboarding_status_handler))
@@ -169,15 +198,23 @@ async fn list_billing_invoices_handler(
         Ok(p) => p,
         Err(e) => return map_error(e),
     };
-    match service.get_org_billing_summary(&principal.active_org_id) {
-        Ok(summary) => (
-            StatusCode::OK,
-            [(header::CACHE_CONTROL, "no-store")],
-            Json(json!({ "invoices": summary.invoices })),
+    let summary = match service.get_org_billing_summary(&principal.active_org_id) {
+        Ok(s) => s,
+        Err(e) => return map_error(e),
+    };
+    let invoices = service
+        .sync_customer_invoices_live(
+            &principal.active_org_id,
+            summary.billing.plan_tier,
+            summary.billing.billing_interval,
         )
-            .into_response(),
-        Err(e) => map_error(e),
-    }
+        .await;
+    (
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({ "invoices": invoices })),
+    )
+        .into_response()
 }
 
 async fn subscribe_plan_handler(
@@ -340,7 +377,7 @@ async fn change_subscription_plan_handler(
     if let Err(e) = require_billing_write(&principal) {
         return map_error(e);
     }
-    match service.change_org_subscription_plan(&principal, req) {
+    match service.change_org_subscription_plan(&principal, req).await {
         Ok(summary) => (
             StatusCode::OK,
             [(header::CACHE_CONTROL, "no-store")],
@@ -349,6 +386,122 @@ async fn change_subscription_plan_handler(
             .into_response(),
         Err(e) => map_error(e),
     }
+}
+
+async fn sync_live_subscription_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    method: Method,
+) -> Response {
+    let principal = match extract_auth_principal(&service, &headers, &method) {
+        Ok(p) => p,
+        Err(e) => return map_error(e),
+    };
+    if let Err(e) = require_billing_write(&principal) {
+        return map_error(e);
+    }
+    match service.sync_live_subscription_for_org(&principal).await {
+        Ok(summary) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(summary),
+        )
+            .into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn get_stripe_status_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    method: Method,
+    Query(query): Query<StripeStatusQuery>,
+) -> Response {
+    let is_operator = is_internal_operator(&headers);
+    if !is_operator {
+        let principal = match extract_auth_principal(&service, &headers, &method) {
+            Ok(p) => p,
+            Err(e) => return map_error(e),
+        };
+        let readiness = service.stripe_readiness_report(false).await.redacted();
+        let summary = match service.get_org_billing_summary(&principal.active_org_id) {
+            Ok(s) => s,
+            Err(e) => return map_error(e),
+        };
+        return (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({
+                "stripe": readiness,
+                "org_billing": {
+                    "org_id": summary.org_id,
+                    "plan_tier": summary.billing.plan_tier,
+                    "billing_interval": summary.billing.billing_interval,
+                    "subscription_status": summary.billing.subscription_status,
+                    "cancel_at_period_end": summary.billing.cancel_at_period_end,
+                    "seats_used": summary.seats_used,
+                    "seat_limit": summary.seat_limit,
+                }
+            })),
+        )
+            .into_response();
+    }
+
+    let probe_live = query
+        .probe
+        .as_deref()
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
+    let readiness = service.stripe_readiness_report(probe_live).await;
+    let records = service.list_all_org_billing_records();
+    let mut active_paid_orgs = 0usize;
+    let mut estimated_mrr_cents = 0i64;
+    for rec in &records {
+        if rec.subscription_status.is_paid_entitled() && rec.plan_tier != AccountTier::Solo {
+            active_paid_orgs += 1;
+            let plan = billing_plan_for_tier(rec.plan_tier);
+            let mrr_part = match rec.billing_interval {
+                BillingInterval::Annual => plan.annual_monthly_price_cents,
+                BillingInterval::Monthly => plan.monthly_price_cents,
+            };
+            estimated_mrr_cents = estimated_mrr_cents.saturating_add(mrr_part);
+        }
+    }
+    (
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({
+            "stripe": readiness,
+            "platform_rollup": {
+                "tracked_orgs": records.len(),
+                "active_paid_orgs": active_paid_orgs,
+                "estimated_mrr_cents": estimated_mrr_cents,
+            }
+        })),
+    )
+        .into_response()
+}
+
+async fn list_webhook_events_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    method: Method,
+) -> Response {
+    let is_operator = is_internal_operator(&headers);
+    let scope_org = if is_operator {
+        None
+    } else {
+        match extract_auth_principal(&service, &headers, &method) {
+            Ok(p) => Some(p.active_org_id),
+            Err(e) => return map_error(e),
+        }
+    };
+    let events = service.list_billing_webhook_events(scope_org.as_deref(), 50);
+    (
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({ "events": events })),
+    )
+        .into_response()
 }
 
 async fn create_portal_session_handler(

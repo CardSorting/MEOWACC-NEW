@@ -12,6 +12,7 @@ struct ServeConfig {
     data_dir: Option<PathBuf>,
     ui_dist_dir: Option<PathBuf>,
     use_mock: bool,
+    local: bool,
 }
 
 fn parse_serve_config(args: &[String]) -> Result<ServeConfig, String> {
@@ -25,6 +26,7 @@ fn parse_serve_config(args: &[String]) -> Result<ServeConfig, String> {
             default.is_dir().then_some(default)
         });
     let mut use_mock = std::env::var("MEOWACC_MOCK").is_ok_and(|v| v == "1" || v == "true");
+    let mut local = std::env::var("MEOWACC_LOCAL").is_ok_and(|v| v == "1" || v == "true");
 
     let mut i = 0;
     while i < args.len() {
@@ -51,7 +53,7 @@ fn parse_serve_config(args: &[String]) -> Result<ServeConfig, String> {
                 ));
             }
             "--mock" => use_mock = true,
-            "--local" => {}
+            "--local" => local = true,
             other => return Err(format!("unknown flag '{other}'")),
         }
         i += 1;
@@ -62,6 +64,7 @@ fn parse_serve_config(args: &[String]) -> Result<ServeConfig, String> {
         data_dir,
         ui_dist_dir,
         use_mock,
+        local,
     })
 }
 
@@ -70,6 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() > 1 && args[1] == "serve" {
         let cfg = parse_serve_config(&args[2..]).map_err(|e| format!("config error: {e}"))?;
+        meowacc::ui::rollout::validate_production_rollout_env(cfg.local, cfg.use_mock)
+            .map_err(|e| format!("production rollout guard failed: {e}"))?;
         let studio = build_production_studio(
             cfg.data_dir.as_deref(),
             cfg.ui_dist_dir.as_deref(),
@@ -104,10 +109,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    if args.len() > 1 && matches!(args[1].as_str(), "tiers" | "billing") {
+        meowacc::ui::billing_cli::run_billing_cli(&args[2..]).await?;
+        return Ok(());
+    }
+
     println!("MEOW/ACC Studio Server");
     println!("Usage:");
-    println!("  meowacc serve [--bind 0.0.0.0:8080] [--data-dir ./data] [--ui-dist ./frontend/out] [--mock]");
+    println!("  meowacc serve [--bind 0.0.0.0:8080] [--data-dir ./data] [--ui-dist ./frontend/out] [--local] [--mock]");
     println!("  meowacc smoke");
+    println!("  meowacc tiers [--json] [--check-stripe] [--probe]");
+    println!("  meowacc billing status [--json] [--probe]");
     Ok(())
 }
 
