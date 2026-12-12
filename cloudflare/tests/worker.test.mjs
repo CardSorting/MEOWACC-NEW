@@ -8,6 +8,7 @@ import path from "node:path";
 test("wrangler.toml binds ASSETS to ../frontend/out and defines D1/R2/Container", () => {
   const toml = fs.readFileSync(path.resolve("cloudflare/wrangler.toml"), "utf8");
   assert.match(toml, /directory\s*=\s*"\.\.\/frontend\/out"/);
+  assert.match(toml, /run_worker_first\s*=\s*\[[^\]]*"\/api\/\*"[^\]]*\]/);
   assert.match(toml, /\[\[d1_databases\]\]/);
   assert.match(toml, /\[\[r2_buckets\]\]/);
   assert.match(toml, /\[\[containers\]\]/);
