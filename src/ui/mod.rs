@@ -3,6 +3,7 @@
 
 pub mod auth_api;
 pub mod auth_cookies;
+pub mod auth_google_oauth;
 pub mod billing_api;
 pub mod billing_cli;
 pub mod http_helpers;

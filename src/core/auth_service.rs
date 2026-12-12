@@ -177,6 +177,99 @@ impl StudioService {
         self.issue_user_session(user, target_org_id, device_label, None)
     }
 
+    /// Completes Google OAuth sign-in or first-time signup for a verified Google account.
+    /// Returns `(AuthSessionResponse, is_new_account)`.
+    pub fn auth_google_oauth_login_or_signup(
+        &self,
+        email: &str,
+        display_name: &str,
+        defer_tier_activation: bool,
+    ) -> Result<(AuthSessionResponse, bool), StudioError> {
+        let normalized_email = normalize_email(email)?;
+        let fallback_name = normalized_email
+            .split('@')
+            .next()
+            .unwrap_or("MEOW/ACC Member")
+            .to_string();
+        let cleaned_name = clean_display_name(display_name)
+            .or_else(|_| clean_display_name(&fallback_name))
+            .unwrap_or_else(|_| "MEOW/ACC Member".to_string());
+
+        if let Some(mut existing) = self.ledger().find_user_by_email(&normalized_email) {
+            if existing.display_name.trim().is_empty() {
+                existing.display_name = cleaned_name;
+            }
+            let target_org_id = existing.active_org_id.clone();
+            existing.last_login_at = Utc::now();
+            self.ledger().save_user(existing.clone())?;
+            let session =
+                self.issue_user_session(existing, target_org_id, "Google OAuth".to_string(), None)?;
+            return Ok((session, false));
+        }
+
+        let random_pw = random_session_token("meow_google_oauth_pw_");
+        let password_hash = hash_password_salted(&random_pw).map_err(StudioError::Internal)?;
+
+        let owner_handle = normalized_email
+            .split('@')
+            .next()
+            .unwrap_or("owner")
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            .take(32)
+            .collect::<String>();
+        let owner_handle = if owner_handle.is_empty() {
+            "founder-owner".to_string()
+        } else {
+            owner_handle
+        };
+
+        let created_org = self.create_org(CreateOrgRequest {
+            name: format!("{cleaned_name} Workspace"),
+            tier: AccountTier::Solo,
+            cost_center_code: None,
+            accounting_category: None,
+            monthly_budget_usd: None,
+            owner_handle: Some(owner_handle),
+            owner_department: Some("Core Engineering".to_string()),
+        })?;
+
+        let initial_billing = if defer_tier_activation {
+            crate::domain::OrgBillingRecord::pending_onboarding(&created_org.org.org_id)
+        } else {
+            crate::domain::OrgBillingRecord::default_for_org(
+                &created_org.org.org_id,
+                AccountTier::Solo,
+            )
+        };
+        self.ledger().save_org_billing(initial_billing)?;
+
+        let now = Utc::now();
+        let account_id = format!("usr_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let user = UserAccount {
+            account_id,
+            email: normalized_email,
+            display_name: cleaned_name,
+            password_hash,
+            role: SeatRole::Owner,
+            active_org_id: created_org.org.org_id.clone(),
+            org_ids: vec![created_org.org.org_id.clone()],
+            settings: AccountSettings::default(),
+            legal_consent: None,
+            created_at: now,
+            last_login_at: now,
+        };
+        self.ledger().save_user(user.clone())?;
+
+        let session = self.issue_user_session(
+            user,
+            created_org.org.org_id,
+            "Google OAuth".to_string(),
+            Some(created_org.desk_key),
+        )?;
+        Ok((session, true))
+    }
+
     fn issue_user_session(
         &self,
         user: UserAccount,

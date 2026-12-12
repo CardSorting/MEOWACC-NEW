@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuthSession } from '@/auth/useAuthSession';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 
 export function DeviceApproveClient() {
   const auth = useAuthSession();
@@ -78,49 +79,78 @@ export function DeviceApproveClient() {
   return (
     <section className="auth-split" aria-label="Authorize native desktop device">
       <div className="auth-editorial">
-        <h1>Link HEAV3NS-CODE to your team &amp; plan.</h1>
-        <p className="auth-editorial__lead">
-          Authorizing this Mac binds a least-privilege seat token to your chosen MEOW/ACC workspace
-          so every verified coding run attributes accurately to your team&apos;s OPEX, budget caps,
-          and Pro Desk rankings.
-        </p>
-
-        <div className="auth-guarantees" role="list">
-          <div className="auth-guarantee" role="listitem">
-            <span className="auth-guarantee__spec">TERMS v2026.12</span>
-            <p className="auth-guarantee__copy">
-              <strong>Workspace seat governance</strong> — seat limits, monthly API caps, and
-              revocation rules follow your selected Solo, Studio, or Enterprise plan.
-            </p>
-          </div>
-          <div className="auth-guarantee" role="listitem">
-            <span className="auth-guarantee__spec">PRIVACY v2026.12</span>
-            <p className="auth-guarantee__copy">
-              <strong>Zero source code, zero prompts, zero raw paths.</strong> Local privacy
-              projection strips every sensitive field before bytes leave your Mac.
-            </p>
-          </div>
-          <div className="auth-guarantee" role="listitem">
-            <span className="auth-guarantee__spec">TELEMETRY v2026.12</span>
-            <p className="auth-guarantee__copy">
-              <strong>Structural execution metrics only</strong> — turn latency, cache hit rate,
-              verified ship rate, and metered spend attributed to your salted seat hash.
-            </p>
-          </div>
+        <div className="auth-editorial__head">
+          <h1>
+            Link <span className="auth-nowrap">HEAV3NS-CODE</span> to your team &amp; plan.
+          </h1>
+          <p className="auth-editorial__lead">
+            Authorizing this Mac binds a least-privilege seat token to your MEOW/ACC workspace so
+            every verified run attributes accurately to your team&apos;s OPEX, budget caps, and
+            Velocity Rankings.
+          </p>
         </div>
+
+        {userCode && (
+          <div className="auth-device-badge" role="status">
+            <span>Device code</span>
+            <code>{userCode}</code>
+          </div>
+        )}
+
+        <ul className="auth-highlights">
+          <li className="auth-highlight">
+            <svg className="auth-highlight__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+              <path d="M14 2v6h6M8 13h8M8 17h5" />
+            </svg>
+            <div>
+              <div className="auth-highlight__title">Terms of Service (v2026.12)</div>
+              <p className="auth-highlight__copy">
+                Seat limits, monthly API caps, and revocation follow your selected Solo, Studio, or
+                Enterprise plan.
+              </p>
+            </div>
+          </li>
+          <li className="auth-highlight">
+            <svg className="auth-highlight__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <div>
+              <div className="auth-highlight__title">Privacy Policy (v2026.12)</div>
+              <p className="auth-highlight__copy">
+                Zero source code, zero prompts, and zero raw file paths leave your Mac.
+              </p>
+            </div>
+          </li>
+          <li className="auth-highlight">
+            <svg className="auth-highlight__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18" />
+              <path d="m19 9-5 5-4-4-3 3" />
+            </svg>
+            <div>
+              <div className="auth-highlight__title">Structural Telemetry (v2026.12)</div>
+              <p className="auth-highlight__copy">
+                Captures latency, cache hit rate, verified ship rate, and metered spend under your
+                salted seat hash.
+              </p>
+            </div>
+          </li>
+        </ul>
       </div>
 
-      <div className="auth-plate">
-        <div className="auth-plate__head">
-          <h2 style={{ fontFamily: 'var(--font-studio)', fontSize: 21 }}>Device Authorization</h2>
-          <span className="auth-mode-pill">SEAT-BOUND TOKEN</span>
+      <div className="auth-card">
+        <div className="auth-card__title-row">
+          <h2 className="auth-card__title">Authorize this Mac</h2>
         </div>
 
         {approvedInfo ? (
-          <div className="auth-banner auth-banner--success">
-            <strong>Mac authorized.</strong> Linked seat <code>{approvedInfo.seat_handle}</code> on{' '}
-            <strong>{approvedInfo.org_name}</strong> ({approvedInfo.plan_tier.toUpperCase()}). You
-            can return to HEAV3NS-CODE now.
+          <div className="auth-banner auth-banner--success" role="status">
+            <p>
+              <strong>Mac authorized.</strong> Linked seat <code>{approvedInfo.seat_handle}</code>{' '}
+              on <strong>{approvedInfo.org_name}</strong> ({approvedInfo.plan_tier.toUpperCase()}).
+              You can return to HEAV3NS-CODE now.
+            </p>
             <div className="auth-banner__actions">
               <Link href="/ops" className="auth-btn-secondary">
                 Open Intelligence Ops
@@ -131,14 +161,30 @@ export function DeviceApproveClient() {
             </div>
           </div>
         ) : !auth.session.authenticated || !auth.session.account ? (
-          <div className="auth-banner">
-            Sign in to your MEOW/ACC account first, then return here to approve code{' '}
-            <code>{userCode || 'MEOW-XXXXXX'}</code>.
-            <div className="auth-banner__actions">
-              <Link href="/auth" className="auth-btn-secondary">
-                Sign In on MEOW/ACC →
-              </Link>
-            </div>
+          <div className="auth-form">
+            <p className="auth-card__lead">
+              Sign in to your MEOW/ACC account first, then you&apos;ll return right here to approve
+              code <code>{userCode || 'MEOW-XXXXXX'}</code>.
+            </p>
+            <GoogleSignInButton
+              mode="login"
+              returnTo={
+                userCode
+                  ? `/auth/device?code=${encodeURIComponent(userCode)}`
+                  : '/auth/device'
+              }
+              label="Continue with Google to Authorize Mac"
+            />
+            <Link
+              href={
+                userCode
+                  ? `/auth?mode=login&return_to=${encodeURIComponent(`/auth/device?code=${userCode}`)}`
+                  : '/auth?mode=login&return_to=%2Fauth%2Fdevice'
+              }
+              className="auth-submit"
+            >
+              Sign In with Email →
+            </Link>
           </div>
         ) : (
           <form className="auth-form" onSubmit={(e) => void handleApprove(e)}>
@@ -177,34 +223,31 @@ export function DeviceApproveClient() {
               </select>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
-              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13.5, cursor: 'pointer' }}>
+            <div className="auth-consent-list">
+              <label className={`auth-consent-item ${acceptTerms ? 'auth-consent-item--checked' : ''}`}>
                 <input
                   type="checkbox"
                   checked={acceptTerms}
                   onChange={(e) => setAcceptTerms(e.target.checked)}
-                  style={{ marginTop: 3 }}
                 />
                 <span>I agree to the HEAV3NS / MEOW/ACC Terms of Service (v2026.12).</span>
               </label>
-              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13.5, cursor: 'pointer' }}>
+              <label className={`auth-consent-item ${acceptPrivacy ? 'auth-consent-item--checked' : ''}`}>
                 <input
                   type="checkbox"
                   checked={acceptPrivacy}
                   onChange={(e) => setAcceptPrivacy(e.target.checked)}
-                  style={{ marginTop: 3 }}
                 />
                 <span>
                   I accept the Privacy Policy (v2026.12): zero source code, prompts, or file paths
                   leave this device.
                 </span>
               </label>
-              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13.5, cursor: 'pointer' }}>
+              <label className={`auth-consent-item ${acceptTelemetry ? 'auth-consent-item--checked' : ''}`}>
                 <input
                   type="checkbox"
                   checked={acceptTelemetry}
                   onChange={(e) => setAcceptTelemetry(e.target.checked)}
-                  style={{ marginTop: 3 }}
                 />
                 <span>
                   I consent to Structural Telemetry capture (v2026.12) linked to my workspace seat
@@ -213,8 +256,14 @@ export function DeviceApproveClient() {
               </label>
             </div>
 
-            <button type="submit" className="auth-submit" disabled={busy || !allAgreed || !userCode.trim()}>
-              {busy ? 'Authorizing device…' : 'Authorize Mac & Accept Agreements'}
+            <button
+              type="submit"
+              className="auth-submit"
+              disabled={busy || !allAgreed || !userCode.trim()}
+              aria-busy={busy}
+            >
+              {busy && <span className="auth-spinner" aria-hidden="true" />}
+              <span>{busy ? 'Authorizing Mac…' : 'Authorize Mac & Accept Agreements'}</span>
             </button>
           </form>
         )}

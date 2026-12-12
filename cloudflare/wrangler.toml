@@ -22,6 +22,7 @@ CLOUDFLARE_ACCOUNT_ID = "33f8b2564698c222880cbad3e42decad"
 MEOWACC_UPSTREAM_MANIFEST_URL = "https://releases.heav3ns.com/latest.json"
 MEOWACC_PUBLIC_ORIGIN = "https://meowacc.com"
 MEOWACC_PUBLIC_URL = "https://meowacc.com"
+MEOWACC_GOOGLE_REDIRECT_URI = "https://meowacc.com/api/auth/google/callback"
 MEOWACC_CORS_ORIGINS = "https://meowacc.com,https://www.meowacc.com,https://meowacc-studio.notsosuper688651.workers.dev"
 MEOWACC_ALLOWED_REDIRECT_ORIGINS = "https://meowacc.com,https://www.meowacc.com,https://meowacc-studio.notsosuper688651.workers.dev"
 # Stripe LIVE MODE (MarieCoder acct_1T7uANAd7zyi1QuG) non-secret configuration IDs

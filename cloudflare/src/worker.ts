@@ -18,6 +18,15 @@ export interface Env {
   MEOWACC_PUBLIC_URL?: string;
   MEOWACC_ALLOWED_REDIRECT_ORIGINS?: string;
   MEOWACC_INTERNAL_SECRET?: string;
+  MEOWACC_OAUTH_STATE_SECRET?: string;
+  MEOWACC_GOOGLE_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_CLIENT_ID?: string;
+  MEOWACC_GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  MEOWACC_GOOGLE_REDIRECT_URI?: string;
+  GOOGLE_REDIRECT_URI?: string;
   MEOWACC_PRO_API_KEY?: string;
   MEOWACC_R2_CACHE_MB?: string;
   MEOWACC_STRICT_STRIPE_BILLING?: string;
@@ -83,6 +92,15 @@ const CONTAINER_FORWARDED_ENV_KEYS = [
   "MEOWACC_PUBLIC_URL",
   "MEOWACC_ALLOWED_REDIRECT_ORIGINS",
   "MEOWACC_INTERNAL_SECRET",
+  "MEOWACC_OAUTH_STATE_SECRET",
+  "MEOWACC_GOOGLE_CLIENT_ID",
+  "GOOGLE_OAUTH_CLIENT_ID",
+  "GOOGLE_CLIENT_ID",
+  "MEOWACC_GOOGLE_CLIENT_SECRET",
+  "GOOGLE_OAUTH_CLIENT_SECRET",
+  "GOOGLE_CLIENT_SECRET",
+  "MEOWACC_GOOGLE_REDIRECT_URI",
+  "GOOGLE_REDIRECT_URI",
   "MEOWACC_PRO_API_KEY",
   "MEOWACC_R2_CACHE_MB",
   "MEOWACC_STRICT_STRIPE_BILLING",
@@ -360,6 +378,7 @@ export class MeowaccContainer {
           method: request.method,
           headers: fwdHeaders,
           body: hasBody ? request.body : undefined,
+          redirect: "manual",
         })
       );
     }

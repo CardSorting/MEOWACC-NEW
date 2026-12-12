@@ -103,11 +103,11 @@ html { scrollbar-color: var(--pink-300) var(--blush-100); }
 .studio-nav__short { display: none; }
 .studio-nav__cta {
   white-space: nowrap;
-  background: var(--pink-500); color: #fff !important; padding: 9px 16px !important; border-radius: 999px !important;
-  box-shadow: 0 6px 18px -6px rgba(255, 45, 141, 0.6);
-  transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
+  background: var(--pink-700); color: #fff !important; padding: 9px 16px !important; border-radius: 999px !important;
+  box-shadow: 0 6px 18px -6px rgba(204, 10, 80, 0.55);
+  transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
 }
-.studio-nav__cta:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(255, 45, 141, 0.7); }
+.studio-nav__cta:hover { background: #a80740; transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(168, 7, 64, 0.65); }
 @media (max-width: 720px) {
   .studio-nav a:not(.studio-nav__cta) { display: none; }
   .studio-brand__word { font-size: 19px; }

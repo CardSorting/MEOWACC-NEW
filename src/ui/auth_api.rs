@@ -23,6 +23,10 @@ use crate::ui::auth_cookies::{
     build_clear_session_cookie, build_session_cookie, extract_session_cookie,
     is_secure_cookie_request, verify_cookie_mutation_csrf,
 };
+use crate::ui::auth_google_oauth::{
+    google_oauth_callback_handler, google_oauth_config_handler, google_oauth_start_handler,
+    is_google_oauth_configured,
+};
 use crate::ui::http_helpers::map_error;
 
 pub fn auth_router() -> Router<StudioService> {
@@ -30,6 +34,12 @@ pub fn auth_router() -> Router<StudioService> {
         .route("/api/auth/signup", post(signup_handler))
         .route("/api/auth/login", post(login_handler))
         .route("/api/auth/logout", post(logout_handler))
+        .route("/api/auth/google/config", get(google_oauth_config_handler))
+        .route("/api/auth/google/start", get(google_oauth_start_handler))
+        .route(
+            "/api/auth/google/callback",
+            get(google_oauth_callback_handler),
+        )
         .route("/api/auth/session", get(session_status_handler))
         .route("/api/auth/me", get(me_handler))
         .route("/api/auth/profile", patch(update_profile_handler))
@@ -426,7 +436,8 @@ async fn device_start_handler(
     Json(req): Json<DeviceAuthStartRequest>,
 ) -> Response {
     let base = infer_public_base_url(&headers);
-    match service.auth_device_start(req, &base) {
+    let google_configured = is_google_oauth_configured();
+    match service.auth_device_start(req, &base, google_configured) {
         Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
         Err(e) => map_error(e),
     }

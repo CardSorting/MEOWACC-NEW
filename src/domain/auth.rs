@@ -392,6 +392,10 @@ pub struct DeviceAuthStartRequest {
     pub os_family: Option<String>,
     #[serde(default)]
     pub arch: Option<String>,
+    /// Optional auth provider hint (e.g. `"google"` to kick off Google OAuth and return
+    /// directly to `/auth/device?code=...` once authenticated).
+    #[serde(default)]
+    pub provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -401,6 +405,8 @@ pub struct DeviceAuthStartResponse {
     pub verification_uri: String,
     pub expires_in_secs: u64,
     pub interval_secs: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

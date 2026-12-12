@@ -56,6 +56,7 @@ impl StudioService {
         &self,
         req: DeviceAuthStartRequest,
         public_base_url: &str,
+        google_oauth_configured: bool,
     ) -> Result<DeviceAuthStartResponse, StudioError> {
         let now = Utc::now();
         let device_code = random_session_token("meow_dev_");
@@ -68,7 +69,7 @@ impl StudioService {
             .unwrap_or("HEAV3NS-CODE");
         let os = req.os_family.as_deref().unwrap_or("macos");
         let arch = req.arch.as_deref().unwrap_or("arm64");
-        let ver = req.app_version.as_deref().unwrap_or("1.1.2");
+        let ver = req.app_version.as_deref().unwrap_or("1.1.3");
         let device_label = format!("{client} {ver} ({os}/{arch})");
 
         let expires_at = now + Duration::seconds(DEVICE_AUTH_TTL_SECS);
@@ -90,14 +91,28 @@ impl StudioService {
             );
         }
 
+        let wants_google = req
+            .provider
+            .as_deref()
+            .map(|p| p.trim().eq_ignore_ascii_case("google"))
+            .unwrap_or(false);
+        let use_google = wants_google && google_oauth_configured;
+
         let base = public_base_url.trim_end_matches('/');
-        let verification_uri = format!("{base}/auth/device?code={user_code}");
+        let verification_uri = if use_google {
+            format!(
+                "{base}/api/auth/google/start?mode=login&return_to=%2Fauth%2Fdevice%3Fcode%3D{user_code}"
+            )
+        } else {
+            format!("{base}/auth/device?code={user_code}")
+        };
         Ok(DeviceAuthStartResponse {
             device_code,
             user_code,
             verification_uri,
             expires_in_secs: DEVICE_AUTH_TTL_SECS as u64,
             interval_secs: 2,
+            auth_provider: Some(if use_google { "google" } else { "browser" }.to_string()),
         })
     }
 
