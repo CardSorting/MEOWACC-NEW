@@ -15,7 +15,7 @@ pub const ALL: &[StaticHarnessAdapter] = &[
         category: HarnessCategory::IdeExtension,
         sync_transport: HarnessSyncTransport::McpStreamableHttp,
         provider_strategy: HarnessProviderStrategy::MultiProviderRouter,
-        native_providers: &["openai", "anthropic", "google", "xai"],
+        native_providers: &["openai", "anthropic", "gemini", "xai"],
         supports_byok: true,
         supports_local_models: false,
         config_path: ".vscode/mcp.json",

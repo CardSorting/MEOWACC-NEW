@@ -16,7 +16,7 @@ export const copilotAndIdeHarnesses = [
     syncTransport: 'MCP Streamable HTTP',
     providerStrategy: 'multi_provider_router',
     providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
-    nativeProviders: ['openai', 'anthropic', 'google', 'xai'],
+    nativeProviders: ['openai', 'anthropic', 'gemini', 'xai'],
     supportsByok: true,
     supportsLocalModels: false,
     configPath: '.vscode/mcp.json',

@@ -19,7 +19,7 @@ pub const fn adapter() -> StaticHarnessAdapter {
             "openai-codex",
             "openai",
             "anthropic",
-            "google",
+            "gemini",
             "openrouter",
             "ollama",
         ],

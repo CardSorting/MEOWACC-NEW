@@ -185,9 +185,10 @@ impl RankingHarnessFactory {
         // 1. Vendor-prefixed OpenRouter / router model slugs (e.g. `anthropic/claude-sonnet-4`)
         if let Some((vendor, _)) = model_lower.split_once('/') {
             match vendor {
-                "anthropic" | "openai" | "google" | "deepseek" | "xai" | "x-ai" | "mistralai"
-                | "mistral" | "qwen" | "meta-llama" | "cohere" => {
+                "anthropic" | "openai" | "google" | "gemini" | "deepseek" | "xai" | "x-ai"
+                | "mistralai" | "mistral" | "qwen" | "meta-llama" | "cohere" => {
                     return match vendor {
+                        "google" => "gemini".to_string(),
                         "x-ai" => "xai".to_string(),
                         "mistralai" => "mistral".to_string(),
                         "meta-llama" => "openrouter".to_string(),
@@ -217,7 +218,7 @@ impl RankingHarnessFactory {
             return "openai".to_string();
         }
         if model_lower.contains("gemini") {
-            return "google".to_string();
+            return "gemini".to_string();
         }
         if model_lower.contains("deepseek") {
             return "deepseek".to_string();
@@ -396,7 +397,7 @@ mod tests {
         );
         assert_eq!(
             factory.infer_provider_for_harness_and_model("cursor", None, "gemini-2.5-pro"),
-            "google"
+            "gemini"
         );
         assert_eq!(
             factory.infer_provider_for_harness_and_model(

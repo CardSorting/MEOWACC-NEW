@@ -11,7 +11,7 @@ export const heav3nsCodeHarness = defineHarnessModule({
   syncTransport: 'Native GLXB v3',
   providerStrategy: 'multi_provider_router',
   providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
-  nativeProviders: ['openai-codex', 'openai', 'anthropic', 'google', 'openrouter', 'ollama'],
+  nativeProviders: ['openai-codex', 'openai', 'anthropic', 'gemini', 'openrouter', 'ollama'],
   supportsByok: true,
   supportsLocalModels: true,
   configPath: '~/.heav3ns/config.toml',

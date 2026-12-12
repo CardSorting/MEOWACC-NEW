@@ -2393,7 +2393,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     let infer_json = body_json(infer_resp).await;
     assert_eq!(
         infer_json["result"]["structuredContent"]["provider"],
-        "google"
+        "gemini"
     );
     assert_eq!(
         infer_json["result"]["structuredContent"]["harness"],
@@ -2416,7 +2416,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     assert_eq!(detail_json["harness"]["id"], "cursor");
     assert_eq!(
         detail_json["harness"]["provider_breakdown"][0]["provider"],
-        "google"
+        "gemini"
     );
     assert_eq!(
         detail_json["harness"]["provider_model_matrix"][0]["model_slug"],

@@ -15,7 +15,7 @@ export const geminiCliHarness = defineHarnessModule({
   syncTransport: 'MCP Streamable HTTP',
   providerStrategy: 'lab_first_byok',
   providerStrategyLabel: PROVIDER_STRATEGY_LABELS.lab_first_byok,
-  nativeProviders: ['google', 'google-vertex'],
+  nativeProviders: ['gemini', 'google-vertex'],
   supportsByok: true,
   supportsLocalModels: false,
   configPath: '~/.gemini/settings.json',

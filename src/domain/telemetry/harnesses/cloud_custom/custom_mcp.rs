@@ -15,7 +15,7 @@ pub const fn adapter() -> StaticHarnessAdapter {
         category: HarnessCategory::CustomMcp,
         sync_transport: HarnessSyncTransport::McpStreamableHttp,
         provider_strategy: HarnessProviderStrategy::MultiProviderRouter,
-        native_providers: &["openrouter", "openai", "anthropic", "google", "ollama"],
+        native_providers: &["openrouter", "openai", "anthropic", "gemini", "ollama"],
         supports_byok: true,
         supports_local_models: true,
         config_path: "https://meowacc.com/mcp",

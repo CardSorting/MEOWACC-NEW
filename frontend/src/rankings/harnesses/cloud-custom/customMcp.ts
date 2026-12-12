@@ -15,7 +15,7 @@ export const customMcpHarness = defineHarnessModule({
   syncTransport: 'MCP Streamable HTTP',
   providerStrategy: 'multi_provider_router',
   providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
-  nativeProviders: ['openrouter', 'openai', 'anthropic', 'google', 'ollama'],
+  nativeProviders: ['openrouter', 'openai', 'anthropic', 'gemini', 'ollama'],
   supportsByok: true,
   supportsLocalModels: true,
   configPath: 'https://meowacc.com/mcp',

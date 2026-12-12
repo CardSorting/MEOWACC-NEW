@@ -15,7 +15,7 @@ pub const fn adapter() -> StaticHarnessAdapter {
         category: HarnessCategory::CliAgent,
         sync_transport: HarnessSyncTransport::McpStreamableHttp,
         provider_strategy: HarnessProviderStrategy::LabFirstByok,
-        native_providers: &["google", "google-vertex"],
+        native_providers: &["gemini", "google-vertex"],
         supports_byok: true,
         supports_local_models: false,
         config_path: "~/.gemini/settings.json",

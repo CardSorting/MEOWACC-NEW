@@ -107,11 +107,12 @@ export class RankingHarnessFactory {
     const m = rawModel.trim().toLowerCase();
     if (m.includes('/')) {
       const vendor = m.split('/')[0];
+      if (vendor === 'google') return 'gemini';
       if (vendor === 'x-ai') return 'xai';
       if (vendor === 'mistralai') return 'mistral';
       if (vendor === 'meta-llama') return 'openrouter';
       if (
-        ['anthropic', 'openai', 'google', 'deepseek', 'xai', 'mistral', 'qwen', 'cohere'].includes(
+        ['anthropic', 'openai', 'gemini', 'deepseek', 'xai', 'mistral', 'qwen', 'cohere'].includes(
           vendor,
         )
       ) {
@@ -123,7 +124,7 @@ export class RankingHarnessFactory {
       return 'openai-codex';
     }
     if (m.includes('gpt') || /^o[0-9]/.test(m)) return 'openai';
-    if (m.includes('gemini')) return 'google';
+    if (m.includes('gemini')) return 'gemini';
     if (m.includes('deepseek')) return 'deepseek';
     if (m.includes('grok')) return 'xai';
     if (m.includes('mistral') || m.includes('codestral') || m.includes('devstral')) {

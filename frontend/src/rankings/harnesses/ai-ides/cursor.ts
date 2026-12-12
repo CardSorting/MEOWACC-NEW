@@ -15,7 +15,7 @@ export const cursorHarness = defineHarnessModule({
   syncTransport: 'MCP Streamable HTTP',
   providerStrategy: 'multi_provider_router',
   providerStrategyLabel: PROVIDER_STRATEGY_LABELS.multi_provider_router,
-  nativeProviders: ['anthropic', 'openai', 'google', 'xai', 'deepseek'],
+  nativeProviders: ['anthropic', 'openai', 'gemini', 'xai', 'deepseek'],
   supportsByok: true,
   supportsLocalModels: false,
   configPath: '.cursor/mcp.json',

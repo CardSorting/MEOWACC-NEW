@@ -15,7 +15,7 @@ pub const fn adapter() -> StaticHarnessAdapter {
         category: HarnessCategory::AiIde,
         sync_transport: HarnessSyncTransport::McpStreamableHttp,
         provider_strategy: HarnessProviderStrategy::LabFirstByok,
-        native_providers: &["google", "anthropic", "openai"],
+        native_providers: &["gemini", "anthropic", "openai"],
         supports_byok: true,
         supports_local_models: false,
         config_path: "~/.gemini/antigravity/mcp_config.json",

@@ -15,7 +15,7 @@ export const antigravityHarness = defineHarnessModule({
   syncTransport: 'MCP Streamable HTTP',
   providerStrategy: 'lab_first_byok',
   providerStrategyLabel: PROVIDER_STRATEGY_LABELS.lab_first_byok,
-  nativeProviders: ['google', 'anthropic', 'openai'],
+  nativeProviders: ['gemini', 'anthropic', 'openai'],
   supportsByok: true,
   supportsLocalModels: false,
   configPath: '~/.gemini/antigravity/mcp_config.json',

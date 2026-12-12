@@ -15,7 +15,7 @@ pub const fn adapter() -> StaticHarnessAdapter {
         category: HarnessCategory::AiIde,
         sync_transport: HarnessSyncTransport::McpStreamableHttp,
         provider_strategy: HarnessProviderStrategy::MultiProviderRouter,
-        native_providers: &["anthropic", "openai", "google", "xai", "deepseek"],
+        native_providers: &["anthropic", "openai", "gemini", "xai", "deepseek"],
         supports_byok: false,
         supports_local_models: false,
         config_path: "~/.codeium/windsurf/mcp_config.json",
