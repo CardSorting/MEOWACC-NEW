@@ -38,6 +38,21 @@ pub fn is_placeholder_harness(raw: &str) -> bool {
     })
 }
 
+fn normalize_plain_slug(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push('-');
+        }
+    }
+    out.split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 fn normalize_slug_key(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -128,14 +143,18 @@ impl RankingHarnessFactory {
         if let Some(canonical) = self.aliases.get(&lower) {
             return (*canonical).to_string();
         }
+        let plain = normalize_plain_slug(trimmed);
+        if let Some(canonical) = self.aliases.get(&plain) {
+            return (*canonical).to_string();
+        }
         let slug = normalize_slug_key(trimmed);
         if let Some(canonical) = self.aliases.get(&slug) {
             return (*canonical).to_string();
         }
-        if slug.is_empty() {
+        if plain.is_empty() {
             "custom-mcp".to_string()
         } else {
-            slug.chars().take(48).collect()
+            plain.chars().take(48).collect()
         }
     }
 
