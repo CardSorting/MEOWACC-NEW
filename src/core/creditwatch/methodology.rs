@@ -808,6 +808,37 @@ pub fn evaluate_provider_credit(
             drivers: Vec::new(),
         };
 
+        let mut nr_triggers = Vec::new();
+        if telemetry.failed_primary_failover_events >= 2 {
+            nr_triggers.push(SurveillanceTrigger {
+                trigger_id: format!("trig:{}:failover_cascade", provider.id),
+                provider_id: provider.id.clone(),
+                provider_display_name: provider.display_name.clone(),
+                current_rating: CreditRating::NR,
+                suggested_creditwatch: CreditWatchDirection::Negative,
+                severity: if telemetry.failed_primary_failover_events >= 4 {
+                    "high"
+                } else {
+                    "medium"
+                }
+                .to_string(),
+                category: "Primary Provider Failover Cascade".to_string(),
+                pillar: PillarId::InfrastructureResilience,
+                origin: EvidenceOrigin::ObservedTelemetry,
+                headline: format!(
+                    "{} forced {} primary-provider failover(s) to fallback providers ({} 5xx / {} 429)",
+                    provider.display_name,
+                    telemetry.failed_primary_failover_events,
+                    telemetry.server_error_hits,
+                    telemetry.rate_limit_hits
+                ),
+                detail: "HEAV3NS-MICRO abandoned this primary provider mid-turn and rescued execution on a secondary fallback provider.".to_string(),
+                metric_badge: format!("{} FAILOVERS", telemetry.failed_primary_failover_events),
+                already_on_creditwatch: current_cw != CreditWatchDirection::None,
+                detected_at_ms: now_ms,
+            });
+        }
+
         return AlgorithmicProviderAssessment {
             provider: provider.clone(),
             telemetry,
@@ -843,7 +874,7 @@ pub fn evaluate_provider_credit(
                 "{} is classified NR (Not Rated) under CW-METH-2026.1 due to insufficient observed execution receipts.",
                 provider.display_name
             ),
-            triggers: Vec::new(),
+            triggers: nr_triggers,
         };
     }
 
@@ -2034,6 +2065,68 @@ pub fn evaluate_provider_credit(
             detail: "Elevated HTTP 400/422 or model_not_found responses observed by HEAV3NS-MICRO indicate potential undocumented API changes."
                 .to_string(),
             metric_badge: format!("{} CONTRACT", telemetry.contract_error_hits),
+            already_on_creditwatch: already_on_cw,
+            detected_at_ms: now_ms,
+        });
+    }
+
+    if telemetry.failed_primary_failover_events >= 2 || telemetry.provider_failover_turns >= 3 {
+        let failover_count = telemetry
+            .failed_primary_failover_events
+            .max(telemetry.provider_failover_turns);
+        triggers.push(SurveillanceTrigger {
+            trigger_id: format!("trig:{}:failover_cascade", provider.id),
+            provider_id: provider.id.clone(),
+            provider_display_name: provider.display_name.clone(),
+            current_rating: rating,
+            suggested_creditwatch: CreditWatchDirection::Negative,
+            severity: if failover_count >= 4 { "critical" } else { "high" }.to_string(),
+            category: "Primary Provider Failover Cascade".to_string(),
+            pillar: PillarId::InfrastructureResilience,
+            origin: EvidenceOrigin::ObservedTelemetry,
+            headline: format!(
+                "{} forced {failover_count} provider failover event(s) ({} 5xx / {} 429 / {}ms backoff)",
+                provider.display_name,
+                telemetry.server_error_hits,
+                telemetry.rate_limit_hits,
+                telemetry.backoff_wait_ms_total
+            ),
+            detail: "HEAV3NS-MICRO abandoned this primary provider mid-turn and fell back to an alternate inference provider to preserve delivery.".to_string(),
+            metric_badge: format!("{failover_count} FAILOVERS"),
+            already_on_creditwatch: already_on_cw,
+            detected_at_ms: now_ms,
+        });
+    }
+
+    let transport_outage_hits = telemetry
+        .server_error_hits
+        .saturating_add(telemetry.timeout_hits);
+    let transport_outage_rate = (transport_outage_hits as f64) / (telemetry.turns.max(1) as f64);
+    if transport_outage_hits >= 3 && transport_outage_rate >= 0.10 {
+        triggers.push(SurveillanceTrigger {
+            trigger_id: format!("trig:{}:transport_outage", provider.id),
+            provider_id: provider.id.clone(),
+            provider_display_name: provider.display_name.clone(),
+            current_rating: rating,
+            suggested_creditwatch: CreditWatchDirection::Negative,
+            severity: if transport_outage_rate >= 0.25 {
+                "critical"
+            } else {
+                "high"
+            }
+            .to_string(),
+            category: "Upstream 5xx / Timeout Transport Outage".to_string(),
+            pillar: PillarId::OperationalReliability,
+            origin: EvidenceOrigin::ObservedTelemetry,
+            headline: format!(
+                "{} recorded {transport_outage_hits} upstream 5xx/timeout fault(s) ({} 5xx, {} timeout; {:.1}% of turns)",
+                provider.display_name,
+                telemetry.server_error_hits,
+                telemetry.timeout_hits,
+                transport_outage_rate * 100.0
+            ),
+            detail: "Directly observed HEAV3NS-MICRO HTTP transport errors indicate acute upstream inference server instability.".to_string(),
+            metric_badge: format!("{transport_outage_hits}x 5XX/TO"),
             already_on_creditwatch: already_on_cw,
             detected_at_ms: now_ms,
         });

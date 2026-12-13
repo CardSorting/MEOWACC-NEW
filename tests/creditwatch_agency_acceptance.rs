@@ -927,6 +927,47 @@ async fn heav3ns_failover_credits_rescuer_and_attributes_faults_to_failed_primar
     assert_eq!(oai.opinion.transport_forensics.server_error_hits, 8);
     assert_eq!(oai.opinion.transport_forensics.rate_limit_hits, 4);
     assert_eq!(oai.opinion.transport_forensics.backoff_wait_ms_total, 3_600);
+
+    // Failed primary (`openai`) MUST trip both Failover Cascade and 5xx Transport Outage triggers,
+    // while rescuing fallback (`anthropic`) must NOT trip either trigger.
+    assert!(
+        oai.surveillance_triggers
+            .iter()
+            .any(|t| t.category.contains("Failover Cascade")),
+        "expected Primary Provider Failover Cascade surveillance trigger on failed primary openai"
+    );
+    assert!(
+        oai.surveillance_triggers
+            .iter()
+            .any(|t| t.category.contains("5xx / Timeout")),
+        "expected Upstream 5xx / Timeout Transport Outage surveillance trigger on failed primary openai"
+    );
+    assert!(
+        !anth
+            .surveillance_triggers
+            .iter()
+            .any(|t| t.category.contains("Failover Cascade")),
+        "rescuing provider anthropic must not inherit failover cascade trigger"
+    );
+
+    // MCP discovery manifest advertises `get_provider_credit_rating`
+    let app = build_router(service);
+    let mcp_disc = app
+        .oneshot(
+            Request::builder()
+                .uri("/.well-known/mcp.json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_disc.status(), StatusCode::OK);
+    let disc_json = body_json(mcp_disc).await;
+    assert!(disc_json["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t.as_str() == Some("get_provider_credit_rating")));
 }
 
 #[tokio::test]

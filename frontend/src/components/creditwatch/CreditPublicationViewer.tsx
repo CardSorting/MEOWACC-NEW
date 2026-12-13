@@ -38,19 +38,35 @@ export function CreditPublicationViewer({
 
   const handleCopyCitation = () => {
     if (typeof navigator === 'undefined' || !navigator.clipboard) return;
-    const text = [
-      publication.title,
-      publication.dateline,
-      publication.subtitle,
+    const lines = [
+      `# ${publication.title}`,
       '',
-      ...publication.paragraphs.map((p) => `${p.heading}\n${p.body}`),
+      `> **${publicationKindLabel(publication.kind)}** · \`${publication.publication_id}\` · ${publication.dateline}`,
+      `> ${publication.subtitle}`,
       '',
-      `SHA-256: ${publication.document_sha256}`,
-    ].join('\n\n');
-    void navigator.clipboard.writeText(text).then(() => {
+      `- **Methodology:** \`${publication.methodology_version}\``,
+      `- **Authority:** ${publication.authority === 'rating_committee' ? 'MEOW/ACC Rating Committee' : 'Algorithmic Surveillance Engine'}`,
+      ...(publication.rating_at_publication
+        ? [`- **Rating:** \`${publication.rating_at_publication}\`${publication.outlook_at_publication ? ` (Outlook: ${publication.outlook_at_publication})` : ''}`]
+        : []),
+      '',
+      ...publication.paragraphs.flatMap((p) => [`## ${p.heading}`, '', p.body, '']),
+      ...(publication.disclosures.length > 0
+        ? ['### Regulatory & Analytical Disclosures', '', ...publication.disclosures.map((d) => `- ${d}`), '']
+        : []),
+      `---`,
+      `SHA-256 Audit Digest: \`${publication.document_sha256}\``,
+    ];
+    void navigator.clipboard.writeText(lines.join('\n')).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     });
+  };
+
+  const handlePrintPublication = () => {
+    if (typeof window !== 'undefined') {
+      window.print();
+    }
   };
 
   return (
@@ -113,7 +129,10 @@ export function CreditPublicationViewer({
             </button>
           )}
           <button type="button" className="cw-btn cw-btn--sm" onClick={handleCopyCitation}>
-            {copied ? 'Copied Release' : 'Copy Full Release'}
+            {copied ? 'Copied Markdown' : 'Copy Markdown'}
+          </button>
+          <button type="button" className="cw-btn cw-btn--sm" onClick={handlePrintPublication}>
+            Print / PDF
           </button>
         </div>
       </div>

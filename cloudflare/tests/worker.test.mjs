@@ -459,3 +459,106 @@ test("worker routes /mcp and /.well-known/mcp.json to container and purges marke
   assert.equal(sseResp.status, 200);
   assert.equal(sseResp.headers.get("x-market-cache"), null);
 });
+
+test("worker caches /api/creditwatch/v1/* in MANIFEST_CACHE KV with ETag 304 and purges on committee mutation", async () => {
+  const workerMod = await import("../src/worker.ts");
+  const worker = workerMod.default;
+
+  const kvStore = new Map();
+  let overviewFetches = 0;
+  let badgeFetches = 0;
+
+  const env = {
+    MANIFEST_CACHE: {
+      get: async (k) => kvStore.get(k) ?? null,
+      put: async (k, v) => {
+        kvStore.set(k, v);
+      },
+      delete: async (k) => {
+        kvStore.delete(k);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: (name) => name,
+      get: () => ({
+        fetch: async (req) => {
+          const u = new URL(req.url);
+          if (u.pathname === "/api/creditwatch/v1/committee/action" && req.method === "POST") {
+            return new Response(JSON.stringify({ ok: true }), {
+              status: 201,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          if (u.pathname === "/api/creditwatch/v1/badge/anthropic.svg") {
+            badgeFetches += 1;
+            return new Response("<svg>AA</svg>", {
+              status: 200,
+              headers: {
+                "content-type": "image/svg+xml; charset=utf-8",
+                etag: `"cw-badge-${badgeFetches}"`,
+              },
+            });
+          }
+          overviewFetches += 1;
+          return new Response(JSON.stringify({ schema: "meowacc.creditwatch/v1", registry: [] }), {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              etag: `"cw-ov-${overviewFetches}"`,
+            },
+          });
+        },
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+
+  // 1. First GET /overview misses KV cache and warms it
+  const r1 = await worker.fetch(new Request("https://meowacc.com/api/creditwatch/v1/overview"), env);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-creditwatch-cache"), "MISS");
+  assert.equal(overviewFetches, 1);
+
+  // 2. Second GET /overview hits KV cache
+  const r2 = await worker.fetch(new Request("https://meowacc.com/api/creditwatch/v1/overview"), env);
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("x-creditwatch-cache"), "HIT");
+  assert.equal(overviewFetches, 1);
+
+  // 3. Matching If-None-Match returns edge 304 Not Modified without waking container
+  const r3 = await worker.fetch(
+    new Request("https://meowacc.com/api/creditwatch/v1/overview", {
+      headers: { "if-none-match": '"cw-ov-1"' },
+    }),
+    env
+  );
+  assert.equal(r3.status, 304);
+  assert.equal(r3.headers.get("x-creditwatch-cache"), "HIT");
+  assert.equal(overviewFetches, 1);
+
+  // 4. SVG badge also caches cleanly in KV
+  const b1 = await worker.fetch(
+    new Request("https://meowacc.com/api/creditwatch/v1/badge/anthropic.svg"),
+    env
+  );
+  assert.equal(b1.headers.get("x-creditwatch-cache"), "MISS");
+  const b2 = await worker.fetch(
+    new Request("https://meowacc.com/api/creditwatch/v1/badge/anthropic.svg"),
+    env
+  );
+  assert.equal(b2.headers.get("x-creditwatch-cache"), "HIT");
+  assert.equal(badgeFetches, 1);
+
+  // 5. POST committee action atomically advances CreditWatch epoch -> next GET misses cleanly
+  const mut = await worker.fetch(
+    new Request("https://meowacc.com/api/creditwatch/v1/committee/action", {
+      method: "POST",
+      body: JSON.stringify({ provider_id: "anthropic" }),
+    }),
+    env
+  );
+  assert.equal(mut.status, 201);
+  const r4 = await worker.fetch(new Request("https://meowacc.com/api/creditwatch/v1/overview"), env);
+  assert.equal(r4.headers.get("x-creditwatch-cache"), "MISS");
+  assert.equal(overviewFetches, 2);
+});

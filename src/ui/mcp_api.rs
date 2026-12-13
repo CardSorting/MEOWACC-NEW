@@ -281,6 +281,7 @@ async fn mcp_discovery_handler() -> Response {
             "list_supported_harnesses",
             "get_model_rankings",
             "get_model_tokenomics",
+            "get_provider_credit_rating",
             "get_ecosystem_pulse",
             "get_mcp_account_tier"
         ],
@@ -288,7 +289,8 @@ async fn mcp_discovery_handler() -> Response {
             "meowacc://rankings/harnesses",
             "meowacc://rankings/harnesses/trends",
             "meowacc://rankings/models",
-            "meowacc://rankings/global"
+            "meowacc://rankings/global",
+            "meowacc://creditwatch/overview"
         ]
     });
     attach_mcp_cors((StatusCode::OK, Json(payload)).into_response())
@@ -931,6 +933,24 @@ fn mcp_tools_schema() -> Value {
             }
         },
         {
+            "name": "get_provider_credit_rating",
+            "description": "Fetch an official MEOW/ACC CreditWatch institutional Provider Credit Opinion (rating AAA–D/NR, outlook, CreditWatch status, 6-pillar bands, behavioral penalty, Pillar 7 transport forensics, and active surveillance triggers) for a specific AI inference provider, or omit `provider` to retrieve the full Ratings Registry and active CreditWatch docket.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "provider": {
+                        "type": "string",
+                        "description": "Optional provider slug (e.g. 'anthropic', 'openai', 'openrouter', 'ollama'); omit for full Ratings Registry overview."
+                    },
+                    "include_unrated": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "When fetching the registry overview, include NR (Not Rated) providers."
+                    }
+                }
+            }
+        },
+        {
             "name": "classify_harness_context",
             "description": "Inspect what coding harness, version, classification source, confidence score, secondary candidates, and inferred upstream provider/model MEOW/ACC detects for the active MCP session or sample signals.",
             "inputSchema": {
@@ -1409,6 +1429,19 @@ fn build_turn_event_from_args(
                 .get("contract_error_hits")
                 .and_then(Value::as_u64)
                 .unwrap_or(0) as usize,
+            provider_failover_triggered: args
+                .get("provider_failover_triggered")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            failed_primary_provider: args
+                .get("failed_primary_provider")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty()),
+            backoff_wait_ms: args
+                .get("backoff_wait_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
             ..Default::default()
         },
     };
@@ -1511,6 +1544,43 @@ fn handle_tool_call(
                 serde_json::to_value(resp).unwrap_or_else(|_| json!({})),
                 false,
             )
+        }
+        "get_provider_credit_rating" => {
+            let provider_opt = args
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(pid) = provider_opt {
+                match service.creditwatch().provider_profile(pid) {
+                    Ok(profile) => tool_text_result(
+                        id,
+                        serde_json::to_value(profile).unwrap_or_else(|_| json!({})),
+                        false,
+                    ),
+                    Err(err) => tool_text_result(
+                        id,
+                        json!({ "error": "provider_not_found", "provider": pid, "detail": err.to_string() }),
+                        true,
+                    ),
+                }
+            } else {
+                let include_unrated = args
+                    .get("include_unrated")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let mut overview = service.creditwatch().overview();
+                if !include_unrated {
+                    overview
+                        .registry
+                        .retain(|r| r.current_rating != crate::domain::CreditRating::NR);
+                }
+                tool_text_result(
+                    id,
+                    serde_json::to_value(overview).unwrap_or_else(|_| json!({})),
+                    false,
+                )
+            }
         }
         "get_harness_detail" => {
             let raw_harness = args

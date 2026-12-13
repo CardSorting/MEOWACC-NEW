@@ -27,6 +27,7 @@ import {
 import { CreditPublicationViewer } from './CreditPublicationViewer';
 import { ProviderOpinionView } from './ProviderOpinionView';
 import { AnalystDeskView } from './AnalystDeskView';
+import { CreditWatchCommandPalette } from './CreditWatchCommandPalette';
 
 export type CreditWatchTab =
   | 'registry'
@@ -102,6 +103,7 @@ export function CreditWatchTerminalClient() {
   const [compBanner, setCompBanner] = useState<string | null>(null);
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const [prefillTrigger, setPrefillTrigger] = useState<SurveillanceTrigger | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -137,9 +139,15 @@ export function CreditWatchTerminalClient() {
     }
   }, [tab, effectiveProviderId, activePublicationId, opinionsMode]);
 
-  // Bloomberg-style terminal keyboard navigation: 1-7 jump sections, / focuses search, Esc clears grade filter
+  // Bloomberg-style terminal keyboard navigation: Cmd/Ctrl+K quick jump, 1-7 jump sections, / focuses search, Esc clears filter
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((cur) => !cur);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isEditing =
         target != null &&
@@ -149,13 +157,17 @@ export function CreditWatchTerminalClient() {
           target.isContentEditable);
 
       if (e.key === 'Escape') {
+        if (paletteOpen) {
+          setPaletteOpen(false);
+          return;
+        }
         setGradeFilter(null);
         if (isEditing && target instanceof HTMLElement) {
           target.blur();
         }
         return;
       }
-      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (paletteOpen || isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (e.key === '/') {
         e.preventDefault();
@@ -174,7 +186,7 @@ export function CreditWatchTerminalClient() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [paletteOpen]);
 
   useEffect(() => {
     if (!effectiveProviderId) return;
@@ -382,6 +394,14 @@ export function CreditWatchTerminalClient() {
               </p>
             </div>
             <div className="cw-masthead__meta">
+              <button
+                type="button"
+                className="cw-btn cw-btn--sm"
+                onClick={() => setPaletteOpen(true)}
+                title="Open Quick-Jump Command Palette (Cmd+K / Ctrl+K)"
+              >
+                Quick Jump <span className="cw-kbd">⌘K</span>
+              </button>
               <span
                 className={`cw-meta-chip ${liveReachable ? 'cw-meta-chip--live' : 'cw-meta-chip--warn'}`}
               >
@@ -471,6 +491,9 @@ export function CreditWatchTerminalClient() {
           </div>
 
           <div className="cw-shortcut-hint" aria-label="Terminal keyboard shortcuts">
+            <span>
+              <span className="cw-kbd">⌘K</span> quick jump
+            </span>
             <span>
               <span className="cw-kbd">1</span>–<span className="cw-kbd">7</span> switch sections
             </span>
@@ -1817,6 +1840,15 @@ export function CreditWatchTerminalClient() {
           </div>
         )}
       </div>
+      <CreditWatchCommandPalette
+        open={paletteOpen}
+        overview={overview}
+        onClose={() => setPaletteOpen(false)}
+        onSelectTab={setTab}
+        onSelectProviderOpinion={openProviderOpinion}
+        onSelectProviderDesk={openDeskForProvider}
+        onSelectPublication={openPublication}
+      />
     </main>
   );
 }

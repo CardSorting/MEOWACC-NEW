@@ -1227,7 +1227,7 @@ fn sharded_glxb_v2_curated_and_event_export_roundtrip() {
         .export_curated_sharded_jsonb(&out_dir, 4)
         .expect("export sharded glxb bundle");
     assert_eq!(manifest.format, "GLXB_V2");
-    assert_eq!(manifest.curated_shards.len(), 11);
+    assert_eq!(manifest.curated_shards.len(), 12);
     assert!(manifest
         .curated_shards
         .iter()
@@ -1237,6 +1237,10 @@ fn sharded_glxb_v2_curated_and_event_export_roundtrip() {
         .iter()
         .any(|s| s.route == "categories"));
     assert!(manifest.curated_shards.iter().any(|s| s.route == "methods"));
+    assert!(manifest
+        .curated_shards
+        .iter()
+        .any(|s| s.route == "creditwatch"));
     assert_eq!(manifest.event_shard_count, 4);
     assert_eq!(manifest.observed_turns, 16);
     assert!(

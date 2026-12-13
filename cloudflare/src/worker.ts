@@ -511,6 +511,7 @@ export default {
           resp.headers.get("x-meowacc-telemetry-mutated") === "1"
         ) {
           await purgeMarketEdgeCache(env.MANIFEST_CACHE);
+          await purgeCreditWatchEdgeCache(env.MANIFEST_CACHE);
         }
       } else {
         resp = Response.json(
@@ -524,6 +525,11 @@ export default {
       (request.method === "GET" || request.method === "HEAD")
     ) {
       resp = await handleMarketEdgeRequest(request, url, env);
+    } else if (
+      url.pathname.startsWith("/api/creditwatch/v1/") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      resp = await handleCreditWatchEdgeRequest(request, url, env);
     } else if (url.pathname.startsWith("/api/")) {
       if (env.MEOWACC_CONTAINER) {
         const id = env.MEOWACC_CONTAINER.idFromName("primary");
@@ -537,6 +543,13 @@ export default {
             url.pathname === "/api/rankings/sync-heav3ns")
         ) {
           await purgeMarketEdgeCache(env.MANIFEST_CACHE);
+          await purgeCreditWatchEdgeCache(env.MANIFEST_CACHE);
+        } else if (
+          resp.ok &&
+          request.method === "POST" &&
+          url.pathname.startsWith("/api/creditwatch/v1/")
+        ) {
+          await purgeCreditWatchEdgeCache(env.MANIFEST_CACHE);
         }
         if (
           resp.status >= 500 &&
@@ -612,6 +625,7 @@ export default {
               expirationTtl: 1800,
             }).catch(() => {});
             await purgeMarketEdgeCache(env.MANIFEST_CACHE);
+            await purgeCreditWatchEdgeCache(env.MANIFEST_CACHE);
           }
         }
       }
@@ -795,6 +809,116 @@ async function handleMarketEdgeRequest(
   }
   const hdrs = new Headers(upstream.headers);
   hdrs.set("x-market-cache", "BYPASS");
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: hdrs,
+  });
+}
+
+const CREDITWATCH_EPOCH_KEY = "creditwatch:v1:epoch";
+let localCreditWatchEpochSeq = 0;
+
+/**
+ * O(1) atomic edge cache invalidation across every `/api/creditwatch/v1/*` GET route
+ * (overview, providers, methodology, publications, comparative, surveillance, and SVG badges)
+ * whenever a committee action, CreditWatch update, evidence filing, or telemetry ingest mutates state.
+ */
+async function purgeCreditWatchEdgeCache(kv?: KVNamespaceLike): Promise<void> {
+  if (!kv) return;
+  localCreditWatchEpochSeq += 1;
+  const nextEpoch = `${Date.now()}-${localCreditWatchEpochSeq}`;
+  await kv.put(CREDITWATCH_EPOCH_KEY, nextEpoch, { expirationTtl: 86_400 }).catch(() => {});
+}
+
+async function handleCreditWatchEdgeRequest(
+  request: Request,
+  url: URL,
+  env: Env
+): Promise<Response> {
+  const isHead = request.method === "HEAD";
+  const epoch = env.MANIFEST_CACHE
+    ? ((await env.MANIFEST_CACHE.get(CREDITWATCH_EPOCH_KEY).catch(() => null)) ?? "0")
+    : "0";
+  const cacheKey = `creditwatch:v1:e${epoch}:${url.pathname}${url.search}`;
+  const isBadge = url.pathname.startsWith("/api/creditwatch/v1/badge/");
+  const isMethodology = url.pathname === "/api/creditwatch/v1/methodology";
+  const cacheControl =
+    isBadge || isMethodology
+      ? "public, max-age=60, stale-while-revalidate=300"
+      : "public, max-age=10, must-revalidate";
+
+  if (!isHead && env.MANIFEST_CACHE) {
+    const rawCached = await env.MANIFEST_CACHE.get(cacheKey).catch(() => null);
+    if (rawCached) {
+      let body = rawCached;
+      let etag: string | null = null;
+      let contentType = isBadge
+        ? "image/svg+xml; charset=utf-8"
+        : "application/json; charset=utf-8";
+      try {
+        const parsed = JSON.parse(rawCached) as Partial<CachedMarketEnvelope>;
+        if (typeof parsed.body === "string") {
+          body = parsed.body;
+          etag = parsed.etag ?? null;
+          if (parsed.contentType) contentType = parsed.contentType;
+        }
+      } catch {
+        // Legacy raw string cache entry
+      }
+
+      const inm = normalizeEtagValue(request.headers.get("if-none-match"));
+      if (etag && inm && inm === normalizeEtagValue(etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag,
+            "cache-control": cacheControl,
+            "x-creditwatch-cache": "HIT",
+            "x-meowacc-schema": "meowacc.creditwatch/v1",
+          },
+        });
+      }
+
+      const hdrs = new Headers({
+        "content-type": contentType,
+        "cache-control": cacheControl,
+        "x-creditwatch-cache": "HIT",
+        "x-meowacc-schema": "meowacc.creditwatch/v1",
+      });
+      if (etag) hdrs.set("etag", etag);
+      return new Response(body, { status: 200, headers: hdrs });
+    }
+  }
+
+  if (!env.MEOWACC_CONTAINER) {
+    return Response.json(
+      { error: "backend_container_not_configured", path: url.pathname },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
+
+  const id = env.MEOWACC_CONTAINER.idFromName("primary");
+  const stub = env.MEOWACC_CONTAINER.get(id);
+  const upstream = await stub.fetch(request);
+  if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
+    const body = await upstream.text();
+    const etag = upstream.headers.get("etag");
+    const contentType =
+      upstream.headers.get("content-type") ??
+      (isBadge ? "image/svg+xml; charset=utf-8" : "application/json; charset=utf-8");
+    if (body.length > 0 && body.length <= 2_000_000) {
+      const envelope: CachedMarketEnvelope = { body, etag, contentType };
+      await env.MANIFEST_CACHE.put(cacheKey, JSON.stringify(envelope), {
+        expirationTtl: isBadge || isMethodology ? 60 : 20,
+      }).catch(() => {});
+    }
+    const hdrs = new Headers(upstream.headers);
+    hdrs.set("x-creditwatch-cache", "MISS");
+    return new Response(body, { status: 200, headers: hdrs });
+  }
+  const hdrs = new Headers(upstream.headers);
+  hdrs.set("x-creditwatch-cache", "BYPASS");
   return new Response(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
