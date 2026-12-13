@@ -56,6 +56,12 @@ function protocolDisplayName(proto: string): string {
     case 'openai_compatible':
     case 'open_ai_compatible':
       return 'OpenAI-Compatible Chat';
+    case 'local_open_ai':
+    case 'local_openai':
+      return 'Local OpenAI-Compatible';
+    case 'custom_open_ai':
+    case 'custom_openai':
+      return 'Custom OpenAI-Compatible';
     case 'anthropic_messages':
       return 'Anthropic Messages API';
     case 'gemini_generate':

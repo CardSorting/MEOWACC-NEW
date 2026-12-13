@@ -48,8 +48,30 @@ pub async fn serve_nextjs_static_handler(
     (StatusCode::NOT_FOUND, "Not Found").into_response()
 }
 
+fn percent_decode_path(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 fn sanitize_relative_path(raw: &str) -> Option<String> {
-    let trimmed = raw.trim_start_matches('/');
+    let decoded = percent_decode_path(raw)?;
+    let trimmed = decoded.trim_start_matches('/');
     if trimmed.contains('\\') || trimmed.contains('\0') {
         return None;
     }
@@ -153,5 +175,32 @@ fn detect_content_type(path: &Path) -> &'static str {
         "ico" => "image/x-icon",
         "jsonb" | "glxb" => "application/octet-stream",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_relative_path;
+
+    #[test]
+    fn percent_decodes_nextjs_dynamic_route_chunks_safely() {
+        assert_eq!(
+            sanitize_relative_path("/_next/static/chunks/app/models/%5Bslug%5D/page-abc.js")
+                .as_deref(),
+            Some("_next/static/chunks/app/models/[slug]/page-abc.js")
+        );
+        assert_eq!(
+            sanitize_relative_path("/_next/static/chunks/app/providers/%5Bid%5D/page-xyz.js")
+                .as_deref(),
+            Some("_next/static/chunks/app/providers/[id]/page-xyz.js")
+        );
+    }
+
+    #[test]
+    fn rejects_encoded_traversal_null_and_backslash_paths() {
+        assert!(sanitize_relative_path("/%2e%2e/secret.txt").is_none());
+        assert!(sanitize_relative_path("/foo/%2e%2e/bar").is_none());
+        assert!(sanitize_relative_path("/foo%00bar.js").is_none());
+        assert!(sanitize_relative_path("/foo%5cbar.js").is_none());
     }
 }

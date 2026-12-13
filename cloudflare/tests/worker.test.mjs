@@ -564,7 +564,7 @@ test("worker caches /api/creditwatch/v1/* in MANIFEST_CACHE KV with ETag 304 and
 });
 
 test("static asset _headers and attachSecurityHeaders enforce clickjacking, MIME, HSTS, and Permissions-Policy headers", async () => {
-  const headersPath = path.resolve(rootDir, "frontend/public/_headers");
+  const headersPath = path.resolve("frontend/public/_headers");
   const headersTxt = fs.readFileSync(headersPath, "utf8");
   assert.match(headersTxt, /X-Frame-Options:\s*DENY/i);
   assert.match(headersTxt, /X-Content-Type-Options:\s*nosniff/i);

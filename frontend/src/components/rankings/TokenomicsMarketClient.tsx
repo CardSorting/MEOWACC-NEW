@@ -1411,13 +1411,13 @@ export function TokenomicsMarketClient() {
                   <tr>
                     <td colSpan={visibleColCount} className="cmc-empty">
                       <h3>
-                        {baseRows.length === 0 && windowFilter !== 'all'
-                          ? `No turns observed in the ${windowFilter} window`
+                        {baseRows.length === 0 && activeWindow !== 'all'
+                          ? `No turns observed in the ${activeWindow} window`
                           : 'No models match this filter'}
                       </h3>
                       <p>
-                        {baseRows.length === 0 && windowFilter !== 'all'
-                          ? `No HEAV3NS-MICRO telemetry receipts were recorded within the last ${windowFilter}. Switch to All-Time to inspect the full verified ledger.`
+                        {baseRows.length === 0 && activeWindow !== 'all'
+                          ? `No HEAV3NS-MICRO telemetry receipts were recorded within the last ${activeWindow}. Switch to All-Time to inspect the full verified ledger.`
                           : category === 'watchlist'
                             ? 'Star any model row to pin it to your personal tokenomics watchlist.'
                             : 'Clear your search or category filter to view all observed HEAV3NS-MICRO models.'}
@@ -1426,14 +1426,14 @@ export function TokenomicsMarketClient() {
                         type="button"
                         className="cmc-action-btn cmc-action-btn--pink"
                         onClick={() => {
-                          if (baseRows.length === 0 && windowFilter !== 'all') {
-                            startTransition(() => setWindowFilter('all'));
+                          if (baseRows.length === 0 && activeWindow !== 'all') {
+                            startTransition(() => setActiveWindow('all'));
                           }
                           setCategory('all');
                           setSearchQuery('');
                         }}
                       >
-                        {baseRows.length === 0 && windowFilter !== 'all'
+                        {baseRows.length === 0 && activeWindow !== 'all'
                           ? 'Switch to All-Time window'
                           : `Show all ${baseRows.length} ${granularity === 'assets' ? 'models' : 'venues'}`}
                       </button>

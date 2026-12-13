@@ -281,7 +281,7 @@ export function GlobalConverterClient() {
 
           {(fastestRow || maxMetered) && (
             <div className="cmc-plate__foot" style={{ marginTop: 10 }}>
-              {fastestRow && (
+              {fastestRow && fastestRow.waitHours != null && (
                 <span>
                   Fastest Finish:{' '}
                   <strong>
