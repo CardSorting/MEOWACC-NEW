@@ -32,6 +32,12 @@ async function main() {
     '/',
     '/providers',
     '/harnesses',
+    '/harnesses/trends',
+    '/harnesses/trends/frontier',
+    '/harnesses/trends/latency',
+    '/harnesses/trends/cache',
+    '/harnesses/trends/volume',
+    '/harnesses/trends/ecosystem',
     '/harnesses/heav3ns-code',
     '/harnesses/claude-code',
     '/providers/openai',
@@ -176,6 +182,37 @@ async function main() {
   ) {
     throw new Error(
       `/api/market/v1/harnesses failed strict check: observed=${harnessesJson.observed_harnesses}, total=${harnessesJson.harnesses?.length}`,
+    );
+  }
+
+  const harnessTrendsResp = await assertOk('/api/market/v1/harnesses/trends');
+  const harnessTrendsEtag = harnessTrendsResp.headers.get('etag');
+  const harnessTrendsJson = await harnessTrendsResp.json();
+  if (
+    harnessTrendsJson.schema !== 'meowacc.market.harness_trends/v1' ||
+    !Array.isArray(harnessTrendsJson.trends) ||
+    harnessTrendsJson.trends.length !== 5 ||
+    (harnessTrendsJson.telemetry_sources?.observed_harnesses ?? 0) === 0
+  ) {
+    throw new Error(
+      `/api/market/v1/harnesses/trends failed strict check: trends=${harnessTrendsJson.trends?.length}, observed=${harnessTrendsJson.telemetry_sources?.observed_harnesses}`,
+    );
+  }
+  if (harnessTrendsEtag) {
+    await assertOk('/api/market/v1/harnesses/trends', {
+      headers: { 'If-None-Match': harnessTrendsEtag },
+      expectStatus: 304,
+    });
+  }
+  const frontierTrendResp = await assertOk('/api/market/v1/harnesses/trends/frontier');
+  const frontierTrendJson = await frontierTrendResp.json();
+  if (
+    frontierTrendJson.active_trend !== 'frontier' ||
+    !Array.isArray(frontierTrendJson.trends) ||
+    frontierTrendJson.trends.length !== 1
+  ) {
+    throw new Error(
+      `/api/market/v1/harnesses/trends/frontier invalid payload: active=${frontierTrendJson.active_trend}`,
     );
   }
 

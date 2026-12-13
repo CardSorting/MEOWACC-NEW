@@ -28,9 +28,9 @@ const FOOTER_GROUPS: FooterGroup[] = [
   },
   {
     id: 'footer-directory',
-    heading: 'Exchanges & Signals',
+    heading: 'Providers & Signals',
     links: [
-      { label: 'Provider exchanges (65)', href: '/providers' },
+      { label: 'Providers (65)', href: '/providers' },
       { label: 'Coding harnesses', href: '/harnesses' },
       { label: 'Tokenomics categories', href: '/categories' },
       { label: 'Wire protocols & runtimes', href: '/protocols' },

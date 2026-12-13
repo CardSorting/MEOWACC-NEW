@@ -9,7 +9,7 @@ import { SearchIcon } from './TokenomicsPrimitives';
 
 interface OmniboxItem {
   id: string;
-  group: 'Models' | 'Provider Exchanges' | 'Coding Harnesses' | 'Navigation';
+  group: 'Models' | 'Providers' | 'Coding Harnesses' | 'Navigation';
   title: string;
   badge: string;
   subtitle: string;
@@ -74,7 +74,7 @@ export function MarketOmnibox({
       })),
       ...exchanges.map((ex) => ({
         id: `ex-${ex.id}`,
-        group: 'Provider Exchanges' as const,
+        group: 'Providers' as const,
         title: ex.display_name,
         badge: ex.observed_live ? `Live #${ex.rank_exchange}` : ex.billing_hint,
         subtitle: ex.observed_live
@@ -106,10 +106,19 @@ export function MarketOmnibox({
         keywords: 'harnesses mcp claude code cursor codex cli windsurf cline roo aider opencode sync',
       },
       {
+        id: 'nav-harness-trends',
+        group: 'Navigation',
+        title: 'Harness Pareto Trends & Frontiers',
+        badge: '5 Trends',
+        subtitle: '/harnesses/trends · Dedicated Pareto charts for cost, latency, KV-cache, yield & portability',
+        href: '/harnesses/trends',
+        keywords: 'harnesses trends pareto frontier scatter cost latency cache volume portability i18n',
+      },
+      {
         id: 'nav-providers',
         group: 'Navigation',
-        title: 'Provider Exchanges Hub',
-        badge: `${exchanges.length} venues`,
+        title: 'Providers Hub',
+        badge: `${exchanges.length} providers`,
         subtitle: '/providers · Ranked AI labs, routers, and local runtimes',
         href: '/providers',
         keywords: 'providers exchanges venues directory hub labs routers local',
@@ -191,7 +200,7 @@ export function MarketOmnibox({
         group: 'Navigation',
         title: 'AI Tokenomics Market Heatmap',
         badge: 'Treemap',
-        subtitle: '/heatmap · Proportional market cap & ship-rate treemap of models and exchanges',
+        subtitle: '/heatmap · Proportional market cap & ship-rate treemap of models and providers',
         href: '/heatmap',
         keywords: 'heatmap treemap map visual market cap blocks overview',
       },
@@ -243,7 +252,7 @@ export function MarketOmnibox({
       {
         id: 'nav-compare',
         group: 'Navigation',
-        title: 'Compare Models & Provider Exchanges',
+        title: 'Compare Models & Providers',
         badge: 'Head-to-Head',
         subtitle: '/compare · Side-by-side Verified Cap, ship %, cache & workday latency',
         href: '/compare',
@@ -273,7 +282,7 @@ export function MarketOmnibox({
     if (!q) {
       return [
         ...all.filter((i) => i.group === 'Models').slice(0, 5),
-        ...all.filter((i) => i.group === 'Provider Exchanges').slice(0, 6),
+        ...all.filter((i) => i.group === 'Providers').slice(0, 6),
         ...all.filter((i) => i.group === 'Navigation'),
       ];
     }
@@ -293,7 +302,7 @@ export function MarketOmnibox({
         type="button"
         className="cmc-omni-trigger"
         onClick={() => setOpen(true)}
-        aria-label="Search models and 65 provider exchanges (Command+K)"
+        aria-label="Search models and 65 providers (Command+K)"
       >
         <SearchIcon />
         <span>Search 65 providers &amp; models…</span>
@@ -305,7 +314,7 @@ export function MarketOmnibox({
           className="cmc-omni-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Search AI models and provider exchanges"
+          aria-label="Search AI models and providers"
           onClick={() => setOpen(false)}
         >
           <div className="cmc-omni-dialog" onClick={(e) => e.stopPropagation()}>
@@ -341,7 +350,7 @@ export function MarketOmnibox({
 
             <div className="cmc-omni-list" role="listbox">
               {items.length === 0 ? (
-                <div className="cmc-omni-empty">No matching models or provider exchanges.</div>
+                <div className="cmc-omni-empty">No matching models or providers.</div>
               ) : (
                 items.map((item, idx) => (
                   <button

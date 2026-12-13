@@ -3446,3 +3446,361 @@ async fn mcp_oauth21_pkce_dynamic_registration_tier_gate_and_revocation_work() {
         .unwrap();
     assert_eq!(after_rev.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn harness_trends_api_and_mcp_reflect_live_captured_multi_harness_telemetry() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = StudioService::with_telemetry_config(
+        Arc::new(D1Ledger::open(dir.path().join("d1")).unwrap()),
+        Arc::new(R2ObjectStore::open(dir.path().join("r2")).unwrap()),
+        Arc::new(MockReleaseClient::with_manifest(
+            meowacc::core::studio_service::pinned_heav3ns_code_fallback(),
+        )),
+        Arc::new(LocalRateLimitCoordinator::new(
+            Duration::from_secs(60),
+            1000,
+        )),
+        TelemetryKernelConfig::default(),
+    );
+    let now_ms = chrono::Utc::now().timestamp_millis() as u64;
+
+    // 1. Native HEAV3NS-CODE telemetry (metered, fast, high cache hit, high ship rate -> Pareto frontier)
+    let mut native_ev = sample_event(
+        "ev-trend-native-1",
+        now_ms - 45_000,
+        "anthropic",
+        "claude-sonnet-4.5",
+        true,
+    );
+    native_ev.harness = "heav3ns-code".to_string();
+    native_ev.classification_source = "native_glxb".to_string();
+    native_ev.tokens.billing_kind = meowacc::domain::BillingKind::Metered;
+    native_ev.tokens.estimated_usd = Some(0.04);
+    native_ev.tokens.prompt_tokens = 40_000;
+    native_ev.tokens.cached_prompt_tokens = 32_000;
+    native_ev.tokens.completion_tokens = 2_000;
+    native_ev.execution.duration_ms = 2_400;
+    service.telemetry().ingest_batch(vec![native_ev]);
+
+    // 2. Provision authenticated Studio MCP token and ingest external harnesses via POST /mcp
+    let studio_sess = service
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "trends-mcp@meowacc.test".to_string(),
+            display_name: "Trends MCP Tester".to_string(),
+            password: "StrongPassword!123".to_string(),
+            workspace_name: Some("Trends Lab".to_string()),
+            tier: meowacc::domain::AccountTier::Studio,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: false,
+        })
+        .expect("signup");
+    let principal = service
+        .authenticate_token(&studio_sess.bearer_token, false)
+        .expect("principal");
+    let mcp_token = service
+        .auth_issue_scoped_token(
+            &principal,
+            meowacc::domain::CreateScopedTokenRequest {
+                label: "Trends Sync".to_string(),
+                scopes: Some(vec![
+                    "mcp:connect".to_string(),
+                    "mcp:read".to_string(),
+                    "telemetry:ingest".to_string(),
+                ]),
+                expires_in_days: Some(30),
+            },
+        )
+        .expect("scoped token")
+        .bearer_token;
+
+    let app = build_router(service);
+
+    // MCP Harness A: Claude Code — higher cost ($0.18 via `cost_usd` alias), slower, lower cache -> dominated on frontier
+    let mcp_claude = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {mcp_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "harness": "claude-code",
+                                "provider": "anthropic",
+                                "model": "claude-opus-4-6",
+                                "prompt_tokens": 80000,
+                                "cached_prompt_tokens": 16000,
+                                "completion_tokens": 3000,
+                                "duration_ms": 9500,
+                                "cost_usd": 0.18,
+                                "outcome": "completed",
+                                "lines_added": 45
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_claude.status(), StatusCode::OK);
+
+    // MCP Harness B: Codex CLI — ultra-cheap ($0.015), fast, strong ship rate -> Pareto frontier leader at low cost
+    let mcp_codex = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {mcp_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 11,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "harness": "codex-cli",
+                                "provider": "openai",
+                                "model": "gpt-6-luna",
+                                "prompt_tokens": 25000,
+                                "cached_prompt_tokens": 15000,
+                                "completion_tokens": 1500,
+                                "duration_ms": 1800,
+                                "estimated_usd": 0.015,
+                                "outcome": "completed",
+                                "lines_added": 30
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_codex.status(), StatusCode::OK);
+
+    // MCP Harness C: Aider on local Ollama ($0 local_no_bill)
+    let mcp_aider = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {mcp_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 12,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "harness": "aider",
+                                "provider": "ollama",
+                                "model": "qwen2.5-coder:32b",
+                                "prompt_tokens": 18000,
+                                "cached_prompt_tokens": 9000,
+                                "completion_tokens": 1200,
+                                "duration_ms": 4200,
+                                "billing_kind": "local_no_bill",
+                                "outcome": "completed",
+                                "lines_added": 18
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_aider.status(), StatusCode::OK);
+
+    // 3. Query GET /api/market/v1/harnesses/trends (all 5 trends + live capture sources)
+    let hub_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/harnesses/trends")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hub_resp.status(), StatusCode::OK);
+    let etag = hub_resp
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
+    let hub_json = body_json(hub_resp).await;
+
+    assert_eq!(hub_json["schema"], "meowacc.market.harness_trends/v1");
+    assert_eq!(hub_json["trends"].as_array().unwrap().len(), 5);
+    assert_eq!(hub_json["telemetry_sources"]["native_glxb_turns"], 1);
+    assert_eq!(hub_json["telemetry_sources"]["mcp_turns"], 3);
+    assert_eq!(hub_json["telemetry_sources"]["observed_harnesses"], 4);
+    assert_eq!(hub_json["telemetry_sources"]["metered_harnesses"], 3);
+    assert_eq!(hub_json["telemetry_sources"]["local_free_harnesses"], 1);
+
+    // Verify ETag 304 Not Modified on /api/market/v1/harnesses/trends
+    let not_mod = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/harnesses/trends")
+                .header("if-none-match", etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(not_mod.status(), StatusCode::NOT_MODIFIED);
+
+    // Verify per-harness real captured cost_per_turn_usd, billing_mode, telemetry_channels & pair matrix
+    let harnesses = hub_json["harnesses"].as_array().unwrap();
+    let hc = harnesses
+        .iter()
+        .find(|h| h["id"] == "heav3ns-code")
+        .unwrap();
+    assert_eq!(hc["billing_mode"], "metered");
+    assert!((hc["cost_per_turn_usd"].as_f64().unwrap() - 0.04).abs() < 1e-6);
+    assert_eq!(hc["telemetry_channels"], json!(["native_glxb"]));
+    assert_eq!(hc["provider_model_matrix"][0]["p95_ms"], 2400);
+    assert!(
+        (hc["provider_model_matrix"][0]["cost_per_turn_usd"]
+            .as_f64()
+            .unwrap()
+            - 0.04)
+            .abs()
+            < 1e-6
+    );
+
+    let cc = harnesses.iter().find(|h| h["id"] == "claude-code").unwrap();
+    assert_eq!(cc["billing_mode"], "metered");
+    assert!((cc["cost_per_turn_usd"].as_f64().unwrap() - 0.18).abs() < 1e-6);
+    assert_eq!(cc["telemetry_channels"], json!(["mcp_streamable_http"]));
+
+    let aider = harnesses.iter().find(|h| h["id"] == "aider").unwrap();
+    assert_eq!(aider["billing_mode"], "local_no_bill");
+    assert_eq!(aider["cost_per_turn_usd"].as_f64().unwrap(), 0.0);
+
+    // 4. Query focused GET /api/market/v1/harnesses/trends/frontier
+    let frontier_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/harnesses/trends/frontier")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(frontier_resp.status(), StatusCode::OK);
+    let frontier_json = body_json(frontier_resp).await;
+    assert_eq!(frontier_json["active_trend"], "frontier");
+    assert_eq!(frontier_json["trends"].as_array().unwrap().len(), 1);
+    let frontier_ids: Vec<&str> = frontier_json["trends"][0]["pareto_frontier_harness_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(frontier_ids.contains(&"codex-cli"));
+    assert!(frontier_ids.contains(&"heav3ns-code"));
+    assert!(
+        !frontier_ids.contains(&"claude-code"),
+        "expensive lower-velocity harness must be dominated on Pareto frontier: {frontier_ids:?}"
+    );
+
+    // 5. Unknown trend slug returns 404
+    let bad_trend = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/market/v1/harnesses/trends/does-not-exist")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_trend.status(), StatusCode::NOT_FOUND);
+
+    // 6. MCP `get_harness_trends` tool & `meowacc://rankings/harnesses/trends` resource
+    let mcp_trends = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {mcp_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 20,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "get_harness_trends",
+                            "arguments": { "trend": "latency", "window": "all" }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_trends.status(), StatusCode::OK);
+    let mcp_trends_json = body_json(mcp_trends).await;
+    let tool_text = mcp_trends_json["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    let parsed_tool: serde_json::Value = serde_json::from_str(tool_text).unwrap();
+    assert_eq!(parsed_tool["active_trend"], "latency");
+    assert_eq!(parsed_tool["telemetry_sources"]["mcp_turns"], 3);
+
+    let mcp_res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {mcp_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 21,
+                        "method": "resources/read",
+                        "params": { "uri": "meowacc://rankings/harnesses/trends" }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mcp_res.status(), StatusCode::OK);
+    let mcp_res_json = body_json(mcp_res).await;
+    let res_text = mcp_res_json["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap();
+    let parsed_res: serde_json::Value = serde_json::from_str(res_text).unwrap();
+    assert_eq!(parsed_res["schema"], "meowacc.market.harness_trends/v1");
+    assert_eq!(parsed_res["trends"].as_array().unwrap().len(), 5);
+}

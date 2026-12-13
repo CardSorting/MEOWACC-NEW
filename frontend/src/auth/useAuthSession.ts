@@ -16,6 +16,44 @@ import {
   SignupPayload,
 } from './types';
 
+export const AUTH_SESSION_EVENT = 'meowacc:auth-changed';
+
+export function notifyAuthSessionChanged(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(AUTH_SESSION_EVENT));
+}
+
+let inFlightSessionSnapshot: Promise<Partial<AuthSessionState> | null> | null = null;
+
+/**
+ * Deduplicates simultaneous `/api/auth/session` probes (e.g. StudioHeader + page client mounting together).
+ */
+export async function fetchAuthSessionSnapshot(): Promise<Partial<AuthSessionState> | null> {
+  if (inFlightSessionSnapshot) {
+    return inFlightSessionSnapshot;
+  }
+  const pending = (async () => {
+    try {
+      const resp = await fetch('/api/auth/session', {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const ct = resp.headers.get('content-type') || '';
+      if (!resp.ok || !ct.includes('application/json')) {
+        return null;
+      }
+      return (await resp.json()) as Partial<AuthSessionState>;
+    } catch {
+      return null;
+    }
+  })().finally(() => {
+    inFlightSessionSnapshot = null;
+  });
+  inFlightSessionSnapshot = pending;
+  return pending;
+}
+
 export function syncAccountSettingsToLocal(settings: AccountSettings) {
   if (typeof window === 'undefined') return;
   try {
@@ -115,44 +153,35 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
   }, []);
 
   const refresh = useCallback(async () => {
-    try {
-      const resp = await fetch('/api/auth/session', {
-        credentials: 'include',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      });
-      const ct = resp.headers.get('content-type') || '';
-      if (!resp.ok || !ct.includes('application/json')) {
-        throw new Error('backend-unavailable');
-      }
-      const data = (await resp.json()) as Partial<AuthSessionState>;
-      setMode('live');
-      if (data.authenticated && data.account) {
-        const next: AuthSessionState = {
-          authenticated: true,
-          account: data.account,
-          active_org_id: data.active_org_id ?? data.account.active_org_id,
-          role: data.role ?? data.account.role,
-          permissions: data.permissions ?? [],
-          workspaces: data.workspaces ?? [],
-          session_id: data.session_id ?? null,
-          tier_subscribed: data.tier_subscribed,
-          subscription_status: data.subscription_status,
-          onboarding_completed: data.onboarding_completed,
-          onboarding_stage: data.onboarding_stage,
-        };
-        setSession(next);
-        syncAccountSettingsToLocal(data.account.settings);
-        if (autoFetchSecurityLists) {
-          await fetchSecurityListsLive();
-        }
-      } else {
-        setSession(EMPTY_SESSION);
-        setSessions([]);
-        setTokens([]);
-      }
-    } catch {
+    const data = await fetchAuthSessionSnapshot();
+    if (!data) {
       setMode('offline');
+      setSession(EMPTY_SESSION);
+      setSessions([]);
+      setTokens([]);
+      return;
+    }
+    setMode('live');
+    if (data.authenticated && data.account) {
+      const next: AuthSessionState = {
+        authenticated: true,
+        account: data.account,
+        active_org_id: data.active_org_id ?? data.account.active_org_id,
+        role: data.role ?? data.account.role,
+        permissions: data.permissions ?? [],
+        workspaces: data.workspaces ?? [],
+        session_id: data.session_id ?? null,
+        tier_subscribed: data.tier_subscribed,
+        subscription_status: data.subscription_status,
+        onboarding_completed: data.onboarding_completed,
+        onboarding_stage: data.onboarding_stage,
+      };
+      setSession(next);
+      syncAccountSettingsToLocal(data.account.settings);
+      if (autoFetchSecurityLists) {
+        await fetchSecurityListsLive();
+      }
+    } else {
       setSession(EMPTY_SESSION);
       setSessions([]);
       setTokens([]);
@@ -161,6 +190,17 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
 
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onAuthChanged = () => {
+      void refresh();
+    };
+    window.addEventListener(AUTH_SESSION_EVENT, onAuthChanged);
+    return () => {
+      window.removeEventListener(AUTH_SESSION_EVENT, onAuthChanged);
+    };
   }, [refresh]);
 
   const signup = useCallback(
@@ -210,6 +250,7 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
           });
         }
         setNotice('Account created and signed in with an HttpOnly session cookie.');
+        notifyAuthSessionChanged();
         return { ok: true, initialDeskKey: data.initial_org_desk_key };
       } catch {
         setError('Network error while creating account.');
@@ -242,6 +283,7 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
           return false;
         }
         await refresh();
+        notifyAuthSessionChanged();
         setNotice('Signed in securely.');
         return true;
       } catch {
@@ -263,6 +305,7 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
       setSession(EMPTY_SESSION);
       setSessions([]);
       setTokens([]);
+      notifyAuthSessionChanged();
       setNotice('Signed out and session cookie cleared.');
     } finally {
       setBusy(false);
@@ -287,6 +330,7 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
         }
         const data = (await resp.json()) as { desk_key?: string };
         await refresh();
+        notifyAuthSessionChanged();
         setNotice(`Workspace "${payload.name.trim()}" provisioned.`);
         return { ok: true, deskKey: data.desk_key };
       } catch {
@@ -316,6 +360,7 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
           return false;
         }
         await refresh();
+        notifyAuthSessionChanged();
         setNotice('Active workspace updated across all dashboards.');
         return true;
       } catch {
@@ -345,6 +390,7 @@ export function useAuthSession(opts?: { autoFetchSecurityLists?: boolean }): Use
           return false;
         }
         await refresh();
+        notifyAuthSessionChanged();
         setNotice('Profile updated.');
         return true;
       } catch {

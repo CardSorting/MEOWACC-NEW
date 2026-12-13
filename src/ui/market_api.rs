@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::core::StudioService;
+use crate::core::{is_valid_harness_trend_slug, StudioService};
 use crate::domain::{
     classify_harness, classify_provider_and_model, global_ranking_harness_factory,
     global_ranking_provider_factory, infer_billing_kind, BillingKind, HarnessClassificationSignals,
@@ -73,6 +73,14 @@ pub fn market_router() -> Router<StudioService> {
         )
         .route("/api/market/v1/categories", get(market_categories_handler))
         .route("/api/market/v1/harnesses", get(market_harnesses_handler))
+        .route(
+            "/api/market/v1/harnesses/trends",
+            get(market_harness_trends_handler),
+        )
+        .route(
+            "/api/market/v1/harnesses/trends/:trend",
+            get(market_harness_trend_detail_handler),
+        )
         .route(
             "/api/market/v1/harnesses/:id",
             get(market_harness_detail_handler),
@@ -330,6 +338,48 @@ async fn market_harnesses_handler(
         .telemetry()
         .market_harnesses(parse_window(q.window.as_deref()));
     let seed = schedule_etag_seed("harnesses", &payload.window, &payload.schedule);
+    cached_json_response(&headers, &payload, &seed)
+}
+
+async fn market_harness_trends_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let payload = service
+        .telemetry()
+        .market_harness_trends(parse_window(q.window.as_deref()), None);
+    let seed = schedule_etag_seed("harnesses:trends", &payload.window, &payload.schedule);
+    cached_json_response(&headers, &payload, &seed)
+}
+
+async fn market_harness_trend_detail_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Path(trend): Path<String>,
+    Query(q): Query<MarketWindowQuery>,
+) -> Response {
+    let slug = trend.trim().to_ascii_lowercase();
+    if !is_valid_harness_trend_slug(&slug) {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "harness_trend_not_found",
+                "trend": trend,
+                "supported_trends": ["frontier", "latency", "cache", "volume", "ecosystem"],
+                "message": "Unknown harness trend slug."
+            })),
+        )
+            .into_response();
+    }
+    let payload = service
+        .telemetry()
+        .market_harness_trends(parse_window(q.window.as_deref()), Some(&slug));
+    let seed = schedule_etag_seed(
+        &format!("harnesses:trends:{slug}"),
+        &payload.window,
+        &payload.schedule,
+    );
     cached_json_response(&headers, &payload, &seed)
 }
 

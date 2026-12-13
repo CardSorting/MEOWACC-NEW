@@ -13,6 +13,7 @@ mod rankings;
 pub mod sharded_export;
 
 pub use self::kernel::{TelemetryKernel, TelemetryKernelConfig};
+pub use self::market::is_valid_harness_trend_slug;
 pub use self::sharded_export::{
     CuratedShardDescriptor, CuratedShardedBundleManifest, TelemetryShardIngestSummary,
     CURATED_SHARDED_JSONB_SCHEMA_V1,

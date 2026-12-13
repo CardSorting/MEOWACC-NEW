@@ -13,6 +13,9 @@ mod categories;
 mod harnesses;
 mod methods;
 mod snapshot;
+mod trends;
+
+pub use self::trends::is_valid_harness_trend_slug;
 
 use std::collections::BTreeMap;
 

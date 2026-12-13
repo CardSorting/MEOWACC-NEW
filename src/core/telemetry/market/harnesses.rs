@@ -7,7 +7,7 @@ use crate::core::telemetry::kernel::TelemetryKernel;
 use crate::core::telemetry::market::{select_adaptive_chart_series, BucketAccum};
 use crate::domain::{
     canonical_model_display_name, canonical_model_slug, derive_model_ticker,
-    global_ranking_harness_factory, HarnessProviderModelPair, HarnessProviderShare,
+    global_ranking_harness_factory, BillingKind, HarnessProviderModelPair, HarnessProviderShare,
     HarnessTopModel, MarketHarnessSummary, MarketHarnessesResponse, RankingWindow, TelemetryEvent,
     TurnOutcome,
 };
@@ -74,10 +74,15 @@ struct HarnessPairAccum {
     model_ticker: String,
     turns: u64,
     completed_turns: u64,
+    failed_or_undone: u64,
     prompt_tokens: u64,
     cached_tokens: u64,
     completion_tokens: u64,
     verified_lines_changed: u64,
+    metered_usd_total: f64,
+    metered_turns: u64,
+    local_turns: u64,
+    subscription_turns: u64,
     durations_ms: Vec<u64>,
 }
 
@@ -92,6 +97,10 @@ struct HarnessAccum {
     reasoning_tokens: u64,
     verified_lines_changed: u64,
     metered_usd_total: f64,
+    metered_turns: u64,
+    local_turns: u64,
+    subscription_turns: u64,
+    telemetry_channels: BTreeSet<String>,
     durations_ms: Vec<u64>,
     providers: HashMap<String, HarnessProviderAccum>,
     pairs: HashMap<(String, String), HarnessPairAccum>,
@@ -103,6 +112,56 @@ struct HarnessAccum {
     auto_classified_turns: u64,
     first_seen_at_ms: Option<u64>,
     last_seen_at_ms: Option<u64>,
+}
+
+pub(super) fn detect_event_telemetry_channel(ev: &TelemetryEvent) -> &'static str {
+    if ev.runtime_version.starts_with("mcp/") || ev.event_id.starts_with("mcp-") {
+        "mcp_streamable_http"
+    } else if ev.classification_source.eq_ignore_ascii_case("native_glxb")
+        || (ev.classification_source.trim().is_empty()
+            && (ev.harness.trim().is_empty() || ev.harness.eq_ignore_ascii_case("heav3ns-code")))
+    {
+        "native_glxb"
+    } else {
+        "http_ingest"
+    }
+}
+
+fn summarize_billing_mode(
+    metered_turns: u64,
+    local_turns: u64,
+    subscription_turns: u64,
+) -> &'static str {
+    let active_kinds = usize::from(metered_turns > 0)
+        + usize::from(local_turns > 0)
+        + usize::from(subscription_turns > 0);
+    if active_kinds > 1 {
+        "mixed"
+    } else if metered_turns > 0 {
+        "metered"
+    } else if local_turns > 0 {
+        "local_no_bill"
+    } else if subscription_turns > 0 {
+        "subscription"
+    } else {
+        "unknown"
+    }
+}
+
+fn compute_cost_per_turn_usd(
+    metered_usd_total: f64,
+    metered_turns: u64,
+    local_turns: u64,
+    subscription_turns: u64,
+) -> Option<f64> {
+    if metered_turns > 0 && metered_usd_total.is_finite() && metered_usd_total > 0.0 {
+        let mean = metered_usd_total / (metered_turns as f64);
+        Some((mean * 1_000_000.0).round() / 1_000_000.0)
+    } else if local_turns > 0 || subscription_turns > 0 {
+        Some(0.0)
+    } else {
+        None
+    }
 }
 
 fn percentile_u64(sorted: &[u64], pct: f64) -> u64 {
@@ -168,9 +227,30 @@ pub(super) fn build_market_harnesses(
         acc.reasoning_tokens = acc
             .reasoning_tokens
             .saturating_add(ev.tokens.reasoning_tokens);
-        if let Some(usd) = ev.tokens.estimated_usd {
-            if usd.is_finite() && usd >= 0.0 {
-                acc.metered_usd_total += usd;
+        acc.telemetry_channels
+            .insert(detect_event_telemetry_channel(ev).to_string());
+        let ev_metered_usd = ev
+            .tokens
+            .estimated_usd
+            .filter(|usd| usd.is_finite() && *usd >= 0.0);
+        match ev.tokens.billing_kind {
+            BillingKind::LocalNoBill => {
+                acc.local_turns += 1;
+            }
+            BillingKind::Subscription => {
+                acc.subscription_turns += 1;
+            }
+            BillingKind::Metered => {
+                if let Some(usd) = ev_metered_usd {
+                    acc.metered_usd_total += usd;
+                    acc.metered_turns += 1;
+                }
+            }
+            BillingKind::Unknown => {
+                if let Some(usd) = ev_metered_usd.filter(|u| *u > 0.0) {
+                    acc.metered_usd_total += usd;
+                    acc.metered_turns += 1;
+                }
             }
         }
         if ev.execution.duration_ms > 0 {
@@ -227,6 +307,28 @@ pub(super) fn build_market_harnesses(
             pair_acc.completed_turns += 1;
             pair_acc.verified_lines_changed =
                 pair_acc.verified_lines_changed.saturating_add(ev_lines);
+        } else {
+            pair_acc.failed_or_undone += 1;
+        }
+        match ev.tokens.billing_kind {
+            BillingKind::LocalNoBill => {
+                pair_acc.local_turns += 1;
+            }
+            BillingKind::Subscription => {
+                pair_acc.subscription_turns += 1;
+            }
+            BillingKind::Metered => {
+                if let Some(usd) = ev_metered_usd {
+                    pair_acc.metered_usd_total += usd;
+                    pair_acc.metered_turns += 1;
+                }
+            }
+            BillingKind::Unknown => {
+                if let Some(usd) = ev_metered_usd.filter(|u| *u > 0.0) {
+                    pair_acc.metered_usd_total += usd;
+                    pair_acc.metered_turns += 1;
+                }
+            }
         }
         pair_acc.prompt_tokens = pair_acc
             .prompt_tokens
@@ -402,6 +504,12 @@ fn materialize_harness_summary(
             velocity_score: 0.0,
             failure_waste_tax_pct: None,
             metered_usd_total: 0.0,
+            metered_turns: 0,
+            local_turns: 0,
+            subscription_turns: 0,
+            cost_per_turn_usd: None,
+            billing_mode: "unknown".to_string(),
+            telemetry_channels: Vec::new(),
             unique_models_count: 0,
             unique_providers_count: 0,
             top_models: Vec::new(),
@@ -545,18 +653,44 @@ fn materialize_harness_summary(
             };
             pair.durations_ms.sort_unstable();
             let m_p50 = percentile_u64(&pair.durations_ms, 0.50);
+            let m_p95 = percentile_u64(&pair.durations_ms, 0.95);
             let m_speed = if m_p50 == 0 {
                 0.5
             } else {
                 (1.0 - ((m_p50 as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
             };
-            let m_vel = (m_ship * 55.0 + m_cache * 25.0 + m_speed * 20.0).clamp(0.0, 100.0);
+            let m_vel = (((m_ship * 55.0 + m_cache * 25.0 + m_speed * 20.0).clamp(0.0, 100.0))
+                * 10.0)
+                .round()
+                / 10.0;
             let m_cap = ((m_raw as f64) * m_ship * (0.5 + 0.5 * (m_vel / 100.0))).round() as u64;
             let m_share = if raw_token_volume > 0 {
                 ((m_raw as f64 / raw_token_volume as f64) * 1000.0).round() / 10.0
             } else {
                 0.0
             };
+            let m_tokens_per_turn = if pair.turns > 0 {
+                m_raw / pair.turns
+            } else {
+                0
+            };
+            let m_waste = if pair.turns > 0 {
+                Some(((pair.failed_or_undone as f64 / pair.turns as f64) * 1000.0).round() / 10.0)
+            } else {
+                None
+            };
+            let m_cost_per_turn = compute_cost_per_turn_usd(
+                pair.metered_usd_total,
+                pair.metered_turns,
+                pair.local_turns,
+                pair.subscription_turns,
+            );
+            let m_billing = summarize_billing_mode(
+                pair.metered_turns,
+                pair.local_turns,
+                pair.subscription_turns,
+            )
+            .to_string();
             HarnessProviderModelPair {
                 key: format!("{}:{}", pair.provider, pair.model_slug),
                 provider: pair.provider,
@@ -574,6 +708,14 @@ fn materialize_harness_summary(
                 verified_token_cap: m_cap,
                 avg_kv_cache_hit_rate: m_cache,
                 median_p50_ms: m_p50,
+                p95_ms: m_p95,
+                tokens_per_turn: m_tokens_per_turn,
+                velocity_score: m_vel,
+                failure_waste_tax_pct: m_waste,
+                metered_usd_total: (pair.metered_usd_total * 10_000.0).round() / 10_000.0,
+                metered_turns: pair.metered_turns,
+                cost_per_turn_usd: m_cost_per_turn,
+                billing_mode: m_billing,
                 verified_lines_changed: pair.verified_lines_changed,
             }
         })
@@ -643,6 +785,22 @@ fn materialize_harness_summary(
         velocity_score,
         failure_waste_tax_pct,
         metered_usd_total: (acc.metered_usd_total * 10_000.0).round() / 10_000.0,
+        metered_turns: acc.metered_turns,
+        local_turns: acc.local_turns,
+        subscription_turns: acc.subscription_turns,
+        cost_per_turn_usd: compute_cost_per_turn_usd(
+            acc.metered_usd_total,
+            acc.metered_turns,
+            acc.local_turns,
+            acc.subscription_turns,
+        ),
+        billing_mode: summarize_billing_mode(
+            acc.metered_turns,
+            acc.local_turns,
+            acc.subscription_turns,
+        )
+        .to_string(),
+        telemetry_channels: acc.telemetry_channels.into_iter().collect(),
         unique_models_count,
         unique_providers_count,
         top_models,

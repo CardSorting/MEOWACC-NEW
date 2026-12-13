@@ -620,7 +620,7 @@ export function TokenomicsMarketClient() {
                 {pulse.observed_models}
               </span>
               <Link href="/providers" className="cmc-ribbon__k cmc-ribbon__link-inline">
-                / {pulse.factory_providers_count} exchanges
+                / {pulse.factory_providers_count} providers
               </Link>
             </span>
 
@@ -673,7 +673,7 @@ export function TokenomicsMarketClient() {
               {hasLiveData ? `Live · Rev #${schedule.revision}` : `GLXB · Rev #${schedule.revision}`}
             </span>
             <Link href="/providers" className="cmc-ribbon__analytics-link">
-              <span>Exchanges</span>
+              <span>Providers</span>
               <Icon name="arrow-right" />
             </Link>
           </div>
@@ -705,7 +705,7 @@ export function TokenomicsMarketClient() {
                 <span className="cmc-mono">{pulse.total_turns.toLocaleString()}</span> real{' '}
                 <code>HEAV3NS-MICRO</code> turns and{' '}
                 <Link href="/providers" className="cmc-inline-link">
-                  {pulse.factory_providers_count} tracked provider exchanges
+                  {pulse.factory_providers_count} tracked providers
                 </Link>
                 , with <strong>{pulse.blended_ship_rate_pct.toFixed(1)}%</strong> verified ship
                 efficiency and <strong>{pulse.blended_cache_hit_pct.toFixed(1)}%</strong> KV-cache
@@ -757,7 +757,7 @@ export function TokenomicsMarketClient() {
               </button>
 
               <Link href="/providers" className="cmc-action-btn">
-                Provider Exchanges ({pulse.factory_providers_count})
+                Providers ({pulse.factory_providers_count})
               </Link>
 
               <Link href="/analytics" className="cmc-action-btn cmc-action-btn--pink">
@@ -869,7 +869,7 @@ export function TokenomicsMarketClient() {
           {/* Plate 3: Dominance & Billing */}
           <article className="cmc-plate">
             <div className="cmc-plate__head">
-              <h2 className="cmc-plate__title">Exchange Dominance</h2>
+              <h2 className="cmc-plate__title">Provider Dominance</h2>
               <Link href="/providers" className="cmc-plate__badge cmc-plate__badge--neutral cmc-plate__badge-link">
                 {pulse.observed_providers} / {pulse.factory_providers_count} live
               </Link>
@@ -1862,7 +1862,7 @@ export function TokenomicsMarketClient() {
                                       <Icon name="arrow-right" />
                                     </Link>
                                     <Link href={`/providers/${row.providerId}`} className="cmc-drawer__link">
-                                      <span>Exchange Profile</span>
+                                      <span>Provider Profile</span>
                                       <Icon name="arrow-right" />
                                     </Link>
                                     <Link href="/analytics/economics" className="cmc-drawer__link">
@@ -1904,17 +1904,17 @@ export function TokenomicsMarketClient() {
             <div className="cmc-bridge__head">
               <div>
                 <h2 id="cmc-formula-heading">
-                  The Observability Hub for AI Model Tokenomics &amp; Provider Exchanges
+                  The Observability Hub for AI Model Tokenomics &amp; Providers
                 </h2>
                 <p>
                   Every column translates real <code>HEAV3NS-MICRO</code> turn physics into
-                  market-cap discipline—paired with a 65-provider Exchange Directory, cross-provider
+                  market-cap discipline—paired with a 65-Provider Directory, cross-provider
                   arbitrage tracking, and real-time tokenomics charts.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <Link href="/providers" className="cmc-action-btn">
-                  Explore 65 Provider Exchanges
+                  Explore 65 Providers
                 </Link>
                 <Link href="/methodology" className="cmc-action-btn cmc-action-btn--pink">
                   Methodology &amp; Glossary <Icon name="arrow-right" />
@@ -1960,7 +1960,7 @@ export function TokenomicsMarketClient() {
             <div className="cmc-analytics-links" aria-label="Public hub and analytics surfaces">
               <span>Explore Hub:</span>
               <Link href="/providers" className="cmc-analytics-pill">
-                Provider Exchanges (65)
+                Providers (65)
               </Link>
               <Link href="/widgets" className="cmc-analytics-pill">
                 Embeddable SVG Widgets

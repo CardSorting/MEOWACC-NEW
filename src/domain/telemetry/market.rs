@@ -455,6 +455,22 @@ pub struct HarnessProviderModelPair {
     pub verified_token_cap: u64,
     pub avg_kv_cache_hit_rate: f64,
     pub median_p50_ms: u64,
+    #[serde(default)]
+    pub p95_ms: u64,
+    #[serde(default)]
+    pub tokens_per_turn: u64,
+    #[serde(default)]
+    pub velocity_score: f64,
+    #[serde(default)]
+    pub failure_waste_tax_pct: Option<f64>,
+    #[serde(default)]
+    pub metered_usd_total: f64,
+    #[serde(default)]
+    pub metered_turns: u64,
+    #[serde(default)]
+    pub cost_per_turn_usd: Option<f64>,
+    #[serde(default)]
+    pub billing_mode: String,
     pub verified_lines_changed: u64,
 }
 
@@ -503,6 +519,18 @@ pub struct MarketHarnessSummary {
     pub velocity_score: f64,
     pub failure_waste_tax_pct: Option<f64>,
     pub metered_usd_total: f64,
+    #[serde(default)]
+    pub metered_turns: u64,
+    #[serde(default)]
+    pub local_turns: u64,
+    #[serde(default)]
+    pub subscription_turns: u64,
+    #[serde(default)]
+    pub cost_per_turn_usd: Option<f64>,
+    #[serde(default)]
+    pub billing_mode: String,
+    #[serde(default)]
+    pub telemetry_channels: Vec<String>,
 
     pub unique_models_count: usize,
     pub unique_providers_count: usize,
@@ -524,6 +552,48 @@ pub struct MarketHarnessSummary {
     pub first_seen_at_ms: Option<u64>,
     #[serde(default)]
     pub last_seen_at_ms: Option<u64>,
+}
+
+pub const MARKET_HARNESS_TRENDS_SCHEMA_V1: &str = "meowacc.market.harness_trends/v1";
+
+/// Live telemetry capture breakdown across native HEAV3NS-MICRO, MCP, and HTTP ingest paths.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HarnessTrendTelemetrySources {
+    pub total_turns: u64,
+    pub native_glxb_turns: u64,
+    pub mcp_turns: u64,
+    pub http_ingest_turns: u64,
+    pub observed_harnesses: usize,
+    pub observed_pairs: usize,
+    pub metered_harnesses: usize,
+    pub local_free_harnesses: usize,
+}
+
+/// Authoritative server-computed Pareto frontier summary for one dedicated trend lens.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HarnessTrendSummary {
+    pub slug: String,
+    pub default_y: String,
+    pub default_x: String,
+    pub x_better: String,
+    pub y_better: String,
+    pub default_x_scale: String,
+    pub plotted_harnesses: usize,
+    pub plotted_pairs: usize,
+    pub pareto_frontier_harness_ids: Vec<String>,
+    pub pareto_frontier_pair_keys: Vec<String>,
+}
+
+/// Dedicated `/api/market/v1/harnesses/trends` & `/api/market/v1/harnesses/trends/:trend` response.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketHarnessTrendsResponse {
+    pub schema: String,
+    pub window: String,
+    pub schedule: CuratedScheduleMetadata,
+    pub active_trend: Option<String>,
+    pub telemetry_sources: HarnessTrendTelemetrySources,
+    pub trends: Vec<HarnessTrendSummary>,
+    pub harnesses: Vec<MarketHarnessSummary>,
 }
 
 /// Dedicated `/api/market/v1/harnesses` response with ecosystem totals.

@@ -359,6 +359,14 @@ export interface HarnessProviderModelPair {
   verified_token_cap: number;
   avg_kv_cache_hit_rate: number;
   median_p50_ms: number;
+  p95_ms?: number;
+  tokens_per_turn?: number;
+  velocity_score?: number;
+  failure_waste_tax_pct?: number | null;
+  metered_usd_total?: number;
+  metered_turns?: number;
+  cost_per_turn_usd?: number | null;
+  billing_mode?: string;
   verified_lines_changed: number;
 }
 
@@ -400,6 +408,12 @@ export interface MarketHarnessSummary {
   velocity_score: number;
   failure_waste_tax_pct: number | null;
   metered_usd_total: number;
+  metered_turns?: number;
+  local_turns?: number;
+  subscription_turns?: number;
+  cost_per_turn_usd?: number | null;
+  billing_mode?: string;
+  telemetry_channels?: string[];
 
   unique_models_count: number;
   unique_providers_count: number;
@@ -413,6 +427,40 @@ export interface MarketHarnessSummary {
   auto_classified_pct?: number;
   first_seen_at_ms?: number | null;
   last_seen_at_ms?: number | null;
+}
+
+export interface HarnessTrendTelemetrySources {
+  total_turns: number;
+  native_glxb_turns: number;
+  mcp_turns: number;
+  http_ingest_turns: number;
+  observed_harnesses: number;
+  observed_pairs: number;
+  metered_harnesses: number;
+  local_free_harnesses: number;
+}
+
+export interface HarnessTrendSummary {
+  slug: string;
+  default_y: string;
+  default_x: string;
+  x_better: string;
+  y_better: string;
+  default_x_scale: string;
+  plotted_harnesses: number;
+  plotted_pairs: number;
+  pareto_frontier_harness_ids: string[];
+  pareto_frontier_pair_keys: string[];
+}
+
+export interface MarketHarnessTrendsResponse {
+  schema: string;
+  window: string;
+  schedule: CuratedScheduleMetadata;
+  active_trend: string | null;
+  telemetry_sources: HarnessTrendTelemetrySources;
+  trends: HarnessTrendSummary[];
+  harnesses: MarketHarnessSummary[];
 }
 
 export interface MarketSnapshotResponse {

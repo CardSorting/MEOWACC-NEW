@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { Fragment, startTransition, useMemo, useState } from 'react';
+import { Fragment, startTransition, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuthSession } from '@/auth/useAuthSession';
 import { useMarketData } from '@/rankings/useMarketData';
@@ -21,6 +21,12 @@ import {
   HorizontalRankBarChart,
   InteractiveDonutChart,
 } from './MarketChartsPrimitives';
+import { HarnessParetoChart } from './HarnessParetoChart';
+import { HarnessTrendsDirectory } from './HarnessTrendNav';
+import {
+  resolveBrowserTrendsLocale,
+  type TrendsLocale,
+} from '@/rankings/trendsI18n';
 
 type HarnessFilterMode =
   | 'all'
@@ -29,6 +35,7 @@ type HarnessFilterMode =
   | 'ai_ide'
   | 'ide_extension'
   | 'cloud_agent'
+  | 'custom_mcp'
   | 'native_runtime';
 
 type HarnessSortKey =
@@ -100,6 +107,11 @@ export function HarnessesClient() {
   const [sortKey, setSortKey] = useState<HarnessSortKey>('raw_token_volume');
   const [query, setQuery] = useState('');
   const [expandedHarnessId, setExpandedHarnessId] = useState<string | null>('heav3ns-code');
+  const [trendsLocale, setTrendsLocale] = useState<TrendsLocale>('en');
+
+  useEffect(() => {
+    setTrendsLocale(resolveBrowserTrendsLocale());
+  }, []);
 
   // Interactive MCP Sync Studio state
   const [selectedHarnessId, setSelectedHarnessId] = useState<string>('claude-code');
@@ -623,6 +635,9 @@ export function HarnessesClient() {
                 </button>
               ))}
             </div>
+            <Link href="/harnesses/trends" className="cmc-action-btn">
+              Pareto Trends →
+            </Link>
             <a href="#mcp-sync" className="cmc-action-btn cmc-action-btn--pink">
               Connect Your Harness (MCP)
             </a>
@@ -739,6 +754,33 @@ export function HarnessesClient() {
           </div>
         </section>
 
+        {/* Dedicated Harness Pareto Frontier & Separate Trend URLs */}
+        <section className="ht-embed-section" aria-label="Harness Pareto frontier trends">
+          <div className="ht-embed-head">
+            <div>
+              <h2>Harness Pareto Frontier &amp; Dedicated Trend Views</h2>
+              <p>
+                Compare coding harnesses along the Pareto-optimal frontier without chart saturation.
+                Open any dedicated trend URL below for full pedagogy, multi-language formatting, and
+                deep axis exploration.
+              </p>
+            </div>
+            <Link href="/harnesses/trends" className="cmc-action-btn cmc-action-btn--pink">
+              Open Trends Hub →
+            </Link>
+          </div>
+
+          <HarnessParetoChart
+            harnesses={allHarnesses}
+            trendSlug="frontier"
+            locale={trendsLocale}
+            onLocaleChange={setTrendsLocale}
+            compact
+          />
+
+          <HarnessTrendsDirectory locale={trendsLocale} />
+        </section>
+
         {/* Filter Toolbar */}
         <div className="cmc-toolbar">
           <div className="cmc-cat-pills" role="tablist" aria-label="Filter harnesses">
@@ -750,6 +792,7 @@ export function HarnessesClient() {
                 ['ai_ide', 'AI IDEs'],
                 ['ide_extension', 'IDE Extensions'],
                 ['cloud_agent', 'Cloud Agents'],
+                ['custom_mcp', 'Custom MCP'],
                 ['native_runtime', 'Native Runtime'],
               ] as const
             ).map(([id, label]) => (

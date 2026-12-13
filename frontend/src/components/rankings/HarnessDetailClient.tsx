@@ -199,9 +199,17 @@ export function HarnessDetailClient({ harnessId }: { harnessId: string }) {
                 );
               })}
           </div>
-          <Link href="/harnesses" className="cmc-sibling-strip__cta">
-            All {rankingHarnessFactory.catalogGuides().length} Harnesses →
-          </Link>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
+            <Link
+              href={`/harnesses/trends/frontier?q=${encodeURIComponent(guide.displayName)}`}
+              className="cmc-sibling-strip__cta"
+            >
+              Plot on Pareto Frontier →
+            </Link>
+            <Link href="/harnesses" className="cmc-sibling-strip__cta">
+              All {rankingHarnessFactory.catalogGuides().length} Harnesses →
+            </Link>
+          </div>
         </nav>
 
         <div className="cmc-detail-grid">

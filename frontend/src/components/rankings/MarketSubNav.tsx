@@ -9,6 +9,7 @@ export type MarketSubNavSection =
   | 'models'
   | 'providers'
   | 'harnesses'
+  | 'harness_trends'
   | 'categories'
   | 'protocols'
   | 'movers'
@@ -31,7 +32,7 @@ const PRIMARY_ITEMS: Array<{
   label: string;
 }> = [
   { id: 'models', href: '/', label: 'Models' },
-  { id: 'providers', href: '/providers', label: 'Exchanges' },
+  { id: 'providers', href: '/providers', label: 'Providers' },
   { id: 'harnesses', href: '/harnesses', label: 'Harnesses' },
   { id: 'categories', href: '/categories', label: 'Categories' },
   { id: 'protocols', href: '/protocols', label: 'Protocols' },
@@ -48,6 +49,7 @@ const TOOL_ITEMS: Array<{
   label: string;
   desc: string;
 }> = [
+  { id: 'harness_trends', href: '/harnesses/trends', label: 'Harness Trends', desc: 'Pareto frontiers by cost, latency & cache' },
   { id: 'index', href: '/meow10', label: 'MEOW-10 Index', desc: 'Cap-weighted benchmark constituents' },
   { id: 'heatmap', href: '/heatmap', label: 'Market Heatmap', desc: 'Proportional cap & ship treemap' },
   { id: 'signals', href: '/signals', label: 'Quant Signals', desc: 'Arbitrage, inversions & risk audits' },

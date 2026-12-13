@@ -27,7 +27,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::core::StudioService;
+use crate::core::{is_valid_harness_trend_slug, StudioService};
 use crate::domain::{
     canonical_model_slug, classify_harness, classify_provider_and_model,
     global_ranking_harness_factory, infer_billing_kind, sanitize_api_host, validate_zero_pii_event,
@@ -276,6 +276,7 @@ async fn mcp_discovery_handler() -> Response {
             "report_turn_batch",
             "get_harness_rankings",
             "get_harness_detail",
+            "get_harness_trends",
             "classify_harness_context",
             "list_supported_harnesses",
             "get_model_rankings",
@@ -285,6 +286,7 @@ async fn mcp_discovery_handler() -> Response {
         ],
         "resources": [
             "meowacc://rankings/harnesses",
+            "meowacc://rankings/harnesses/trends",
             "meowacc://rankings/models",
             "meowacc://rankings/global"
         ]
@@ -723,6 +725,12 @@ async fn mcp_jsonrpc_handler(
                         "mimeType": "application/json"
                     },
                     {
+                        "uri": "meowacc://rankings/harnesses/trends",
+                        "name": "AI Coding Harness Pareto Frontier Trends",
+                        "description": "Server-computed Pareto frontiers and live capture-channel attribution across cost, latency, KV-cache, verified yield, and multi-model portability.",
+                        "mimeType": "application/json"
+                    },
+                    {
                         "uri": "meowacc://rankings/models",
                         "name": "AI Model Tokenomics Rankings",
                         "description": "Live CoinMarketCap-style Verified Token Cap rankings across canonical AI coding models.",
@@ -904,6 +912,22 @@ fn mcp_tools_schema() -> Value {
                     "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
                 },
                 "required": ["harness"]
+            }
+        },
+        {
+            "name": "get_harness_trends",
+            "description": "Fetch live server-computed Pareto frontiers and telemetry capture breakdown (native HEAV3NS-MICRO, MCP, HTTP ingest) for AI coding harnesses across dedicated trend lenses (frontier, latency, cache, volume, ecosystem).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "trend": {
+                        "type": "string",
+                        "enum": ["frontier", "latency", "cache", "volume", "ecosystem"],
+                        "description": "Optional focused trend slug; omit to return all 5 Pareto trend frontiers."
+                    },
+                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
+                    "include_unobserved": { "type": "boolean", "default": false }
+                }
             }
         },
         {
@@ -1212,7 +1236,10 @@ fn build_turn_event_from_args(
         "local_no_bill" | "local" => BillingKind::LocalNoBill,
         _ => BillingKind::Unknown,
     };
-    let raw_estimated_usd = args.get("estimated_usd").and_then(Value::as_f64);
+    let raw_estimated_usd = args
+        .get("estimated_usd")
+        .or_else(|| args.get("cost_usd"))
+        .and_then(Value::as_f64);
     let billing_kind = infer_billing_kind(&canonical_provider, explicit_billing, raw_estimated_usd);
 
     let prompt_tokens = args
@@ -1235,7 +1262,7 @@ fn build_turn_event_from_args(
     let duration_ms = args.get("duration_ms").and_then(Value::as_u64).unwrap_or(0);
     let ttft_ms = args.get("ttft_ms").and_then(Value::as_u64);
     let estimated_usd = if billing_kind == BillingKind::Metered {
-        args.get("estimated_usd").and_then(Value::as_f64)
+        raw_estimated_usd
     } else {
         None
     };
@@ -1423,6 +1450,40 @@ fn handle_tool_call(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let mut resp = service.telemetry().market_harnesses(win);
+            if !include_unobserved {
+                resp.harnesses.retain(|h| h.observed_live);
+            }
+            tool_text_result(
+                id,
+                serde_json::to_value(resp).unwrap_or_else(|_| json!({})),
+                false,
+            )
+        }
+        "get_harness_trends" => {
+            let win = parse_window_arg(&args);
+            let trend_opt = args
+                .get("trend")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(t) = trend_opt {
+                if !is_valid_harness_trend_slug(t) {
+                    return tool_text_result(
+                        id,
+                        json!({
+                            "error": "unknown_trend",
+                            "trend": t,
+                            "supported_trends": ["frontier", "latency", "cache", "volume", "ecosystem"]
+                        }),
+                        true,
+                    );
+                }
+            }
+            let include_unobserved = args
+                .get("include_unobserved")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let mut resp = service.telemetry().market_harness_trends(win, trend_opt);
             if !include_unobserved {
                 resp.harnesses.retain(|h| h.observed_live);
             }
@@ -1934,6 +1995,12 @@ fn handle_resource_read(service: &StudioService, id: Value, params: &Value) -> R
             serde_json::to_value(service.telemetry().market_harnesses(RankingWindow::All))
                 .unwrap_or_else(|_| json!({}))
         }
+        "meowacc://rankings/harnesses/trends" => serde_json::to_value(
+            service
+                .telemetry()
+                .market_harness_trends(RankingWindow::All, None),
+        )
+        .unwrap_or_else(|_| json!({})),
         "meowacc://rankings/models" => {
             let snap = service.telemetry().market_snapshot(RankingWindow::All);
             json!({

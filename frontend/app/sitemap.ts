@@ -3,6 +3,7 @@ import type { MetadataRoute } from 'next';
 import { rankingProviderFactory } from '@/rankings/factory';
 import { rankingHarnessFactory } from '@/rankings/harnesses';
 import { listCanonicalCatalogModels } from '@/rankings/marketCatalog';
+import { HARNESS_TREND_SLUGS } from '@/rankings/paretoEngine';
 
 export const dynamic = 'force-static';
 
@@ -11,6 +12,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '', priority: 1.0, freq: 'daily' },
     { path: '/providers', priority: 0.95, freq: 'daily' },
     { path: '/harnesses', priority: 0.95, freq: 'daily' },
+    { path: '/harnesses/trends', priority: 0.94, freq: 'daily' },
+    ...HARNESS_TREND_SLUGS.map((slug) => ({
+      path: `/harnesses/trends/${slug}`,
+      priority: 0.92,
+      freq: 'daily' as const,
+    })),
     { path: '/categories', priority: 0.93, freq: 'daily' },
     { path: '/protocols', priority: 0.92, freq: 'daily' },
     { path: '/meow10', priority: 0.93, freq: 'daily' },

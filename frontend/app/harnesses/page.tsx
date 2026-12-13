@@ -5,6 +5,7 @@ import { StudioFooter } from '@/components/studio/StudioFooter';
 import { HarnessesClient } from '@/components/rankings/HarnessesClient';
 import '../rankings/rankings.css';
 import '../rankings/tokenomics-market.css';
+import '../rankings/harness-trends.css';
 
 export const metadata: Metadata = {
   title: 'AI Coding Harness Token Rankings & MCP Sync — MEOW/ACC',
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
 export default function HarnessesPage() {
   return (
     <>
-      <StudioHeader tone="blush" current="rankings" />
+      <StudioHeader tone="blush" current="harnesses" />
       <HarnessesClient />
       <StudioFooter />
     </>
