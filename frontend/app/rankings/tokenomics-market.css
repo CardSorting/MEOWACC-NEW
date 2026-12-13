@@ -3931,3 +3931,462 @@ a.cmc-hbar-label:hover {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* ============================================================================
+   NASDAQ Trading Floor 3-Deck Live Ticker Wall (MEOW/ACC Ink Plate Styling)
+   ============================================================================ */
+.nf-wall {
+  --nf-dur-1: 48s;
+  --nf-dur-2: 64s;
+  --nf-dur-3: 42s;
+  background: #060911;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.22);
+  color: #eef3ff;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+
+.nf-wall.is-flashing {
+  border-bottom-color: rgba(48, 209, 88, 0.65);
+}
+
+.nf-bar {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 6px clamp(14px, 3vw, 28px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.11);
+  background: #070b15;
+}
+
+.nf-bar__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.nf-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(94, 129, 255, 0.14);
+  border: 1px solid rgba(132, 160, 255, 0.34);
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #d6e2ff;
+}
+
+.nf-status.is-live {
+  background: rgba(48, 209, 88, 0.14);
+  border-color: rgba(48, 209, 88, 0.45);
+  color: #a8f8bd;
+}
+
+.nf-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #30d158;
+  animation: nfPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes nfPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.38;
+    transform: scale(0.82);
+  }
+}
+
+.nf-clock {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #a6b4d9;
+}
+
+.nf-bar__stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.71rem;
+  color: #8f9fc7;
+}
+
+.nf-bar__stat strong {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.nf-bar__stat strong.is-alert {
+  color: #ff8ca4;
+}
+
+.nf-bar__controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.nf-speed-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #0c1222;
+  border: 1px solid rgba(169, 185, 255, 0.18);
+}
+
+.nf-speed-seg button {
+  border: 0;
+  background: transparent;
+  color: #9ba9ce;
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.nf-speed-seg button:hover {
+  color: #ffffff;
+}
+
+.nf-speed-seg button.is-active {
+  background: #2849bc;
+  color: #ffffff;
+}
+
+.nf-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(169, 185, 255, 0.22);
+  background: #0c1222;
+  color: #d8e2fc;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.nf-ctrl-btn:hover {
+  background: #151f38;
+  border-color: rgba(169, 185, 255, 0.42);
+  color: #ffffff;
+}
+
+/* Individual Ticker Decks */
+.nf-deck {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid rgba(169, 185, 255, 0.1);
+  background: #070a13;
+}
+
+.nf-deck:last-child {
+  border-bottom: 0;
+}
+
+.nf-deck--credit {
+  background: #0a0e1b;
+}
+
+.nf-deck--wire {
+  background: #050810;
+}
+
+.nf-deck__badge {
+  flex-shrink: 0;
+  width: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #b5f8c7;
+  background: rgba(48, 209, 88, 0.12);
+  border-right: 1px solid rgba(169, 185, 255, 0.16);
+  z-index: 2;
+}
+
+.nf-deck__badge--pink {
+  color: #ffd0e6;
+  background: rgba(255, 45, 141, 0.16);
+}
+
+.nf-deck__badge--ultra {
+  color: #cfe0ff;
+  background: rgba(40, 73, 188, 0.28);
+}
+
+.nf-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent);
+}
+
+.nf-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+
+.nf-track--left {
+  animation: nfScrollLeft var(--nf-dur-1) linear infinite;
+}
+
+.nf-track--right {
+  animation: nfScrollRight var(--nf-dur-2) linear infinite;
+}
+
+.nf-track--wire {
+  animation: nfScrollLeft var(--nf-dur-3) linear infinite;
+}
+
+.nf-wall.is-paused .nf-track,
+.nf-deck:hover .nf-track,
+.nf-deck:focus-within .nf-track {
+  animation-play-state: paused;
+}
+
+@keyframes nfScrollLeft {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes nfScrollRight {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nf-group {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.nf-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  border-right: 1px solid rgba(169, 185, 255, 0.12);
+  color: #eef3ff;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+
+.nf-cell:hover,
+.nf-cell:focus-visible {
+  background: rgba(40, 73, 188, 0.24);
+  outline: none;
+}
+
+.nf-cell--credit {
+  padding: 6px 15px;
+}
+
+.nf-cell--wire {
+  padding: 6px 16px;
+}
+
+.nf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.nf-sym {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+}
+
+.nf-val {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #dbe4fb;
+}
+
+.nf-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.69rem;
+  font-weight: 800;
+}
+
+.nf-delta--up {
+  background: rgba(48, 209, 88, 0.16);
+  color: #9ff7b5;
+}
+
+.nf-delta--down {
+  background: rgba(255, 92, 124, 0.18);
+  color: #ffc5d1;
+}
+
+.nf-delta--accent {
+  background: rgba(94, 129, 255, 0.18);
+  color: #cad8ff;
+}
+
+.nf-delta--neutral {
+  background: rgba(169, 185, 255, 0.12);
+  color: #c7d3f2;
+}
+
+.nf-sub {
+  font-size: 0.72rem;
+  color: #9ba8cb;
+}
+
+.nf-meta {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.69rem;
+  color: #8493b8;
+}
+
+.nf-chibi {
+  display: block;
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  background: #0a0f1d;
+  flex-shrink: 0;
+}
+
+.nf-grade {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.nf-grade--good {
+  background: rgba(48, 209, 88, 0.2);
+  color: #a8f8bd;
+}
+
+.nf-grade--caution {
+  background: rgba(255, 179, 64, 0.2);
+  color: #ffe0a8;
+}
+
+.nf-grade--risk {
+  background: rgba(255, 92, 124, 0.22);
+  color: #ffccd7;
+}
+
+.nf-grade--nr {
+  background: rgba(169, 185, 255, 0.14);
+  color: #c8d4f5;
+}
+
+.nf-wire-tag {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.nf-wire-tag--alert {
+  background: rgba(255, 92, 124, 0.24);
+  color: #ffd0da;
+}
+
+.nf-wire-tag--warn {
+  background: rgba(255, 179, 64, 0.22);
+  color: #ffe3ad;
+}
+
+.nf-wire-tag--up {
+  background: rgba(48, 209, 88, 0.18);
+  color: #aef7c0;
+}
+
+.nf-wire-tag--accent {
+  background: rgba(94, 129, 255, 0.22);
+  color: #d6e2ff;
+}
+
+.nf-wire-text {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #e6edff;
+}
+
+.nf-wire-metric {
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #ff9ad0;
+}
+
+@media (max-width: 720px) {
+  .nf-bar__stat--hide-sm {
+    display: none;
+  }
+  .nf-deck__badge {
+    width: 58px;
+    font-size: 0.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-track {
+    animation: none !important;
+  }
+  .nf-viewport {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .nf-status__dot {
+    animation: none;
+  }
+}

@@ -4,11 +4,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useAuthSession } from '@/auth/useAuthSession';
 import { useMarketData } from '@/rankings/useMarketData';
 import { MarketOmnibox } from '@/components/rankings/MarketOmnibox';
 import { MarketSubNav } from '@/components/rankings/MarketSubNav';
 import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
 import { ratingRank } from '@/creditwatch/fallbackEngine';
+import { gradeCharacterForRating } from '@/creditwatch/pedagogy';
 import type {
   CreditPublication,
   CreditRatingCode,
@@ -63,6 +65,13 @@ const PILLAR_SHORT: Record<PillarId, string> = {
 
 export function CreditWatchTerminalClient() {
   const searchParams = useSearchParams();
+  const auth = useAuthSession();
+  const isAdmin =
+    auth.mode === 'live' &&
+    auth.session.authenticated &&
+    (auth.session.role === 'owner' ||
+      auth.session.permissions.includes('ops:write') ||
+      auth.session.permissions.includes('seats:manage'));
   const { data: marketData, hasLiveData } = useMarketData('all');
   const {
     overview,
@@ -85,7 +94,7 @@ export function CreditWatchTerminalClient() {
   const initialPubId = searchParams.get('pub') ?? '';
 
   const [tab, setTab] = useState<CreditWatchTab>(
-    ORDERED_TABS.includes(initialTab) ? initialTab : 'registry',
+    ORDERED_TABS.includes(initialTab) && initialTab !== 'desk' ? initialTab : 'registry',
   );
   const [registryFilter, setRegistryFilter] = useState<RegistryFilter>('all');
   const [gradeFilter, setGradeFilter] = useState<CreditRatingCode | null>(null);
@@ -94,9 +103,7 @@ export function CreditWatchTerminalClient() {
   const [search, setSearch] = useState('');
   const [selectedProviderId, setSelectedProviderId] = useState<string>(initialProvider);
   const [activeProfile, setActiveProfile] = useState<ProviderCreditProfileResponse | null>(null);
-  const [opinionsMode, setOpinionsMode] = useState<OpinionsSubMode>(
-    initialPubId ? 'publications' : 'provider',
-  );
+  const [opinionsMode, setOpinionsMode] = useState<OpinionsSubMode>('provider');
   const [activePublicationId, setActivePublicationId] = useState<string>(initialPubId);
   const [compareA, setCompareA] = useState<string>('');
   const [compareB, setCompareB] = useState<string>('');
@@ -120,6 +127,20 @@ export function CreditWatchTerminalClient() {
       'openai'
     );
   }, [selectedProviderId, overview.registry]);
+
+  // Restore admin-only URL targets (?tab=desk or ?pub=...) only after live admin session confirms
+  useEffect(() => {
+    if (!isAdmin) {
+      if (tab === 'desk') setTab('registry');
+      if (opinionsMode === 'publications') setOpinionsMode('provider');
+      return;
+    }
+    if (initialTab === 'desk') {
+      setTab('desk');
+    } else if (initialPubId) {
+      setOpinionsMode('publications');
+    }
+  }, [isAdmin, initialTab, initialPubId, tab, opinionsMode]);
 
   // Sync URL query params cleanly without full page reloads (shareable deep links)
   useEffect(() => {
@@ -547,7 +568,7 @@ export function CreditWatchTerminalClient() {
           >
             <span className="cw-kbd">4</span>
             <span>Credit Opinions</span>
-            <span className="cw-tab__count">{overview.publications.length}</span>
+            {isAdmin && <span className="cw-tab__count">{overview.publications.length}</span>}
           </button>
           <button
             type="button"
@@ -557,20 +578,22 @@ export function CreditWatchTerminalClient() {
             <span className="cw-kbd">5</span>
             <span>Rating Methodology</span>
           </button>
-          <button
-            type="button"
-            className={`cw-tab ${tab === 'desk' ? 'is-active' : ''}`}
-            onClick={() => setTab('desk')}
-          >
-            <span className="cw-kbd">6</span>
-            <span>Analyst Desk</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className={`cw-tab ${tab === 'desk' ? 'is-active' : ''}`}
+              onClick={() => setTab('desk')}
+            >
+              <span className="cw-kbd">6</span>
+              <span>Analyst Desk</span>
+            </button>
+          )}
           <button
             type="button"
             className={`cw-tab ${tab === 'surveillance' ? 'is-active' : ''}`}
             onClick={() => setTab('surveillance')}
           >
-            <span className="cw-kbd">7</span>
+            <span className="cw-kbd">{isAdmin ? '7' : '6'}</span>
             <span>Market Surveillance</span>
             <span
               className={`cw-tab__count ${overview.surveillance_triggers.length > 0 ? 'cw-tab__count--alert' : ''}`}
@@ -595,13 +618,15 @@ export function CreditWatchTerminalClient() {
                   unearned grades.
                 </p>
               </div>
-              <button
-                type="button"
-                className="cw-btn cw-btn--primary"
-                onClick={() => setTab('desk')}
-              >
-                Open Analyst Desk
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="cw-btn cw-btn--primary"
+                  onClick={() => setTab('desk')}
+                >
+                  Open Analyst Desk
+                </button>
+              )}
             </div>
 
             <div className="cw-toolbar">
@@ -747,7 +772,15 @@ export function CreditWatchTerminalClient() {
                             </div>
                           </td>
                           <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <img
+                                src={gradeCharacterForRating(row.current_rating).src}
+                                alt={gradeCharacterForRating(row.current_rating).title}
+                                width={34}
+                                height={34}
+                                loading="lazy"
+                                className="cw-chibi-mini"
+                              />
                               <CreditRatingBadge rating={row.current_rating} />
                               <div>
                                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#dfe7ff' }}>
@@ -812,13 +845,15 @@ export function CreditWatchTerminalClient() {
                               >
                                 Opinion
                               </button>
-                              <button
-                                type="button"
-                                className="cw-btn cw-btn--sm"
-                                onClick={() => openDeskForProvider(row.provider_id)}
-                              >
-                                Desk
-                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  className="cw-btn cw-btn--sm"
+                                  onClick={() => openDeskForProvider(row.provider_id)}
+                                >
+                                  Desk
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -840,15 +875,17 @@ export function CreditWatchTerminalClient() {
                                       className="cw-btn cw-btn--sm cw-btn--primary"
                                       onClick={() => openProviderOpinion(row.provider_id)}
                                     >
-                                      Full Credit Opinion
+                                      View Rating Breakdown
                                     </button>
-                                    <button
-                                      type="button"
-                                      className="cw-btn cw-btn--sm"
-                                      onClick={() => openDeskForProvider(row.provider_id)}
-                                    >
-                                      Convene Committee
-                                    </button>
+                                    {isAdmin && (
+                                      <button
+                                        type="button"
+                                        className="cw-btn cw-btn--sm"
+                                        onClick={() => openDeskForProvider(row.provider_id)}
+                                      >
+                                        Convene Committee
+                                      </button>
+                                    )}
                                     <Link
                                       href={`/providers/${row.provider_id}`}
                                       className="cw-btn cw-btn--sm"
@@ -928,13 +965,15 @@ export function CreditWatchTerminalClient() {
                     mutates the standing rating.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="cw-btn cw-btn--primary"
-                  onClick={() => setTab('desk')}
-                >
-                  Place Provider on CreditWatch
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="cw-btn cw-btn--primary"
+                    onClick={() => setTab('desk')}
+                  >
+                    Place Provider on CreditWatch
+                  </button>
+                )}
               </div>
 
               {overview.active_creditwatch.length === 0 ? (
@@ -981,7 +1020,7 @@ export function CreditWatchTerminalClient() {
                             <td style={{ maxWidth: 340, color: '#d5dff7' }}>{cw.analytical_basis}</td>
                             <td>
                               <div style={{ display: 'flex', gap: 6 }}>
-                                {bulletin && (
+                                {isAdmin && bulletin && (
                                   <button
                                     type="button"
                                     className="cw-btn cw-btn--sm"
@@ -990,13 +1029,23 @@ export function CreditWatchTerminalClient() {
                                     Bulletin
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  className="cw-btn cw-btn--sm cw-btn--primary"
-                                  onClick={() => openDeskForProvider(cw.provider_id)}
-                                >
-                                  Resolve
-                                </button>
+                                {isAdmin ? (
+                                  <button
+                                    type="button"
+                                    className="cw-btn cw-btn--sm cw-btn--primary"
+                                    onClick={() => openDeskForProvider(cw.provider_id)}
+                                  >
+                                    Resolve
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="cw-btn cw-btn--sm"
+                                    onClick={() => openProviderOpinion(cw.provider_id)}
+                                  >
+                                    View Breakdown
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1036,13 +1085,21 @@ export function CreditWatchTerminalClient() {
                             <td className="cw-mono">{formatUtcTimestamp(cw.resolved_at_ms)}</td>
                             <td style={{ color: '#cbd6f3' }}>{cw.resolution_summary ?? 'Resolved'}</td>
                             <td>
-                              {resPub && (
+                              {isAdmin && resPub ? (
                                 <button
                                   type="button"
                                   className="cw-btn cw-btn--sm"
                                   onClick={() => openPublication(resPub)}
                                 >
                                   Read Bulletin
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="cw-btn cw-btn--sm"
+                                  onClick={() => openProviderOpinion(cw.provider_id)}
+                                >
+                                  View Breakdown
                                 </button>
                               )}
                             </td>
@@ -1069,13 +1126,15 @@ export function CreditWatchTerminalClient() {
                   SHA-256 digest and an eight-paragraph Rating Action Report.
                 </p>
               </div>
-              <button
-                type="button"
-                className="cw-btn cw-btn--primary"
-                onClick={() => setTab('desk')}
-              >
-                Convene Rating Action
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="cw-btn cw-btn--primary"
+                  onClick={() => setTab('desk')}
+                >
+                  Convene Rating Action
+                </button>
+              )}
             </div>
 
             {overview.recent_actions.length === 0 ? (
@@ -1148,7 +1207,7 @@ export function CreditWatchTerminalClient() {
                             {act.observed_turns} turns ({act.evidence_sufficiency})
                           </td>
                           <td>
-                            {pub ? (
+                            {isAdmin && pub ? (
                               <button
                                 type="button"
                                 className="cw-btn cw-btn--sm cw-btn--primary"
@@ -1157,9 +1216,13 @@ export function CreditWatchTerminalClient() {
                                 8-Para Report
                               </button>
                             ) : (
-                              <span className="cw-mono" style={{ fontSize: '0.72rem', color: '#9ba8cb' }}>
-                                {act.publication_id}
-                              </span>
+                              <button
+                                type="button"
+                                className="cw-btn cw-btn--sm"
+                                onClick={() => openProviderOpinion(act.provider_id)}
+                              >
+                                View Breakdown
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -1182,22 +1245,24 @@ export function CreditWatchTerminalClient() {
                   className={`cw-filter-btn ${opinionsMode === 'provider' ? 'is-active' : ''}`}
                   onClick={() => setOpinionsMode('provider')}
                 >
-                  Provider Credit Opinion
-                </button>
-                <button
-                  type="button"
-                  className={`cw-filter-btn ${opinionsMode === 'publications' ? 'is-active' : ''}`}
-                  onClick={() => setOpinionsMode('publications')}
-                >
-                  Published Releases &amp; 8-Paragraph Reports ({overview.publications.length})
+                  Provider Breakdown
                 </button>
                 <button
                   type="button"
                   className={`cw-filter-btn ${opinionsMode === 'comparative' ? 'is-active' : ''}`}
                   onClick={() => setOpinionsMode('comparative')}
                 >
-                  Comparative Credit Analysis
+                  Compare Providers
                 </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className={`cw-filter-btn ${opinionsMode === 'publications' ? 'is-active' : ''}`}
+                    onClick={() => setOpinionsMode('publications')}
+                  >
+                    Admin: 8-Paragraph Reports ({overview.publications.length})
+                  </button>
+                )}
               </div>
 
               {opinionsMode === 'provider' && (
@@ -1209,7 +1274,7 @@ export function CreditWatchTerminalClient() {
                 >
                   {overview.registry.map((r) => (
                     <option key={r.provider_id} value={r.provider_id}>
-                      {r.display_name} [{r.current_rating}] ({r.observed_turns} turns)
+                      {r.display_name} [{r.current_rating}] ({r.observed_turns} runs)
                     </option>
                   ))}
                 </select>
@@ -1219,6 +1284,7 @@ export function CreditWatchTerminalClient() {
             {opinionsMode === 'provider' && activeProfile && (
               <ProviderOpinionView
                 profile={activeProfile}
+                isAdmin={isAdmin}
                 mutating={mutating}
                 onOpenDesk={openDeskForProvider}
                 onOpenPublication={openPublication}
@@ -1226,7 +1292,7 @@ export function CreditWatchTerminalClient() {
               />
             )}
 
-            {opinionsMode === 'publications' && (
+            {isAdmin && opinionsMode === 'publications' && (
               <div className="cw-split">
                 <aside className="cw-plate" style={{ marginBottom: 0 }}>
                   <h3 className="cw-plate__title">Institutional Wire Archive</h3>
@@ -1641,8 +1707,8 @@ export function CreditWatchTerminalClient() {
           </div>
         )}
 
-        {/* SECTION 6: ANALYST DESK */}
-        {tab === 'desk' && (
+        {/* SECTION 6: ANALYST DESK (ADMIN ONLY) */}
+        {isAdmin && tab === 'desk' && (
           <AnalystDeskView
             overview={overview}
             selectedProviderId={effectiveProviderId}
@@ -1729,13 +1795,23 @@ export function CreditWatchTerminalClient() {
                             <CreditWatchPill direction={tr.suggested_creditwatch} />
                           </td>
                           <td>
-                            <button
-                              type="button"
-                              className="cw-btn cw-btn--sm cw-btn--primary"
-                              onClick={() => initiateWatchFromTrigger(tr)}
-                            >
-                              {tr.already_on_creditwatch ? 'Review Case' : 'Initiate Watch'}
-                            </button>
+                            {isAdmin ? (
+                              <button
+                                type="button"
+                                className="cw-btn cw-btn--sm cw-btn--primary"
+                                onClick={() => initiateWatchFromTrigger(tr)}
+                              >
+                                {tr.already_on_creditwatch ? 'Review Case' : 'Initiate Watch'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="cw-btn cw-btn--sm"
+                                onClick={() => openProviderOpinion(tr.provider_id)}
+                              >
+                                View Breakdown
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -1755,9 +1831,11 @@ export function CreditWatchTerminalClient() {
                     directly observed telemetry receipts.
                   </p>
                 </div>
-                <button type="button" className="cw-btn" onClick={() => setTab('desk')}>
-                  File External Evidence
-                </button>
+                {isAdmin && (
+                  <button type="button" className="cw-btn" onClick={() => setTab('desk')}>
+                    File External Evidence
+                  </button>
+                )}
               </div>
               {overview.external_evidence.length === 0 ? (
                 <div style={{ color: '#9ba8cb', fontSize: '0.86rem' }}>
@@ -1842,6 +1920,7 @@ export function CreditWatchTerminalClient() {
       </div>
       <CreditWatchCommandPalette
         open={paletteOpen}
+        isAdmin={isAdmin}
         overview={overview}
         onClose={() => setPaletteOpen(false)}
         onSelectTab={setTab}

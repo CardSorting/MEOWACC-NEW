@@ -24,6 +24,7 @@ import type { RankingWindow } from '@/rankings/types';
 import { TokenCompositionBar } from './TokenCompositionBar';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
+import { NasdaqFloorTickers } from './NasdaqFloorTickers';
 import {
   MiniSparkline,
   RefreshIcon,
@@ -688,6 +689,9 @@ export function TokenomicsMarketClient() {
           categories: data.categories?.length ?? 0,
         }}
       />
+
+      {/* 1B. Overzealous 3-Deck NASDAQ Trading Floor Ticker Wall */}
+      <NasdaqFloorTickers data={data} hasLiveData={hasLiveData} sseFlashing={sseFlashing} />
 
       <div className="cmc-wrap">
         {/* 2. Compact Title Strip & Valuation Mode Switch */}

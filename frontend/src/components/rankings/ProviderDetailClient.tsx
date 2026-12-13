@@ -7,11 +7,11 @@ import { Icon } from '@/components/Icon';
 import { useMarketData } from '@/rankings/useMarketData';
 import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
 import {
-  AuthorityBadge,
-  CreditRatingBadge,
-  CreditWatchPill,
-  OutlookBadge,
-} from '@/components/creditwatch/CreditWatchBadges';
+  CREDIT_SPECTRUM_RUNGS,
+  buildCompactStandingSummary,
+  gradeCharacterForRating,
+} from '@/creditwatch/pedagogy';
+import { CreditRatingBadge } from '@/components/creditwatch/CreditWatchBadges';
 import { rankingProviderFactory } from '@/rankings/factory';
 import { canonicalModelSlugClient } from '@/rankings/marketTypes';
 import {
@@ -41,6 +41,11 @@ export function ProviderDetailClient({ providerId }: { providerId: string }) {
       ) ?? null,
     [creditOverview.registry, guide.id],
   );
+  const standing = useMemo(
+    () => buildCompactStandingSummary(creditEntry, guide.displayName),
+    [creditEntry, guide.displayName],
+  );
+  const chibiGrade = gradeCharacterForRating(standing.rating);
 
   const observed = exchange?.observed_live ?? false;
   const listed = exchange?.listed_models ?? [];
@@ -186,47 +191,74 @@ export function ProviderDetailClient({ providerId }: { providerId: string }) {
               </div>
             </section>
 
-            <section className="cmc-plate">
+            <section className="cmc-plate cw-standing-card" aria-label="MEOW/ACC CreditWatch Standing">
+              <div className="cw-standing-card__top">
+                <div className={`cw-standing-card__chibi cw-chibi-portrait--${chibiGrade.tone}`}>
+                  <img
+                    src={chibiGrade.src}
+                    alt={chibiGrade.alt}
+                    width={84}
+                    height={84}
+                    className="cw-standing-card__img"
+                  />
+                </div>
+                <div className="cw-standing-card__head">
+                  <div className="cw-standing-card__title-row">
+                    <h2 className="cmc-plate__title" style={{ margin: 0 }}>
+                      CreditWatch Grade
+                    </h2>
+                    <CreditRatingBadge rating={standing.rating} />
+                  </div>
+                  <div className="cw-standing-card__pills">
+                    <span className={`cw-ped-verdict cw-ped-verdict--${standing.verdictTone}`}>
+                      {standing.verdictBadge}
+                    </span>
+                    <span className="cw-standing-card__trend">{standing.trendLabel}</span>
+                  </div>
+                  <div className="cw-standing-card__runs">{standing.runsCaption}</div>
+                </div>
+              </div>
+
+              {/* Mini visual AAA -> D credit spectrum bar */}
               <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  marginBottom: 10,
-                }}
+                className="cw-mini-spectrum"
+                aria-label={`Credit scale position: ${standing.rating}`}
               >
-                <h2 className="cmc-plate__title" style={{ margin: 0 }}>
-                  MEOW/ACC CreditWatch Standing
-                </h2>
-                <CreditRatingBadge rating={creditEntry?.current_rating ?? 'NR'} />
+                {CREDIT_SPECTRUM_RUNGS.map((rung) => {
+                  const active = standing.rating === rung.code;
+                  return (
+                    <span
+                      key={rung.code}
+                      className={`cw-mini-spectrum__rung cw-mini-spectrum__rung--${rung.zone} ${active ? 'is-current' : ''}`}
+                      title={`${rung.code}: ${rung.shortLabel}`}
+                    >
+                      {rung.code}
+                    </span>
+                  );
+                })}
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                <OutlookBadge outlook={creditEntry?.outlook ?? 'not_meaningful'} />
-                <CreditWatchPill direction={creditEntry?.creditwatch ?? 'none'} />
-                {creditEntry && <AuthorityBadge authority={creditEntry.authority} />}
-              </div>
-              <p className="cmc-drawer__takehome" style={{ marginBottom: 10 }}>
-                {creditEntry?.headline_rationale ??
-                  'Classified NR pending sufficient verifiable HEAV3NS-MICRO turn receipts under CW-METH-2026.1.'}
-              </p>
-              <div style={{ fontSize: '0.74rem', color: '#9ba8cb', marginBottom: 10 }}>
-                Creditworthiness is assessed independently of Exchange Score, Market Sentiment, and
-                Verified Token Cap (vTOK).
-              </div>
-              <div className="cmc-drawer__links" style={{ marginTop: 4 }}>
+
+              <p className="cw-standing-card__summary">{standing.plainSummary}</p>
+
+              {standing.checks.length > 0 && standing.rating !== 'NR' && (
+                <div className="cw-standing-card__checks" aria-label="Six reliability checks">
+                  {standing.checks.map((chk) => (
+                    <div key={chk.pillar} className="cw-standing-check">
+                      <span className="cw-standing-check__name">{chk.shortLabel}</span>
+                      <span className={`cw-dim-grade cw-dim-grade--${chk.tone}`}>
+                        {chk.plainGrade}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="cmc-drawer__links" style={{ marginTop: 10 }}>
                 <Link
                   href={`/creditwatch?tab=opinions&provider=${encodeURIComponent(guide.id)}`}
                   className="cmc-drawer__link"
                 >
-                  <span>Full Credit Opinion</span>
-                  <Icon name="arrow-right" />
-                </Link>
-                <Link
-                  href={`/creditwatch?tab=desk&provider=${encodeURIComponent(guide.id)}`}
-                  className="cmc-drawer__link"
-                >
-                  <span>Analyst Desk</span>
+                  <span>See Full Rating Breakdown</span>
                   <Icon name="arrow-right" />
                 </Link>
               </div>

@@ -65,6 +65,7 @@ const SECTION_ITEMS: Array<{ tab: CreditWatchTab; key: string; title: string; su
 
 export function CreditWatchCommandPalette({
   open,
+  isAdmin = false,
   overview,
   onClose,
   onSelectTab,
@@ -73,6 +74,7 @@ export function CreditWatchCommandPalette({
   onSelectPublication,
 }: {
   open: boolean;
+  isAdmin?: boolean;
   overview: CreditWatchOverviewResponse;
   onClose: () => void;
   onSelectTab: (tab: CreditWatchTab) => void;
@@ -97,6 +99,7 @@ export function CreditWatchCommandPalette({
     const out: PaletteItem[] = [];
 
     for (const sec of SECTION_ITEMS) {
+      if (!isAdmin && sec.tab === 'desk') continue;
       if (!q || sec.title.toLowerCase().includes(q) || sec.subtitle.toLowerCase().includes(q)) {
         out.push({
           id: `sec:${sec.tab}`,
@@ -138,7 +141,7 @@ export function CreditWatchCommandPalette({
       });
     }
 
-    if (q) {
+    if (isAdmin && q) {
       for (const r of matchingProviders.slice(0, 4)) {
         out.push({
           id: `desk:${r.provider_id}`,
@@ -154,31 +157,34 @@ export function CreditWatchCommandPalette({
       }
     }
 
-    const matchingPubs = overview.publications.filter((p) => {
-      if (!q) return true;
-      return (
-        p.title.toLowerCase().includes(q) ||
-        p.publication_id.toLowerCase().includes(q) ||
-        (p.provider_display_name ?? '').toLowerCase().includes(q)
-      );
-    });
-    for (const pub of matchingPubs.slice(0, 6)) {
-      out.push({
-        id: `pub:${pub.publication_id}`,
-        group: 'Publication',
-        title: pub.title,
-        subtitle: `${pub.publication_id} · ${pub.paragraphs.length} paragraphs`,
-        badge: pub.rating_at_publication ?? 'WIRE',
-        onSelect: () => {
-          onSelectPublication(pub);
-          onClose();
-        },
+    if (isAdmin) {
+      const matchingPubs = overview.publications.filter((p) => {
+        if (!q) return true;
+        return (
+          p.title.toLowerCase().includes(q) ||
+          p.publication_id.toLowerCase().includes(q) ||
+          (p.provider_display_name ?? '').toLowerCase().includes(q)
+        );
       });
+      for (const pub of matchingPubs.slice(0, 6)) {
+        out.push({
+          id: `pub:${pub.publication_id}`,
+          group: 'Publication',
+          title: pub.title,
+          subtitle: `${pub.publication_id} · ${pub.paragraphs.length} paragraphs`,
+          badge: pub.rating_at_publication ?? 'WIRE',
+          onSelect: () => {
+            onSelectPublication(pub);
+            onClose();
+          },
+        });
+      }
     }
 
     return out;
   }, [
     query,
+    isAdmin,
     overview.registry,
     overview.publications,
     onClose,
