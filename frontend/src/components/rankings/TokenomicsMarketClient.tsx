@@ -25,6 +25,7 @@ import { TokenCompositionBar } from './TokenCompositionBar';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { NasdaqFloorTickers } from './NasdaqFloorTickers';
+import { HomeEditorialFlow } from './HomeEditorialFlow';
 import {
   MiniSparkline,
   RefreshIcon,
@@ -690,9 +691,6 @@ export function TokenomicsMarketClient() {
         }}
       />
 
-      {/* 1B. Overzealous 3-Deck NASDAQ Trading Floor Ticker Wall */}
-      <NasdaqFloorTickers data={data} hasLiveData={hasLiveData} sseFlashing={sseFlashing} />
-
       <div className="cmc-wrap">
         {/* 2. Compact Title Strip & Valuation Mode Switch */}
         <header className="cmc-head">
@@ -1006,6 +1004,9 @@ export function TokenomicsMarketClient() {
             </div>
           </article>
         </section>
+
+        {/* 3B. Overzealous 3-Deck NASDAQ Trading Floor Ticker Wall */}
+        <NasdaqFloorTickers data={data} hasLiveData={hasLiveData} sseFlashing={sseFlashing} />
 
         {/* 4. Category Pills, Assets/Venues Toggle, Window Selector, Search & Columns Toolbar */}
         <section className="cmc-toolbar" aria-label="Filter and customize tokenomics table">
@@ -1409,21 +1410,32 @@ export function TokenomicsMarketClient() {
                 {filteredRows.length === 0 ? (
                   <tr>
                     <td colSpan={visibleColCount} className="cmc-empty">
-                      <h3>No models match this filter</h3>
+                      <h3>
+                        {baseRows.length === 0 && windowFilter !== 'all'
+                          ? `No turns observed in the ${windowFilter} window`
+                          : 'No models match this filter'}
+                      </h3>
                       <p>
-                        {category === 'watchlist'
-                          ? 'Star any model row to pin it to your personal tokenomics watchlist.'
-                          : 'Clear your search or category filter to view all observed HEAV3NS-MICRO models.'}
+                        {baseRows.length === 0 && windowFilter !== 'all'
+                          ? `No HEAV3NS-MICRO telemetry receipts were recorded within the last ${windowFilter}. Switch to All-Time to inspect the full verified ledger.`
+                          : category === 'watchlist'
+                            ? 'Star any model row to pin it to your personal tokenomics watchlist.'
+                            : 'Clear your search or category filter to view all observed HEAV3NS-MICRO models.'}
                       </p>
                       <button
                         type="button"
                         className="cmc-action-btn cmc-action-btn--pink"
                         onClick={() => {
+                          if (baseRows.length === 0 && windowFilter !== 'all') {
+                            startTransition(() => setWindowFilter('all'));
+                          }
                           setCategory('all');
                           setSearchQuery('');
                         }}
                       >
-                        Show all {baseRows.length} {granularity === 'assets' ? 'models' : 'venues'}
+                        {baseRows.length === 0 && windowFilter !== 'all'
+                          ? 'Switch to All-Time window'
+                          : `Show all ${baseRows.length} ${granularity === 'assets' ? 'models' : 'venues'}`}
                       </button>
                     </td>
                   </tr>
@@ -1698,6 +1710,12 @@ export function TokenomicsMarketClient() {
                                     cachedPromptTokens={row.cachedPromptTokens}
                                     completionTokens={row.completionTokens}
                                     reasoningTokens={row.reasoningTokens}
+                                    turns={row.turns}
+                                    tokensPerVerifiedShip={
+                                      row.completedTurns > 0
+                                        ? Math.round(row.rawTokenVolume / row.completedTurns)
+                                        : null
+                                    }
                                     exactMeteringRate={row.exactMeteringRate}
                                   />
                                   <div className="cmc-drawer__kv-grid">
@@ -1987,6 +2005,9 @@ export function TokenomicsMarketClient() {
             </div>
           </div>
         </section>
+
+        {/* 7. GALXAI-Inspired Editorial Readiness, Interactive Spotlights, TCO, Plans, FAQ & Final CTA */}
+        <HomeEditorialFlow data={data} />
       </div>
     </main>
   );

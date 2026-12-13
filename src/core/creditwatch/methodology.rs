@@ -410,9 +410,19 @@ pub fn aggregate_provider_telemetry(
     let mut buckets: BTreeMap<u64, BucketStats> = BTreeMap::new();
 
     for ev in events {
-        let is_completed = ev.execution.outcome == TurnOutcome::Completed;
+        let ci_ok = !ev.safety.ci_gate_ran || ev.safety.ci_gate_passed;
+        let is_completed =
+            ev.execution.outcome == TurnOutcome::Completed && !ev.safety.cas_undo_invoked && ci_ok;
         match ev.execution.outcome {
-            TurnOutcome::Completed => completed_turns += 1,
+            TurnOutcome::Completed => {
+                if is_completed {
+                    completed_turns += 1;
+                } else if ev.safety.cas_undo_invoked {
+                    rolled_back_turns += 1;
+                } else {
+                    failed_turns += 1;
+                }
+            }
             TurnOutcome::Failed => failed_turns += 1,
             TurnOutcome::Cancelled => cancelled_turns += 1,
             TurnOutcome::RolledBack => rolled_back_turns += 1,
@@ -501,7 +511,8 @@ pub fn aggregate_provider_telemetry(
         } else if matches!(
             ev.execution.outcome,
             TurnOutcome::Failed | TurnOutcome::RolledBack
-        ) {
+        ) || (ev.execution.outcome == TurnOutcome::Completed && !is_completed)
+        {
             b.failed += 1;
         }
         b.durations.push(ev.execution.duration_ms);

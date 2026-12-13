@@ -96,7 +96,11 @@ export function CheckoutPageClient() {
             <h1 style={{ fontSize: 26, marginTop: 4 }}>Confirm Your Workspace Plan</h1>
           </div>
           <span className="bill-badge bill-badge--pink">
-            {session?.mode === 'live' ? 'STRIPE LIVE' : 'LOCAL CHECKOUT SANDBOX'}
+            {session?.mode === 'live'
+              ? 'STRIPE LIVE'
+              : session?.mode === 'local_sandbox'
+                ? 'LOCAL CHECKOUT SANDBOX'
+                : 'STRIPE CHECKOUT'}
           </span>
         </div>
 

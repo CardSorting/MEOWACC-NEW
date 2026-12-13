@@ -505,6 +505,24 @@ export function useMarketData(windowFilter: RankingWindow = 'all') {
   const syncHeav3ns = useCallback(async () => {
     setState((prev) => ({ ...prev, syncing: true, feedback: null }));
     try {
+      const isLocalNode =
+        typeof window !== 'undefined' &&
+        /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+
+      if (!isLocalNode) {
+        invalidateShardedCache();
+        await fetchMarketWindow(windowFilter, { force: true });
+        setState((prev) => ({
+          ...prev,
+          lastLiveFlashMs: Date.now(),
+          feedback: {
+            tone: 'ok',
+            message: 'Refreshed live market snapshot from MEOW/ACC edge.',
+          },
+        }));
+        return;
+      }
+
       const res = await fetch('/api/rankings/sync-heav3ns', { method: 'POST' });
       if (!res.ok) {
         setState((prev) => ({
@@ -512,7 +530,7 @@ export function useMarketData(windowFilter: RankingWindow = 'all') {
           feedback: {
             tone: 'offline',
             message:
-              'Serving verified GLXB v2 shards — live receipt sync runs on local MEOW/ACC nodes.',
+              'Refreshed live market snapshot — operator receipt sync requires local node authority.',
           },
         }));
         await fetchMarketWindow(windowFilter, { force: true });

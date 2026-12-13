@@ -685,7 +685,7 @@ export function HarnessParetoChart({
             ref={svgRef}
             viewBox={`0 0 ${width} ${height}`}
             width="100%"
-            height="auto"
+            style={{ width: '100%', height: 'auto', display: 'block' }}
             role="img"
             aria-label={`${yCopy.label} ${dict.againstJoiner} ${xCopy.label}`}
             className="ht-svg"

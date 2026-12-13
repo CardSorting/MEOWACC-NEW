@@ -35,6 +35,22 @@ use meowacc::{
     infrastructure::{D1Ledger, LocalRateLimitCoordinator, MockReleaseClient, R2ObjectStore},
 };
 
+async fn create_admin_bearer(service: &StudioService) -> String {
+    let sess = service
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "committee-chair@meowacc.test".to_string(),
+            password: "Str0ng!CommitteePassword".to_string(),
+            display_name: "Committee Chair".to_string(),
+            workspace_name: Some("CreditWatch Agency".to_string()),
+            tier: meowacc::domain::AccountTier::Studio,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: false,
+        })
+        .expect("signup committee owner");
+    format!("Bearer {}", sess.bearer_token)
+}
+
 async fn body_json(resp: axum::response::Response) -> Value {
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&bytes).unwrap()
@@ -277,6 +293,7 @@ async fn creditwatch_independence_committee_actions_and_external_evidence_api() 
         .collect();
     service.telemetry().ingest_batch(batch);
 
+    let admin_auth = create_admin_bearer(&service).await;
     let app = build_router(service);
 
     // Trigger initial algorithmic overview
@@ -311,6 +328,7 @@ async fn creditwatch_independence_committee_actions_and_external_evidence_api() 
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/creditwatch/place")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -340,6 +358,7 @@ async fn creditwatch_independence_committee_actions_and_external_evidence_api() 
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/evidence")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -366,6 +385,7 @@ async fn creditwatch_independence_committee_actions_and_external_evidence_api() 
             Request::builder()
                 .method("POST")
                 .uri(format!("/api/creditwatch/v1/creditwatch/{case_id}/resolve"))
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -414,6 +434,7 @@ async fn creditwatch_independence_committee_actions_and_external_evidence_api() 
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/committee/action")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -437,6 +458,7 @@ async fn creditwatch_independence_committee_actions_and_external_evidence_api() 
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/committee/action")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -559,6 +581,7 @@ async fn zenith_concurrency_etag_304_svg_badge_remediation_and_override_release(
         assert_eq!(ov.recent_actions.len(), 1);
     }
 
+    let admin_auth = create_admin_bearer(&service).await;
     let app = build_router(service);
 
     // 2. Strong ETag + 304 Not Modified on /api/creditwatch/v1/overview
@@ -625,6 +648,7 @@ async fn zenith_concurrency_etag_304_svg_badge_remediation_and_override_release(
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/evidence")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -677,6 +701,7 @@ async fn zenith_concurrency_etag_304_svg_badge_remediation_and_override_release(
             Request::builder()
                 .method("POST")
                 .uri(format!("/api/creditwatch/v1/evidence/{ev_id}/resolve"))
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -724,6 +749,7 @@ async fn zenith_concurrency_etag_304_svg_badge_remediation_and_override_release(
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/committee/action")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -747,6 +773,7 @@ async fn zenith_concurrency_etag_304_svg_badge_remediation_and_override_release(
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/committee/release-override")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -770,6 +797,7 @@ async fn zenith_concurrency_etag_304_svg_badge_remediation_and_override_release(
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/comparative/publish")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({ "author": "EGG, Chief Cat Economist" }).to_string(),
@@ -791,6 +819,7 @@ async fn zenith_concurrency_etag_304_svg_badge_remediation_and_override_release(
             Request::builder()
                 .method("POST")
                 .uri("/api/creditwatch/v1/committee/action")
+                .header("authorization", &admin_auth)
                 .header("content-type", "application/json")
                 .body(Body::from(
                     json!({
@@ -1017,4 +1046,217 @@ async fn sharded_export_writes_authoritative_creditwatch_jsonb_shard() {
         .any(|r| r.provider_id == "anthropic" && r.observed_turns == 12));
 
     let _ = std::fs::remove_dir_all(&out_dir);
+}
+
+#[tokio::test]
+async fn principal_qa_creditwatch_mutations_reject_unauth_before_deserialization_and_forbid_readonly_tokens(
+) {
+    let service = build_mock_studio(pinned_heav3ns_code_fallback());
+    let owner = service
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "qa-owner@meowacc.test".to_string(),
+            password: "Str0ng!QaPassword".to_string(),
+            display_name: "QA Owner".to_string(),
+            workspace_name: Some("QA Workspace".to_string()),
+            tier: meowacc::domain::AccountTier::Studio,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: false,
+        })
+        .unwrap();
+    let owner_principal = service
+        .authenticate_token(&owner.bearer_token, false)
+        .unwrap();
+    let readonly_tok = service
+        .auth_issue_scoped_token(
+            &owner_principal,
+            meowacc::domain::CreateScopedTokenRequest {
+                label: "readonly-observer".to_string(),
+                scopes: Some(vec!["ops:read".to_string()]),
+                expires_in_days: Some(7),
+            },
+        )
+        .unwrap();
+
+    let app = build_router(service);
+
+    // 1. Unauthenticated empty JSON `{}` on every CreditWatch POST must fail with 401 BEFORE Json<T> (never 422)
+    for uri in [
+        "/api/creditwatch/v1/committee/action",
+        "/api/creditwatch/v1/committee/release-override",
+        "/api/creditwatch/v1/creditwatch/place",
+        "/api/creditwatch/v1/creditwatch/case-1/resolve",
+        "/api/creditwatch/v1/evidence",
+        "/api/creditwatch/v1/evidence/ev-1/resolve",
+        "/api/creditwatch/v1/reviews/run",
+        "/api/creditwatch/v1/comparative/publish",
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated POST {uri} must return 401 before deserializing body"
+        );
+    }
+
+    // 2. Scoped read-only token (rankings:read only, no ops:write / seats:manage) must fail with 403 Forbidden
+    let forbidden_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/creditwatch/v1/committee/action")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", readonly_tok.bearer_token),
+                )
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(forbidden_resp.status(), StatusCode::FORBIDDEN);
+
+    let bad_tok_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/creditwatch/v1/committee/action")
+                .header("authorization", "Bearer invalid-token-xyz")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_tok_resp.status(), StatusCode::UNAUTHORIZED);
+
+    // Scoped token with only rankings:read should still have role check; verify token works on GET overview
+    let ok_get = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/creditwatch/v1/overview")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", readonly_tok.bearer_token),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_get.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn principal_qa_verified_lines_and_creditwatch_exclude_ci_failed_and_cas_undone_turns() {
+    let service = build_mock_studio(pinned_heav3ns_code_fallback());
+    let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+    let old_ts = now_ms.saturating_sub(48 * 3_600_000); // 48h ago (outside 24h window!)
+
+    let mut batch = Vec::new();
+    // 4 clean shipped turns (16 lines each = 64 verified lines)
+    for i in 0..4u64 {
+        batch.push(make_turn(
+            &format!("qa-ship-{i}"),
+            old_ts + i * 1_000,
+            "openai",
+            "gpt-5.4",
+            1_000 + i * 100,
+            true,
+        ));
+    }
+    // 2 failed turns with huge diff lines (must NOT count in verified_lines!)
+    for i in 0..2u64 {
+        let mut ev = make_turn(
+            &format!("qa-fail-{i}"),
+            old_ts + 10_000 + i * 1_000,
+            "openai",
+            "gpt-5.4",
+            5_000,
+            false,
+        );
+        ev.safety.lines_added = 500;
+        ev.safety.lines_removed = 200;
+        batch.push(ev);
+    }
+    // 2 completed turns that failed CI gate or triggered CAS undo (must NOT count as verified ship in CreditWatch or Market!)
+    let mut ci_fail = make_turn(
+        "qa-ci-fail",
+        old_ts + 20_000,
+        "openai",
+        "gpt-5.4",
+        2_000,
+        true,
+    );
+    ci_fail.safety.ci_gate_ran = true;
+    ci_fail.safety.ci_gate_passed = false;
+    ci_fail.safety.lines_added = 300;
+    batch.push(ci_fail);
+
+    let mut cas_undo = make_turn(
+        "qa-cas-undo",
+        old_ts + 21_000,
+        "openai",
+        "gpt-5.4",
+        3_000,
+        true,
+    );
+    cas_undo.safety.cas_undo_invoked = true;
+    cas_undo.safety.lines_added = 400;
+    batch.push(cas_undo);
+
+    service.telemetry().ingest_batch(batch);
+
+    // 1. Verify verified_lines only counts the 4 clean shipped turns (4 * (12 + 4) = 64 lines, NOT 2164!)
+    let snap_all = service
+        .telemetry()
+        .market_snapshot(meowacc::domain::RankingWindow::All);
+    assert_eq!(snap_all.global.total_turns, 8);
+    assert_eq!(snap_all.global.total_verified_lines, 64);
+
+    // 2. Verify CreditWatch also counts 4/8 = 50% verified ship rate (excluding CI fail & CAS undo)
+    let comp = service.creditwatch().comparative_report();
+    let openai_peer = comp
+        .peers
+        .iter()
+        .find(|p| p.provider_id == "openai")
+        .expect("openai peer must exist");
+    assert_eq!(openai_peer.observed_turns, 8);
+    assert!((openai_peer.verified_ship_rate - 0.5).abs() < 1e-6);
+
+    // 3. Verify 24h window does NOT leak all-time metrics when 0 events fall inside 24h!
+    let snap_24h = service
+        .telemetry()
+        .market_snapshot(meowacc::domain::RankingWindow::Last24h);
+    assert_eq!(snap_24h.global.observed_models, 0);
+    assert_eq!(snap_24h.global.total_turns, 0);
+    assert_eq!(snap_24h.global.total_completed_turns, 0);
+    assert_eq!(snap_24h.global.total_raw_token_volume, 0);
+    assert_eq!(snap_24h.global.total_verified_token_cap, 0);
+    assert_eq!(snap_24h.global.total_verified_lines, 0);
+    assert_eq!(snap_24h.global.sentiment.score, 0);
+    assert_eq!(snap_24h.global.sentiment.label, "Awaiting Telemetry");
+
+    // 4. Verify provider exchange uses exact median p50 & token-weighted cache matching CreditWatch
+    let openai_ex = snap_all
+        .exchanges
+        .iter()
+        .find(|e| e.id == "openai")
+        .unwrap();
+    assert_eq!(openai_ex.median_p50_ms, openai_peer.p50_ms);
+    assert!((openai_ex.avg_kv_cache_hit_rate - (12_000.0 / 18_000.0)).abs() < 1e-6);
 }

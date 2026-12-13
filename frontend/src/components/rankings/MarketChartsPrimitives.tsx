@@ -122,7 +122,11 @@ export function InteractiveDonutChart({
                 fontWeight="700"
                 fontFamily="var(--font-mono, 'Red Hat Mono', monospace)"
               >
-                {active ? active.label.slice(0, 14) : centerLabel}
+                {active
+                  ? active.label.length > 14
+                    ? `${active.label.slice(0, 12).trimEnd()}…`
+                    : active.label
+                  : centerLabel}
               </text>
             </svg>
           </div>

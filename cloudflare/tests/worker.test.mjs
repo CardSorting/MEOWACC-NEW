@@ -562,3 +562,21 @@ test("worker caches /api/creditwatch/v1/* in MANIFEST_CACHE KV with ETag 304 and
   assert.equal(r4.headers.get("x-creditwatch-cache"), "MISS");
   assert.equal(overviewFetches, 2);
 });
+
+test("static asset _headers and attachSecurityHeaders enforce clickjacking, MIME, HSTS, and Permissions-Policy headers", async () => {
+  const headersPath = path.resolve(rootDir, "frontend/public/_headers");
+  const headersTxt = fs.readFileSync(headersPath, "utf8");
+  assert.match(headersTxt, /X-Frame-Options:\s*DENY/i);
+  assert.match(headersTxt, /X-Content-Type-Options:\s*nosniff/i);
+  assert.match(headersTxt, /Referrer-Policy:\s*strict-origin-when-cross-origin/i);
+  assert.match(headersTxt, /Strict-Transport-Security:\s*max-age=/i);
+  assert.match(headersTxt, /Permissions-Policy:/i);
+
+  const workerMod = await import("../src/worker.ts");
+  const secured = workerMod.attachSecurityHeaders(new Response("ok"), "req-sec", 1.2, null);
+  assert.equal(secured.headers.get("x-frame-options"), "DENY");
+  assert.equal(secured.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(secured.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+  assert.match(secured.headers.get("strict-transport-security") ?? "", /max-age=/);
+  assert.ok(secured.headers.get("permissions-policy"));
+});

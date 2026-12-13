@@ -62,10 +62,13 @@ export function GlobalConverterClient() {
     });
 
     return filtered.map((v) => {
-      const shipRate = Math.max(0.05, v.verified_ship_rate);
+      const shipRate = Math.min(1, Math.max(0, v.verified_ship_rate));
       const avgTokPerTurn = v.turns > 0 ? Math.max(100, v.raw_token_volume / v.turns) : 15_000;
-      const turnsNeeded =
-        basis === 'turns'
+      const avgCachedPerTurn = v.turns > 0 ? v.cached_prompt_tokens / v.turns : 0;
+      const unachievableShips = basis === 'ships' && shipRate <= 0;
+      const turnsNeeded = unachievableShips
+        ? null
+        : basis === 'turns'
           ? safeQty
           : basis === 'ships'
             ? Math.ceil(safeQty / shipRate)
@@ -73,28 +76,31 @@ export function GlobalConverterClient() {
               ? Math.max(1, Math.round(safeQty / avgTokPerTurn))
               : safeQty * 800;
 
-      const expectedShips = Math.round(turnsNeeded * shipRate);
-      const totalTokens = Math.round(turnsNeeded * avgTokPerTurn);
-      const cachedTokens = Math.round(totalTokens * v.kv_cache_hit_rate);
-      const waitHours = (turnsNeeded * v.p50_ms) / 3_600_000;
+      const expectedShips = turnsNeeded != null ? Math.round(turnsNeeded * shipRate) : 0;
+      const totalTokens = turnsNeeded != null ? Math.round(turnsNeeded * avgTokPerTurn) : 0;
+      const cachedTokens = turnsNeeded != null ? Math.round(turnsNeeded * avgCachedPerTurn) : 0;
+      const waitHours = turnsNeeded != null ? (turnsNeeded * v.p50_ms) / 3_600_000 : null;
 
       let numericUsd: number | null = null;
-      let costLabel = 'Unpriced';
-      if (v.is_local || v.billing_mode === 'local_no_bill') {
-        numericUsd = 0;
-        costLabel = '$0.00 (Local)';
-      } else if (v.billing_mode === 'subscription' && v.unit_ship_cost_usd == null) {
-        costLabel = 'Included in Sub Seat';
-      } else if (v.cost_per_run_usd != null && v.cost_per_run_usd > 0) {
-        numericUsd = v.cost_per_run_usd * turnsNeeded;
-        costLabel = fmtUsd(numericUsd);
-      } else if (v.unit_ship_cost_usd != null && v.unit_ship_cost_usd > 0) {
-        numericUsd = v.unit_ship_cost_usd * expectedShips;
-        costLabel = fmtUsd(numericUsd);
+      let costLabel = unachievableShips ? 'N/A (0% ship)' : 'Unpriced';
+      if (!unachievableShips && turnsNeeded != null) {
+        if (v.is_local || v.billing_mode === 'local_no_bill') {
+          numericUsd = 0;
+          costLabel = '$0.00 (Local)';
+        } else if (v.billing_mode === 'subscription' && v.unit_ship_cost_usd == null) {
+          costLabel = 'Included in Sub Seat';
+        } else if (v.cost_per_run_usd != null && v.cost_per_run_usd > 0) {
+          numericUsd = v.cost_per_run_usd * turnsNeeded;
+          costLabel = fmtUsd(numericUsd);
+        } else if (v.unit_ship_cost_usd != null && v.unit_ship_cost_usd > 0) {
+          numericUsd = v.unit_ship_cost_usd * expectedShips;
+          costLabel = fmtUsd(numericUsd);
+        }
       }
 
       return {
         venue: v,
+        unachievableShips,
         turnsNeeded,
         expectedShips,
         totalTokens,
@@ -113,9 +119,9 @@ export function GlobalConverterClient() {
   }, [rows]);
 
   const fastestRow = useMemo(() => {
-    const timed = rows.filter((r) => r.venue.p50_ms > 0);
+    const timed = rows.filter((r) => r.venue.p50_ms > 0 && r.waitHours != null);
     if (timed.length === 0) return null;
-    return timed.reduce((a, b) => (b.waitHours < a.waitHours ? b : a));
+    return timed.reduce((a, b) => ((b.waitHours ?? Infinity) < (a.waitHours ?? Infinity) ? b : a));
   }, [rows]);
 
   return (
@@ -358,11 +364,15 @@ export function GlobalConverterClient() {
                       </span>
                     </td>
                     <td>
-                      <span className="cmc-cell-primary">{r.turnsNeeded.toLocaleString()}</span>
+                      <span className="cmc-cell-primary">
+                        {r.turnsNeeded != null ? r.turnsNeeded.toLocaleString() : '—'}
+                      </span>
                     </td>
                     <td>
                       <div className="cmc-cell-stack">
-                        <span className="cmc-cell-primary">{r.expectedShips.toLocaleString()}</span>
+                        <span className="cmc-cell-primary">
+                          {r.unachievableShips ? '0 (N/A)' : r.expectedShips.toLocaleString()}
+                        </span>
                         <span className="cmc-cell-sub">
                           {(r.venue.verified_ship_rate * 100).toFixed(1)}% rate
                         </span>
@@ -370,13 +380,13 @@ export function GlobalConverterClient() {
                     </td>
                     <td>
                       <span className="cmc-cell-primary">
-                        {formatCompactTokens(r.totalTokens)} tok
+                        {r.unachievableShips ? '—' : `${formatCompactTokens(r.totalTokens)} tok`}
                       </span>
                     </td>
                     <td>
                       <div className="cmc-cell-stack">
                         <span className="cmc-cell-primary">
-                          {formatCompactTokens(r.cachedTokens)} tok
+                          {r.unachievableShips ? '—' : `${formatCompactTokens(r.cachedTokens)} tok`}
                         </span>
                         <span className="cmc-cell-sub">
                           {Math.round(r.venue.kv_cache_hit_rate * 100)}% hit
@@ -386,9 +396,11 @@ export function GlobalConverterClient() {
                     <td>
                       <div className="cmc-cell-stack">
                         <span className="cmc-cell-primary">
-                          {r.waitHours >= 1
-                            ? `${r.waitHours.toFixed(1)}h`
-                            : `${(r.waitHours * 60).toFixed(1)}m`}
+                          {r.waitHours == null
+                            ? '—'
+                            : r.waitHours >= 1
+                              ? `${r.waitHours.toFixed(1)}h`
+                              : `${(r.waitHours * 60).toFixed(1)}m`}
                         </span>
                         <span className="cmc-cell-sub">{formatLatencyMs(r.venue.p50_ms)} p50</span>
                       </div>

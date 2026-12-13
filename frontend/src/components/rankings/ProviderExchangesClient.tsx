@@ -389,6 +389,8 @@ export function ProviderExchangesClient() {
             <label className="cmc-search">
               <SearchIcon />
               <input
+                id="providers-exchange-search"
+                name="providers-exchange-search"
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

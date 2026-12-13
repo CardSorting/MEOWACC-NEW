@@ -14,12 +14,45 @@ use crate::core::telemetry::market::{
 };
 use crate::domain::{
     canonical_model_display_name, canonical_model_slug, derive_model_ticker,
-    global_ranking_provider_factory, normalize_canonical_model_key, CanonicalModelAsset,
-    ConfidenceTier, DataTier, EfficiencyQuadrant, MarketChartPoint, MarketDominanceSlice,
-    MarketGlobalPulse, MarketSnapshotResponse, ModelRunEconomics, ModelTrendSummary,
-    ModelVenueMarket, ProviderExchangeEntry, RankingWindow, RankingsQuery, ScoreBreakdown,
-    SeasonIndex, VenueArbitrageSummary, WorkdayProjection, MARKET_SNAPSHOT_SCHEMA_V1,
+    global_ranking_provider_factory, normalize_canonical_model_key, BillingKind,
+    CanonicalModelAsset, ConfidenceTier, DataTier, EfficiencyQuadrant, MarketChartPoint,
+    MarketDominanceSlice, MarketGlobalPulse, MarketSnapshotResponse, ModelRunEconomics,
+    ModelTrendSummary, ModelVenueMarket, ProviderExchangeEntry, RankingWindow, RankingsQuery,
+    ScoreBreakdown, SeasonIndex, TurnOutcome, VelocitySentimentIndex, VenueArbitrageSummary,
+    WorkdayProjection, MARKET_SNAPSHOT_SCHEMA_V1,
 };
+
+#[derive(Default)]
+struct ProviderEventMetrics {
+    durations_ms: Vec<u64>,
+    ttfts_ms: Vec<u64>,
+    prompt_tokens: u64,
+    cached_prompt_tokens: u64,
+}
+
+#[derive(Default)]
+struct WindowEventMetrics {
+    turns: u64,
+    completed_turns: u64,
+    verified_lines: u64,
+    prompt_tokens: u64,
+    cached_prompt_tokens: u64,
+    completion_tokens: u64,
+    durations_ms: Vec<u64>,
+    metered_usd: f64,
+    waste_usd: f64,
+    cloud_ships: u64,
+    subscription_ships: u64,
+    local_ships: u64,
+}
+
+fn exact_percentile_u64(sorted: &[u64], pct: f64) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let idx = (((sorted.len().saturating_sub(1)) as f64) * pct.clamp(0.0, 1.0)).round() as usize;
+    sorted[idx.min(sorted.len() - 1)]
+}
 
 impl TelemetryKernel {
     /// Builds the authoritative CoinMarketCap-style `meowacc.market/v1` snapshot uniting
@@ -102,12 +135,62 @@ impl TelemetryKernel {
         let mut prov_24h: HashMap<String, BTreeMap<u64, BucketAccum>> = HashMap::new();
         let mut prov_fine: HashMap<String, BTreeMap<u64, BucketAccum>> = HashMap::new();
         let mut asset_seen_bounds: HashMap<String, (u64, u64)> = HashMap::new();
+        let mut prov_raw_metrics: HashMap<String, ProviderEventMetrics> = HashMap::new();
+        let mut win_metrics = WindowEventMetrics::default();
 
         for ev in &all_events {
             let norm_p = factory.normalize_provider_id(&ev.provider);
             let norm_m = factory.resolve_model(&norm_p, &ev.model).model_id;
             let vkey = (norm_p.to_ascii_lowercase(), norm_m.to_ascii_lowercase());
             let cslug = canonical_model_slug(&norm_m);
+
+            let ci_ok = !ev.safety.ci_gate_ran || ev.safety.ci_gate_passed;
+            let verified_shipped = ev.execution.outcome == TurnOutcome::Completed
+                && !ev.safety.cas_undo_invoked
+                && ci_ok;
+            let cached_clamped = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
+
+            win_metrics.turns += 1;
+            win_metrics.prompt_tokens = win_metrics
+                .prompt_tokens
+                .saturating_add(ev.tokens.prompt_tokens);
+            win_metrics.cached_prompt_tokens = win_metrics
+                .cached_prompt_tokens
+                .saturating_add(cached_clamped);
+            win_metrics.completion_tokens = win_metrics
+                .completion_tokens
+                .saturating_add(ev.tokens.completion_tokens);
+            win_metrics.durations_ms.push(ev.execution.duration_ms);
+            if verified_shipped {
+                win_metrics.completed_turns += 1;
+                win_metrics.verified_lines = win_metrics.verified_lines.saturating_add(
+                    (ev.safety.lines_added as u64).saturating_add(ev.safety.lines_removed as u64),
+                );
+                match ev.tokens.billing_kind {
+                    BillingKind::Metered => win_metrics.cloud_ships += 1,
+                    BillingKind::Subscription => win_metrics.subscription_ships += 1,
+                    BillingKind::LocalNoBill => win_metrics.local_ships += 1,
+                    BillingKind::Unknown => {}
+                }
+            }
+            if let Some(usd) = ev.tokens.estimated_usd {
+                if usd.is_finite() && usd > 0.0 {
+                    win_metrics.metered_usd += usd;
+                    if !verified_shipped {
+                        win_metrics.waste_usd += usd;
+                    }
+                }
+            }
+
+            let pm = prov_raw_metrics.entry(norm_p.clone()).or_default();
+            pm.durations_ms.push(ev.execution.duration_ms);
+            if let Some(ttft) = ev.execution.ttft_ms {
+                if ttft > 0 {
+                    pm.ttfts_ms.push(ttft);
+                }
+            }
+            pm.prompt_tokens = pm.prompt_tokens.saturating_add(ev.tokens.prompt_tokens);
+            pm.cached_prompt_tokens = pm.cached_prompt_tokens.saturating_add(cached_clamped);
 
             let day_bucket = (ev.timestamp_ms / (24 * 3_600_000)) * (24 * 3_600_000);
             let hour_bucket = (ev.timestamp_ms / 3_600_000) * 3_600_000;
@@ -742,6 +825,7 @@ impl TelemetryKernel {
                 prov_24h.get(&desc.id),
                 prov_fine.get(&desc.id),
             );
+            let pm = prov_raw_metrics.get(&desc.id);
             exchanges.push(build_exchange_entry(
                 desc.id,
                 desc.display_name,
@@ -753,6 +837,7 @@ impl TelemetryKernel {
                 desc.is_local,
                 desc.models.into_iter().map(|m| m.id).collect(),
                 listed,
+                pm,
                 p_spark,
                 p_chart,
                 total_fleet_ships,
@@ -775,6 +860,7 @@ impl TelemetryKernel {
                 prov_24h.get(&prov_id),
                 prov_fine.get(&prov_id),
             );
+            let pm = prov_raw_metrics.get(&prov_id);
             exchanges.push(build_exchange_entry(
                 prov_id,
                 first.provider_display_name.clone(),
@@ -786,6 +872,7 @@ impl TelemetryKernel {
                 first.is_local,
                 Vec::new(),
                 listed,
+                pm,
                 p_spark,
                 p_chart,
                 total_fleet_ships,
@@ -828,8 +915,104 @@ impl TelemetryKernel {
             })
             .collect();
 
+        let use_window_events = window != RankingWindow::All;
+        let pulse = &overview.fleet_pulse;
         let split = &overview.market_share.deployment_split;
-        let global_sparkline: Vec<f64> = if trends.points.len() >= 2 {
+
+        let (
+            global_total_turns,
+            global_completed_turns,
+            global_verified_lines,
+            global_raw_volume,
+            global_ship_rate,
+            global_cache_rate,
+            global_median_ms,
+            global_p95_ms,
+            global_metered_usd,
+            global_waste_usd,
+            cloud_ship_share_pct,
+            subscription_ship_share_pct,
+            local_ship_share_pct,
+        ) = if use_window_events {
+            win_metrics.durations_ms.sort_unstable();
+            let w_ship = if win_metrics.turns > 0 {
+                win_metrics.completed_turns as f64 / win_metrics.turns as f64
+            } else {
+                0.0
+            };
+            let w_cache = if win_metrics.prompt_tokens > 0 {
+                win_metrics.cached_prompt_tokens as f64 / win_metrics.prompt_tokens as f64
+            } else {
+                0.0
+            };
+            let w_p50 = exact_percentile_u64(&win_metrics.durations_ms, 0.50);
+            let w_p95 = exact_percentile_u64(&win_metrics.durations_ms, 0.95);
+            let rail_denom = win_metrics
+                .cloud_ships
+                .saturating_add(win_metrics.subscription_ships)
+                .saturating_add(win_metrics.local_ships);
+            let (c_pct, s_pct, l_pct) = if rail_denom > 0 {
+                (
+                    (win_metrics.cloud_ships as f64 / rail_denom as f64) * 100.0,
+                    (win_metrics.subscription_ships as f64 / rail_denom as f64) * 100.0,
+                    (win_metrics.local_ships as f64 / rail_denom as f64) * 100.0,
+                )
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+            let w_raw = if total_raw_token_volume > 0 {
+                total_raw_token_volume
+            } else {
+                win_metrics
+                    .prompt_tokens
+                    .saturating_add(win_metrics.completion_tokens)
+            };
+            (
+                win_metrics.turns,
+                win_metrics.completed_turns,
+                win_metrics.verified_lines,
+                w_raw,
+                w_ship,
+                w_cache,
+                w_p50,
+                w_p95,
+                win_metrics.metered_usd,
+                win_metrics.waste_usd,
+                c_pct,
+                s_pct,
+                l_pct,
+            )
+        } else {
+            (
+                pulse.total_turns,
+                pulse.completed_turns,
+                pulse.total_verified_lines_changed,
+                if total_raw_token_volume > 0 {
+                    total_raw_token_volume
+                } else {
+                    pulse
+                        .total_prompt_tokens
+                        .saturating_add(pulse.total_completion_tokens)
+                },
+                pulse.verified_ship_rate,
+                pulse.kv_cache_hit_rate,
+                pulse.median_turn_ms,
+                pulse.p95_turn_ms,
+                economics
+                    .fleet_economics
+                    .total_metered_usd
+                    .unwrap_or_else(|| rankings.iter().map(|r| r.metered_usd_total).sum()),
+                economics
+                    .fleet_economics
+                    .estimated_failure_waste_usd
+                    .unwrap_or(0.0),
+                split.cloud_metered_ship_share * 100.0,
+                split.subscription_ship_share * 100.0,
+                split.local_zero_cost_ship_share * 100.0,
+            )
+        };
+
+        let global_sparkline: Vec<f64> = if !use_window_events && trends.points.len() >= 2 {
             trends
                 .points
                 .iter()
@@ -842,7 +1025,7 @@ impl TelemetryKernel {
                 .map(|a| a.zenith_velocity_score)
                 .collect()
         } else {
-            vec![50.0, 50.0]
+            Vec::new()
         };
         let global_sparkline_delta = if global_sparkline.len() >= 2 {
             global_sparkline[global_sparkline.len() - 1] - global_sparkline[0]
@@ -850,17 +1033,24 @@ impl TelemetryKernel {
             0.0
         };
 
-        let pulse = &overview.fleet_pulse;
-        let sentiment = compute_sentiment(
-            pulse.verified_ship_rate,
-            pulse.kv_cache_hit_rate,
-            pulse.median_turn_ms,
-            &rankings,
-        );
-
-        let cloud_ship_share_pct = split.cloud_metered_ship_share * 100.0;
-        let subscription_ship_share_pct = split.subscription_ship_share * 100.0;
-        let local_ship_share_pct = split.local_zero_cost_ship_share * 100.0;
+        let sentiment = if global_total_turns == 0 {
+            VelocitySentimentIndex {
+                score: 0,
+                label: "Awaiting Telemetry".to_string(),
+                tone: "neutral".to_string(),
+                ship_component: 0,
+                cache_component: 0,
+                speed_component: 0,
+                hygiene_component: 0,
+            }
+        } else {
+            compute_sentiment(
+                global_ship_rate,
+                global_cache_rate,
+                global_median_ms,
+                &rankings,
+            )
+        };
 
         let cloud_median_vel = {
             let cloud_vels: Vec<f64> = assets
@@ -919,28 +1109,16 @@ impl TelemetryKernel {
             observed_providers: exchanges.iter().filter(|e| e.observed_live).count(),
             factory_providers_count: exchanges.len(),
             total_verified_token_cap,
-            total_raw_token_volume: if total_raw_token_volume > 0 {
-                total_raw_token_volume
-            } else {
-                pulse
-                    .total_prompt_tokens
-                    .saturating_add(pulse.total_completion_tokens)
-            },
-            total_turns: pulse.total_turns,
-            total_completed_turns: pulse.completed_turns,
-            total_verified_lines: pulse.total_verified_lines_changed,
-            blended_ship_rate_pct: pulse.verified_ship_rate * 100.0,
-            blended_cache_hit_pct: pulse.kv_cache_hit_rate * 100.0,
-            median_turn_ms: pulse.median_turn_ms,
-            p95_turn_ms: pulse.p95_turn_ms,
-            total_metered_usd: economics
-                .fleet_economics
-                .total_metered_usd
-                .unwrap_or_else(|| rankings.iter().map(|r| r.metered_usd_total).sum()),
-            estimated_waste_usd: economics
-                .fleet_economics
-                .estimated_failure_waste_usd
-                .unwrap_or(0.0),
+            total_raw_token_volume: global_raw_volume,
+            total_turns: global_total_turns,
+            total_completed_turns: global_completed_turns,
+            total_verified_lines: global_verified_lines,
+            blended_ship_rate_pct: global_ship_rate * 100.0,
+            blended_cache_hit_pct: global_cache_rate * 100.0,
+            median_turn_ms: global_median_ms,
+            p95_turn_ms: global_p95_ms,
+            total_metered_usd: global_metered_usd,
+            estimated_waste_usd: global_waste_usd,
             top_dominance,
             cloud_ship_share_pct,
             subscription_ship_share_pct,
@@ -1093,6 +1271,7 @@ fn build_exchange_entry(
     is_local: bool,
     catalog_model_ids: Vec<String>,
     mut listed_models: Vec<ModelVenueMarket>,
+    raw_metrics: Option<&ProviderEventMetrics>,
     real_sparkline_7d: Vec<f64>,
     chart_series: Vec<MarketChartPoint>,
     total_fleet_ships: u64,
@@ -1115,16 +1294,31 @@ fn build_exchange_entry(
     } else {
         0.0
     };
-    let avg_kv_cache_hit_rate = if observed_live {
-        listed_models
+    let avg_kv_cache_hit_rate = if let Some(rm) = raw_metrics.filter(|r| r.prompt_tokens > 0) {
+        (rm.cached_prompt_tokens as f64 / rm.prompt_tokens as f64).clamp(0.0, 1.0)
+    } else if observed_live {
+        let total_prompt: u64 = listed_models
             .iter()
-            .map(|v| v.kv_cache_hit_rate * v.turns as f64)
-            .sum::<f64>()
-            / w_sum
+            .map(|v| v.fresh_prompt_tokens.saturating_add(v.cached_prompt_tokens))
+            .sum();
+        if total_prompt > 0 {
+            let total_cached: u64 = listed_models.iter().map(|v| v.cached_prompt_tokens).sum();
+            (total_cached as f64 / total_prompt as f64).clamp(0.0, 1.0)
+        } else {
+            listed_models
+                .iter()
+                .map(|v| v.kv_cache_hit_rate * v.turns as f64)
+                .sum::<f64>()
+                / w_sum
+        }
     } else {
         0.0
     };
-    let median_p50_ms = if observed_live {
+    let median_p50_ms = if let Some(rm) = raw_metrics.filter(|r| !r.durations_ms.is_empty()) {
+        let mut sorted = rm.durations_ms.clone();
+        sorted.sort_unstable();
+        exact_percentile_u64(&sorted, 0.50)
+    } else if observed_live {
         (listed_models
             .iter()
             .map(|v| v.p50_ms as f64 * v.turns as f64)
@@ -1134,7 +1328,11 @@ fn build_exchange_entry(
     } else {
         0
     };
-    let median_ttft_ms = if observed_live {
+    let median_ttft_ms = if let Some(rm) = raw_metrics.filter(|r| !r.ttfts_ms.is_empty()) {
+        let mut sorted = rm.ttfts_ms.clone();
+        sorted.sort_unstable();
+        exact_percentile_u64(&sorted, 0.50)
+    } else if observed_live {
         (listed_models
             .iter()
             .map(|v| v.ttft_p50_ms as f64 * v.turns as f64)

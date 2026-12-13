@@ -174,6 +174,8 @@ export function attachSecurityHeaders(
   hdrs.set("x-content-type-options", "nosniff");
   hdrs.set("x-frame-options", "DENY");
   hdrs.set("referrer-policy", "strict-origin-when-cross-origin");
+  hdrs.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+  hdrs.set("permissions-policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()");
   if (
     (hdrs.get("content-type") ?? "")
       .toLowerCase()

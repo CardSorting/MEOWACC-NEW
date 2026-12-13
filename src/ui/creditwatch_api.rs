@@ -7,8 +7,9 @@
 //! and Rating Committee / Analyst Desk workflows with strong `ETag` / `304 Not Modified` support.
 
 use axum::{
-    extract::{Path, Query, State},
-    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
+    async_trait,
+    extract::{FromRequestParts, Path, Query, State},
+    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -20,10 +21,54 @@ use crate::core::StudioService;
 use crate::domain::{
     CommitteeActionRequest, CreditRating, CreditWatchDirection, PlaceCreditWatchRequest,
     ReleaseOverrideRequest, ResolveCreditWatchRequest, ResolveExternalEvidenceRequest,
-    RunPeriodicReviewRequest, SubmitExternalEvidenceRequest, CREDITWATCH_SCHEMA_V1,
+    RunPeriodicReviewRequest, StudioError, SubmitExternalEvidenceRequest, CREDITWATCH_SCHEMA_V1,
 };
-use crate::plumbing::sha256_hex;
+use crate::plumbing::{constant_time_eq, sha256_hex};
+use crate::ui::auth_api::extract_auth_principal;
 use crate::ui::http_helpers::map_error;
+
+/// Fail-closed institutional governance guard that runs BEFORE JSON body deserialization
+/// on every CreditWatch mutation route (`FromRequestParts` executes prior to `FromRequest`).
+struct CreditWatchAdmin;
+
+#[async_trait]
+impl FromRequestParts<StudioService> for CreditWatchAdmin {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        service: &StudioService,
+    ) -> Result<Self, Self::Rejection> {
+        let expected_secret = std::env::var("MEOWACC_INTERNAL_SECRET").unwrap_or_default();
+        let expected_trimmed = expected_secret.trim();
+        if !expected_trimmed.is_empty() {
+            if let Some(provided) = parts
+                .headers
+                .get("x-meowacc-internal-secret")
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+            {
+                if constant_time_eq(expected_trimmed.as_bytes(), provided.as_bytes()) {
+                    return Ok(Self);
+                }
+            }
+        }
+
+        let principal =
+            extract_auth_principal(service, &parts.headers, &parts.method).map_err(map_error)?;
+        let authorized = principal
+            .permissions
+            .iter()
+            .any(|p| p == "ops:write" || p == "seats:manage");
+        if !authorized {
+            return Err(map_error(StudioError::Forbidden(
+                "CreditWatch Rating Committee mutations require ops:write or seats:manage authority"
+                    .to_string(),
+            )));
+        }
+        Ok(Self)
+    }
+}
 
 const SCHEMA_HEADER: HeaderName = HeaderName::from_static("x-meowacc-schema");
 
@@ -285,6 +330,7 @@ async fn comparative_handler(State(service): State<StudioService>, headers: Head
 }
 
 async fn publish_comparative_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Json(body): Json<PublishComparativeRequest>,
 ) -> Response {
@@ -409,6 +455,7 @@ fn xml_escape(input: &str) -> String {
 }
 
 async fn committee_action_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Json(body): Json<CommitteeActionRequest>,
 ) -> Response {
@@ -428,6 +475,7 @@ async fn committee_action_handler(
 }
 
 async fn release_override_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Json(body): Json<ReleaseOverrideRequest>,
 ) -> Response {
@@ -447,6 +495,7 @@ async fn release_override_handler(
 }
 
 async fn place_creditwatch_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Json(body): Json<PlaceCreditWatchRequest>,
 ) -> Response {
@@ -466,6 +515,7 @@ async fn place_creditwatch_handler(
 }
 
 async fn resolve_creditwatch_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Path(case_id): Path<String>,
     Json(body): Json<ResolveCreditWatchRequest>,
@@ -486,6 +536,7 @@ async fn resolve_creditwatch_handler(
 }
 
 async fn submit_external_evidence_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Json(body): Json<SubmitExternalEvidenceRequest>,
 ) -> Response {
@@ -503,6 +554,7 @@ async fn submit_external_evidence_handler(
 }
 
 async fn resolve_external_evidence_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Path(id): Path<String>,
     Json(body): Json<ResolveExternalEvidenceRequest>,
@@ -521,6 +573,7 @@ async fn resolve_external_evidence_handler(
 }
 
 async fn run_periodic_review_handler(
+    _admin: CreditWatchAdmin,
     State(service): State<StudioService>,
     Json(body): Json<RunPeriodicReviewRequest>,
 ) -> Response {

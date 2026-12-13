@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadCuratedJsonbShard } from '@/rankings/heav3nsShards';
 import { useMarketData } from '@/rankings/useMarketData';
 import type {
@@ -73,6 +73,8 @@ export function useCreditWatchData() {
   const [cachedProfiles, setCachedProfiles] = useState<
     Record<string, ProviderCreditProfileResponse>
   >({});
+  const cachedProfilesRef = useRef<Record<string, ProviderCreditProfileResponse>>({});
+  cachedProfilesRef.current = cachedProfiles;
 
   useEffect(() => {
     setLocalOverlay(readLocalOverlay());
@@ -140,6 +142,7 @@ export function useCreditWatchData() {
           );
           if (res.ok) {
             const prof = (await res.json()) as ProviderCreditProfileResponse;
+            cachedProfilesRef.current = { ...cachedProfilesRef.current, [providerId]: prof };
             setCachedProfiles((prev) => ({ ...prev, [providerId]: prof }));
             return prof;
           }
@@ -154,9 +157,9 @@ export function useCreditWatchData() {
 
   const getProfileSync = useCallback(
     (providerId: string): ProviderCreditProfileResponse | null => {
-      return cachedProfiles[providerId] ?? synthesized.profilesById[providerId] ?? null;
+      return cachedProfilesRef.current[providerId] ?? synthesized.profilesById[providerId] ?? null;
     },
-    [cachedProfiles, synthesized.profilesById],
+    [synthesized.profilesById],
   );
 
   const submitCommitteeAction = useCallback(

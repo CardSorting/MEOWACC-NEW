@@ -40,7 +40,8 @@ function formatMetricValue(val: number, metric: ChartMetricKey): string {
   }
 }
 
-function formatShortTs(tsMs: number, spanMs: number): string {
+function formatShortTs(tsMs: number, spanMs: number, fallbackIdx?: number): string {
+  if (tsMs <= 0) return fallbackIdx != null ? `T${fallbackIdx + 1}` : '—';
   const d = new Date(tsMs);
   if (Number.isNaN(d.getTime())) return '—';
   if (spanMs >= 48 * 3_600_000) {
@@ -55,6 +56,7 @@ function formatShortTs(tsMs: number, spanMs: number): string {
 }
 
 function formatFullTs(tsMs: number): string {
+  if (tsMs <= 0) return 'Snapshot baseline';
   const d = new Date(tsMs);
   if (Number.isNaN(d.getTime())) return 'Bucket';
   return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
@@ -87,9 +89,8 @@ export function InteractiveMarketChart({
       ];
     }
     if (fallbackSparkline && fallbackSparkline.length >= 2) {
-      const now = Date.now();
-      return fallbackSparkline.map((v, idx) => ({
-        ts_ms: now - (fallbackSparkline.length - 1 - idx) * 3_600_000,
+      return fallbackSparkline.map((v) => ({
+        ts_ms: 0,
         turns: 0,
         verified_ships: 0,
         ship_rate: Math.min(1, Math.max(0, v / 100)),
@@ -154,7 +155,7 @@ export function InteractiveMarketChart({
           ];
     const xTicks = Array.from(new Set(xTickIndices)).map((idx) => ({
       x: coords[idx].x,
-      label: formatShortTs(normalizedSeries[idx].ts_ms, spanMs),
+      label: formatShortTs(normalizedSeries[idx].ts_ms, spanMs, idx),
     }));
 
     return { coords, lineD, areaD, yTicks, xTicks, firstVal: vals[0], lastVal: vals[vals.length - 1] };

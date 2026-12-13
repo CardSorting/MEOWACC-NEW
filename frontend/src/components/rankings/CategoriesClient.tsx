@@ -9,10 +9,7 @@ import type { MarketCategorySummary } from '@/rankings/marketTypes';
 import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
-import {
-  HorizontalRankBarChart,
-  InteractiveDonutChart,
-} from './MarketChartsPrimitives';
+import { HorizontalRankBarChart } from './MarketChartsPrimitives';
 import { MiniSparkline, SortCaret } from './TokenomicsPrimitives';
 
 type CatSortKey = 'cap' | 'share' | 'ship' | 'cache' | 'latency' | 'providers';
@@ -76,7 +73,14 @@ export function CategoriesClient() {
     }
   };
 
-  const leadSector = sorted[0] ?? null;
+  const leadSector = useMemo(
+    () =>
+      [...categories].sort(
+        (a, b) =>
+          b.verified_token_cap - a.verified_token_cap || b.turns - a.turns,
+      )[0] ?? null,
+    [categories],
+  );
   const highestCacheSector = useMemo(
     () =>
       [...categories]
@@ -248,18 +252,21 @@ export function CategoriesClient() {
         {/* 2-Panel Visual Category Charts */}
         <section className="cmc-charts-grid" style={{ paddingBottom: 18 }} aria-label="Sector distribution charts">
           <div className="cmc-plate">
-            <InteractiveDonutChart
-              title="Sector Verified Token Cap Share"
+            <HorizontalRankBarChart
+              title="Sector Verified Cap (% of Fleet Cap · Non-Exclusive)"
               badge={`${categories.length} Sectors`}
-              centerLabel="Sectors"
-              slices={sorted.map((cat, idx) => ({
-                id: cat.slug,
-                label: cat.name,
-                value: cat.verified_token_cap,
-                color: ['#30d158', '#4c73ff', '#ff4fa3', '#ffb340', '#38bdf8', '#a78bfa', '#f97316'][idx % 7],
-                href: categoryHomeHref(cat.slug),
-              }))}
-              formatValue={(v) => `${formatCompactTokens(Math.round(v))} vTOK`}
+              items={[...categories]
+                .filter((c) => c.verified_token_cap > 0)
+                .sort((a, b) => b.verified_token_cap - a.verified_token_cap)
+                .map((cat, idx) => ({
+                  id: cat.slug,
+                  label: cat.name,
+                  sublabel: `${formatCompactTokens(cat.verified_token_cap)} vTOK`,
+                  value: cat.verified_cap_share_pct,
+                  formattedValue: `${cat.verified_cap_share_pct.toFixed(1)}%`,
+                  color: ['#30d158', '#4c73ff', '#ff4fa3', '#ffb340', '#38bdf8', '#a78bfa', '#f97316'][idx % 7],
+                  href: categoryHomeHref(cat.slug),
+                }))}
             />
           </div>
 

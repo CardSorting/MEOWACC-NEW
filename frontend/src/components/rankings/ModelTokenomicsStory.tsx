@@ -248,11 +248,26 @@ export function TokenomicsValuationWaterfall({
 
   const steps = useMemo(() => {
     const raw = Math.max(1, asset.raw_token_volume);
-    const shippedTokens = Math.round(raw * asset.verified_ship_rate);
+    const hasVenues = asset.venues.length > 0;
+    const shippedTokens = hasVenues
+      ? Math.min(
+          raw,
+          Math.round(
+            asset.venues.reduce(
+              (acc, v) => acc + v.raw_token_volume * Math.min(1, Math.max(0, v.verified_ship_rate)),
+              0,
+            ),
+          ),
+        )
+      : Math.round(raw * asset.verified_ship_rate);
     const shipDiscount = Math.max(0, raw - shippedTokens);
-    const velMult = 0.5 + 0.5 * (Math.min(100, Math.max(0, asset.zenith_velocity_score)) / 100);
     const verifiedCap = asset.verified_token_cap;
+    const velMult =
+      shippedTokens > 0 && verifiedCap > 0
+        ? verifiedCap / shippedTokens
+        : 0.5 + 0.5 * (Math.min(100, Math.max(0, asset.zenith_velocity_score)) / 100);
     const velDiscount = Math.max(0, shippedTokens - verifiedCap);
+    const effectiveShipPct = (shippedTokens / raw) * 100;
 
     return [
       {
@@ -271,9 +286,9 @@ export function TokenomicsValuationWaterfall({
         short: '2. Ship-Rate Gate',
         displayValue: `${formatCompactTokens(shippedTokens)} tok`,
         subValue: `−${formatCompactTokens(shipDiscount)} unshipped`,
-        pctOfRaw: (shippedTokens / raw) * 100,
+        pctOfRaw: effectiveShipPct,
         color: '#38bdf8',
-        headline: `${formatCompactTokens(shippedTokens)} tokens survived the ${(asset.verified_ship_rate * 100).toFixed(1)}% verified ship gate (−${formatCompactTokens(shipDiscount)} unshipped)`,
+        headline: `${formatCompactTokens(shippedTokens)} tokens survived the ${effectiveShipPct.toFixed(1)}% token-weighted verified ship gate (−${formatCompactTokens(shipDiscount)} unshipped)`,
         lesson:
           asset.failure_waste_tax_pct != null
             ? `${asset.failure_waste_tax_pct.toFixed(1)}% of turns failed CI gates, errored, or triggered CAS undo rollbacks and are stripped from market cap.`

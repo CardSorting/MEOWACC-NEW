@@ -113,6 +113,12 @@ export function CreditWatchTerminalClient() {
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastFetchedProfileKeyRef = useRef<string>('');
+
+  const visibleTabs = useMemo<CreditWatchTab[]>(
+    () => (isAdmin ? ORDERED_TABS : ORDERED_TABS.filter((t) => t !== 'desk')),
+    [isAdmin],
+  );
 
   const effectiveProviderId = useMemo(() => {
     if (
@@ -197,8 +203,8 @@ export function CreditWatchTerminalClient() {
         return;
       }
       const digit = Number(e.key);
-      if (digit >= 1 && digit <= 7) {
-        const nextTab = ORDERED_TABS[digit - 1];
+      if (digit >= 1 && digit <= visibleTabs.length) {
+        const nextTab = visibleTabs[digit - 1];
         if (nextTab) {
           e.preventDefault();
           setTab(nextTab);
@@ -207,20 +213,25 @@ export function CreditWatchTerminalClient() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paletteOpen]);
+  }, [paletteOpen, visibleTabs]);
 
   useEffect(() => {
     if (!effectiveProviderId) return;
     let cancelled = false;
     const syncProf = getProfileSync(effectiveProviderId);
     if (syncProf) setActiveProfile(syncProf);
+
+    const fetchKey = `${effectiveProviderId}|${liveReachable ? 1 : 0}|${overview.generated_at_ms}`;
+    if (lastFetchedProfileKeyRef.current === fetchKey) return;
+    lastFetchedProfileKeyRef.current = fetchKey;
+
     void fetchProviderProfile(effectiveProviderId).then((prof) => {
       if (!cancelled && prof) setActiveProfile(prof);
     });
     return () => {
       cancelled = true;
     };
-  }, [effectiveProviderId, fetchProviderProfile, getProfileSync, overview.generated_at_ms]);
+  }, [effectiveProviderId, liveReachable, fetchProviderProfile, getProfileSync, overview.generated_at_ms]);
 
   const handleSort = useCallback(
     (key: RegistrySortKey) => {
@@ -516,7 +527,7 @@ export function CreditWatchTerminalClient() {
               <span className="cw-kbd">⌘K</span> quick jump
             </span>
             <span>
-              <span className="cw-kbd">1</span>–<span className="cw-kbd">7</span> switch sections
+              <span className="cw-kbd">1</span>–<span className="cw-kbd">{visibleTabs.length}</span> switch sections
             </span>
             <span>
               <span className="cw-kbd">/</span> search registry
@@ -656,6 +667,8 @@ export function CreditWatchTerminalClient() {
               </div>
               <input
                 ref={searchInputRef}
+                id="cw-registry-search"
+                name="cw-registry-search"
                 type="search"
                 className="cw-input"
                 value={search}

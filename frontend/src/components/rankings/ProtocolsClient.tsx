@@ -45,10 +45,16 @@ const PROTOCOL_PALETTE = [
 
 function protocolDisplayName(proto: string): string {
   switch (proto.toLowerCase()) {
+    case 'openai_codex':
+    case 'open_ai_codex':
+      return 'OpenAI Codex Wire';
     case 'openai_responses':
+    case 'open_ai_responses':
       return 'OpenAI Responses API';
     case 'openai_chat':
+    case 'open_ai_chat':
     case 'openai_compatible':
+    case 'open_ai_compatible':
       return 'OpenAI-Compatible Chat';
     case 'anthropic_messages':
       return 'Anthropic Messages API';

@@ -208,14 +208,19 @@ impl LiveTelemetryRollups {
             self.arches.insert(arch.to_ascii_lowercase());
         }
 
+        let ci_ok = !ev.safety.ci_gate_ran || ev.safety.ci_gate_passed;
+        let verified_shipped =
+            ev.execution.outcome == TurnOutcome::Completed && ci_ok && !ev.safety.cas_undo_invoked;
         let changed_lines =
             (ev.safety.lines_added as u64).saturating_add(ev.safety.lines_removed as u64);
-        self.total_verified_files_changed = self
-            .total_verified_files_changed
-            .saturating_add(ev.safety.files_changed_count as u64);
-        self.total_verified_lines_changed = self
-            .total_verified_lines_changed
-            .saturating_add(changed_lines);
+        if verified_shipped {
+            self.total_verified_files_changed = self
+                .total_verified_files_changed
+                .saturating_add(ev.safety.files_changed_count as u64);
+            self.total_verified_lines_changed = self
+                .total_verified_lines_changed
+                .saturating_add(changed_lines);
+        }
         self.total_commands_run = self
             .total_commands_run
             .saturating_add(ev.safety.commands_run as u64);
@@ -246,13 +251,10 @@ impl LiveTelemetryRollups {
             .entry((ev.provider.clone(), ev.model.clone()))
             .or_default();
         m.turns += 1;
-        let mut verified_shipped = false;
         if ev.execution.outcome == TurnOutcome::Completed {
             m.completed_turns += 1;
-            let ci_ok = !ev.safety.ci_gate_ran || ev.safety.ci_gate_passed;
-            if ci_ok && !ev.safety.cas_undo_invoked {
+            if verified_shipped {
                 m.verified_shipped_turns += 1;
-                verified_shipped = true;
             }
         }
         let cat = self.per_category.entry(ev.execution.turn_kind).or_default();
@@ -315,7 +317,9 @@ impl LiveTelemetryRollups {
             }
             PrefixStabilityKind::Repinned => {}
         }
-        m.verified_lines_changed = m.verified_lines_changed.saturating_add(changed_lines);
+        if verified_shipped {
+            m.verified_lines_changed = m.verified_lines_changed.saturating_add(changed_lines);
+        }
 
         let friction = (ev.dag.retries as u64)
             .saturating_add(ev.ergonomics.approvals_denied as u64)
