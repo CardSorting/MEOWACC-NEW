@@ -1,63 +1,140 @@
 import Link from 'next/link';
 import { MeowMark } from './MeowMark';
 
+interface FooterLinkItem {
+  label: string;
+  href: string;
+  external?: boolean;
+}
+
+interface FooterGroup {
+  id: string;
+  heading: string;
+  links: FooterLinkItem[];
+}
+
+const FOOTER_GROUPS: FooterGroup[] = [
+  {
+    id: 'footer-market',
+    heading: 'Market & Index',
+    links: [
+      { label: 'Tokenomics rankings', href: '/' },
+      { label: 'MEOW-10 benchmark index', href: '/meow10' },
+      { label: 'Gainers & cap inversions', href: '/movers' },
+      { label: 'Newly observed models', href: '/new' },
+      { label: 'Market heatmap', href: '/heatmap' },
+      { label: 'Global market charts', href: '/charts' },
+    ],
+  },
+  {
+    id: 'footer-directory',
+    heading: 'Exchanges & Signals',
+    links: [
+      { label: 'Provider exchanges (65)', href: '/providers' },
+      { label: 'Coding harnesses', href: '/harnesses' },
+      { label: 'Tokenomics categories', href: '/categories' },
+      { label: 'Wire protocols & runtimes', href: '/protocols' },
+      { label: 'Quantitative signals', href: '/signals' },
+      { label: 'Historical snapshots', href: '/snapshots' },
+    ],
+  },
+  {
+    id: 'footer-tools',
+    heading: 'Tools & Research',
+    links: [
+      { label: 'Execution pair screener', href: '/screener' },
+      { label: 'Compare models', href: '/compare' },
+      { label: 'Workload converter', href: '/converter' },
+      { label: 'Watchlist & fleet simulator', href: '/watchlist' },
+      { label: 'Embeddable SVG widgets', href: '/widgets' },
+      { label: 'Methodology & glossary', href: '/methodology' },
+    ],
+  },
+  {
+    id: 'footer-workspace',
+    heading: 'Studio & Account',
+    links: [
+      { label: 'Telemetry analytics', href: '/analytics' },
+      { label: 'Org ops & accounting', href: '/ops' },
+      { label: 'Pricing & plans', href: '/pricing' },
+      { label: 'Account & workspaces', href: '/account' },
+      { label: 'Dashboard settings', href: '/settings' },
+      { label: 'Sign in & sign up', href: '/auth' },
+    ],
+  },
+  {
+    id: 'footer-releases',
+    heading: 'Releases & Lab',
+    links: [
+      { label: 'All releases', href: '/releases' },
+      { label: 'MA-001 · HEAV3NS-CODE', href: '/code' },
+      { label: 'Watch the launch film', href: '/code#film' },
+      { label: 'Install & verify', href: '/code#install' },
+      { label: 'HEAV3NS Lab', href: 'https://heav3ns.com', external: true },
+      { label: 'heav3ns.com/code', href: 'https://heav3ns.com/code', external: true },
+    ],
+  },
+];
+
 export function StudioFooter() {
   return (
     <footer className="studio-footer">
       <div className="studio-footer__inner">
-        <div className="studio-footer__brand">
-          <MeowMark size={44} />
-          <div>
-            <p className="studio-footer__title">MEOW/ACC</p>
-            <p className="studio-footer__copy">
-              The publishing studio of{' '}
-              <a href="https://heav3ns.com" rel="noopener">HEAV3NS</a>, an experimental media lab.
-              The lab builds the machinery; the studio elevates it into finished experiences and ships signed, verifiable builds.
-            </p>
+        <div className="studio-footer__top">
+          <div className="studio-footer__brand">
+            <MeowMark size={44} />
+            <div>
+              <p className="studio-footer__title">MEOW/ACC</p>
+              <p className="studio-footer__copy">
+                The publishing studio of{' '}
+                <a href="https://heav3ns.com" rel="noopener noreferrer">
+                  HEAV3NS
+                </a>
+                , an experimental media lab. The lab builds the machinery; the studio elevates it
+                into finished experiences and ships signed, verifiable builds.
+              </p>
+            </div>
           </div>
         </div>
+
         <nav aria-label="Footer" className="studio-footer__nav">
-          <div>
-            <h2>Catalog</h2>
-            <Link href="/code">MA-001 · HEAV3NS-CODE</Link>
-            <Link href="/code#film">Watch the launch film</Link>
-            <Link href="/code#install">Install &amp; verify</Link>
-          </div>
-          <div>
-            <h2>Studio</h2>
-            <Link href="/">Tokenomics rankings</Link>
-            <Link href="/providers">Provider exchanges (65)</Link>
-            <Link href="/categories">Tokenomics categories</Link>
-            <Link href="/protocols">Wire protocols &amp; runtimes</Link>
-            <Link href="/meow10">MEOW-10 benchmark index</Link>
-            <Link href="/movers">Gainers &amp; cap inversions</Link>
-            <Link href="/new">Newly observed models</Link>
-            <Link href="/screener">Execution pair screener</Link>
-            <Link href="/signals">Quantitative signals</Link>
-            <Link href="/heatmap">Market heatmap</Link>
-            <Link href="/charts">Global market charts</Link>
-            <Link href="/converter">Workload converter</Link>
-            <Link href="/watchlist">Watchlist &amp; fleet simulator</Link>
-            <Link href="/compare">Compare models</Link>
-            <Link href="/snapshots">Historical snapshots</Link>
-            <Link href="/widgets">Embeddable SVG widgets</Link>
-            <Link href="/methodology">Methodology &amp; glossary</Link>
-            <Link href="/analytics">Telemetry analytics</Link>
-            <Link href="/releases">All releases</Link>
-            <Link href="/ops">Org ops &amp; accounting</Link>
-            <Link href="/account">Account &amp; workspaces</Link>
-            <Link href="/settings">Dashboard settings</Link>
-            <Link href="/auth">Sign in</Link>
-          </div>
-          <div>
-            <h2>Parent Lab</h2>
-            <a href="https://heav3ns.com" rel="noopener">HEAV3NS Lab</a>
-            <a href="https://heav3ns.com/code" rel="noopener">heav3ns.com/code</a>
-          </div>
+          {FOOTER_GROUPS.map((group) => (
+            <section key={group.id} aria-labelledby={group.id} className="studio-footer__col">
+              <h2 id={group.id}>{group.heading}</h2>
+              <ul className="studio-footer__list">
+                {group.links.map((item) => (
+                  <li key={item.href}>
+                    {item.external ? (
+                      <a
+                        href={item.href}
+                        rel="noopener noreferrer"
+                        className="studio-footer__link studio-footer__link--ext"
+                      >
+                        <span>{item.label}</span>
+                        <span className="studio-footer__ext-arrow" aria-hidden="true">
+                          ↗
+                        </span>
+                      </a>
+                    ) : (
+                      <Link href={item.href} className="studio-footer__link">
+                        {item.label}
+                      </Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </nav>
+
         <div className="studio-footer__bar">
           <p className="studio-footer__mandate">WE ARE ALL BENEATH THE HEAV3NS. KEEP BUILDING.</p>
-          <p className="studio-footer__meta">Signed &amp; notarized macOS releases · Verified SHA-256</p>
+          <p className="studio-footer__meta">
+            <span>Signed &amp; notarized macOS releases · Verified SHA-256 · </span>
+            <Link href="/privacy" className="studio-footer__meta-link">
+              Zero-PII Privacy
+            </Link>
+          </p>
         </div>
       </div>
     </footer>
