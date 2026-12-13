@@ -253,6 +253,64 @@ pub struct SafetyAndOutcomeMetrics {
     pub ci_gate_duration_ms: u64,
 }
 
+/// Pillar 7: Zero-PII Provider Credit & Transport Forensics emitted by `HEAV3NS-MICRO`.
+/// Feeds MEOW/ACC CreditWatch with direct runtime evidence of HTTP 429 rate-limit throttling,
+/// 5xx server faults, timeouts, 402 budget exhaustion, 400/422 API contract errors,
+/// model fallbacks, provider failovers, backoff waits, and intra-turn round latency jitter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderCreditTelemetry {
+    #[serde(default)]
+    pub rate_limit_hits: usize,
+    #[serde(default)]
+    pub server_error_hits: usize,
+    #[serde(default)]
+    pub timeout_hits: usize,
+    #[serde(default)]
+    pub network_error_hits: usize,
+    #[serde(default)]
+    pub budget_error_hits: usize,
+    #[serde(default)]
+    pub contract_error_hits: usize,
+    #[serde(default)]
+    pub auth_error_hits: usize,
+    #[serde(default)]
+    pub fallback_model_triggered: bool,
+    #[serde(default)]
+    pub provider_failover_triggered: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_primary_provider: Option<String>,
+    #[serde(default)]
+    pub backoff_wait_ms: u64,
+    #[serde(default)]
+    pub min_round_llm_ms: u64,
+    #[serde(default)]
+    pub max_round_llm_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_http_status: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error_category: Option<String>,
+}
+
+impl ProviderCreditTelemetry {
+    pub fn has_any_signal(&self) -> bool {
+        self.rate_limit_hits > 0
+            || self.server_error_hits > 0
+            || self.timeout_hits > 0
+            || self.network_error_hits > 0
+            || self.budget_error_hits > 0
+            || self.contract_error_hits > 0
+            || self.auth_error_hits > 0
+            || self.fallback_model_triggered
+            || self.provider_failover_triggered
+            || self.failed_primary_provider.is_some()
+            || self.backoff_wait_ms > 0
+            || self.max_round_llm_ms > 0
+            || self.last_http_status.is_some()
+            || self.last_error_category.is_some()
+    }
+}
+
 fn default_schema() -> String {
     TELEMETRY_SCHEMA_V2.to_string()
 }
@@ -305,6 +363,12 @@ pub struct TelemetryEvent {
     pub ergonomics: ErgonomicsMetrics,
     #[serde(default)]
     pub safety: SafetyAndOutcomeMetrics,
+    #[serde(default, skip_serializing_if = "is_empty_provider_credit")]
+    pub provider_credit: ProviderCreditTelemetry,
+}
+
+fn is_empty_provider_credit(pc: &ProviderCreditTelemetry) -> bool {
+    !pc.has_any_signal()
 }
 
 impl TelemetryEvent {

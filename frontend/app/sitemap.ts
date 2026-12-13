@@ -11,6 +11,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseRoutes: Array<{ path: string; priority: number; freq: 'daily' | 'weekly' | 'monthly' }> = [
     { path: '', priority: 1.0, freq: 'daily' },
     { path: '/providers', priority: 0.95, freq: 'daily' },
+    { path: '/creditwatch', priority: 0.96, freq: 'daily' },
     { path: '/harnesses', priority: 0.95, freq: 'daily' },
     { path: '/harnesses/trends', priority: 0.94, freq: 'daily' },
     ...HARNESS_TREND_SLUGS.map((slug) => ({

@@ -10,6 +10,7 @@ pub(crate) const RICH_TTFT: u8 = 1 << 1;
 pub(crate) const RICH_ROUNDTRIP: u8 = 1 << 2;
 pub(crate) const RICH_SUBPROC: u8 = 1 << 3;
 pub(crate) const RICH_REASONING: u8 = 1 << 4;
+pub(crate) const RICH_PROVIDER_CREDIT: u8 = 1 << 5;
 
 pub(crate) fn event_richness_bits(ev: &TelemetryEvent) -> u8 {
     let mut bits = 0u8;
@@ -33,6 +34,9 @@ pub(crate) fn event_richness_bits(ev: &TelemetryEvent) -> u8 {
     }
     if ev.tokens.reasoning_tokens > 0 {
         bits |= RICH_REASONING;
+    }
+    if ev.provider_credit.has_any_signal() {
+        bits |= RICH_PROVIDER_CREDIT;
     }
     bits
 }
@@ -71,6 +75,9 @@ pub(crate) fn merge_telemetry_event_overlay(base: &mut TelemetryEvent, incoming:
     }
     if base.tokens.estimated_usd.is_none() && incoming.tokens.estimated_usd.is_some() {
         base.tokens.estimated_usd = incoming.tokens.estimated_usd;
+    }
+    if !base.provider_credit.has_any_signal() && incoming.provider_credit.has_any_signal() {
+        base.provider_credit = incoming.provider_credit;
     }
 }
 

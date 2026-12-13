@@ -6,6 +6,7 @@ pub mod auth_cookies;
 pub mod auth_google_oauth;
 pub mod billing_api;
 pub mod billing_cli;
+pub mod creditwatch_api;
 pub mod http_helpers;
 pub mod market_api;
 pub mod mcp_api;

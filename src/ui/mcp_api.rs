@@ -1392,6 +1392,25 @@ fn build_turn_event_from_args(
             ci_gate_blocking_count: 0,
             ci_gate_duration_ms: 0,
         },
+        provider_credit: crate::domain::ProviderCreditTelemetry {
+            rate_limit_hits: args
+                .get("rate_limit_hits")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+            server_error_hits: args
+                .get("server_error_hits")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+            timeout_hits: args
+                .get("timeout_hits")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+            contract_error_hits: args
+                .get("contract_error_hits")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+            ..Default::default()
+        },
     };
 
     if let Err(err) = validate_zero_pii_event(&ev) {

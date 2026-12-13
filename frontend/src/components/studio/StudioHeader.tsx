@@ -18,6 +18,7 @@ export type StudioHeaderCurrent =
   | 'code'
   | 'rankings'
   | 'providers'
+  | 'creditwatch'
   | 'harnesses'
   | 'analytics'
   | 'pricing'
@@ -27,7 +28,7 @@ export type StudioHeaderCurrent =
   | 'settings';
 
 interface HeaderNavItem {
-  key: 'rankings' | 'providers' | 'analytics' | 'ops' | 'code' | 'pricing';
+  key: 'rankings' | 'providers' | 'creditwatch' | 'analytics' | 'ops' | 'code' | 'pricing';
   href: string;
   label: string;
   description: string;
@@ -48,6 +49,13 @@ const PRIMARY_NAV: HeaderNavItem[] = [
     label: 'Providers',
     description: '65 AI labs, routers & local runtimes',
     matches: ['providers'],
+  },
+  {
+    key: 'creditwatch',
+    href: '/creditwatch',
+    label: 'CreditWatch',
+    description: 'Institutional AI provider credit ratings & surveillance',
+    matches: ['creditwatch'],
   },
   {
     key: 'analytics',

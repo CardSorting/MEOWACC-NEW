@@ -5,6 +5,13 @@ import { useMemo } from 'react';
 import Link from 'next/link';
 import { Icon } from '@/components/Icon';
 import { useMarketData } from '@/rankings/useMarketData';
+import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
+import {
+  AuthorityBadge,
+  CreditRatingBadge,
+  CreditWatchPill,
+  OutlookBadge,
+} from '@/components/creditwatch/CreditWatchBadges';
 import { rankingProviderFactory } from '@/rankings/factory';
 import { canonicalModelSlugClient } from '@/rankings/marketTypes';
 import {
@@ -20,11 +27,19 @@ import { MiniSparkline } from './TokenomicsPrimitives';
 
 export function ProviderDetailClient({ providerId }: { providerId: string }) {
   const { data, hasLiveData } = useMarketData('all');
+  const { overview: creditOverview } = useCreditWatchData();
   const guide = useMemo(() => rankingProviderFactory.getGuide(providerId), [providerId]);
   const exchange = useMemo(
     () =>
       data.exchanges.find((e) => e.id.toLowerCase() === guide.id.toLowerCase()) ?? null,
     [data.exchanges, guide.id],
+  );
+  const creditEntry = useMemo(
+    () =>
+      creditOverview.registry.find(
+        (r) => r.provider_id.toLowerCase() === guide.id.toLowerCase(),
+      ) ?? null,
+    [creditOverview.registry, guide.id],
   );
 
   const observed = exchange?.observed_live ?? false;
@@ -166,6 +181,52 @@ export function ProviderDetailClient({ providerId }: { providerId: string }) {
                 </a>
                 <Link href={`/compare?mode=providers&a=${guide.id}`} className="cmc-drawer__link">
                   <span>Compare Exchange</span>
+                  <Icon name="arrow-right" />
+                </Link>
+              </div>
+            </section>
+
+            <section className="cmc-plate">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  marginBottom: 10,
+                }}
+              >
+                <h2 className="cmc-plate__title" style={{ margin: 0 }}>
+                  MEOW/ACC CreditWatch Standing
+                </h2>
+                <CreditRatingBadge rating={creditEntry?.current_rating ?? 'NR'} />
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                <OutlookBadge outlook={creditEntry?.outlook ?? 'not_meaningful'} />
+                <CreditWatchPill direction={creditEntry?.creditwatch ?? 'none'} />
+                {creditEntry && <AuthorityBadge authority={creditEntry.authority} />}
+              </div>
+              <p className="cmc-drawer__takehome" style={{ marginBottom: 10 }}>
+                {creditEntry?.headline_rationale ??
+                  'Classified NR pending sufficient verifiable HEAV3NS-MICRO turn receipts under CW-METH-2026.1.'}
+              </p>
+              <div style={{ fontSize: '0.74rem', color: '#9ba8cb', marginBottom: 10 }}>
+                Creditworthiness is assessed independently of Exchange Score, Market Sentiment, and
+                Verified Token Cap (vTOK).
+              </div>
+              <div className="cmc-drawer__links" style={{ marginTop: 4 }}>
+                <Link
+                  href={`/creditwatch?tab=opinions&provider=${encodeURIComponent(guide.id)}`}
+                  className="cmc-drawer__link"
+                >
+                  <span>Full Credit Opinion</span>
+                  <Icon name="arrow-right" />
+                </Link>
+                <Link
+                  href={`/creditwatch?tab=desk&provider=${encodeURIComponent(guide.id)}`}
+                  className="cmc-drawer__link"
+                >
+                  <span>Analyst Desk</span>
                   <Icon name="arrow-right" />
                 </Link>
               </div>

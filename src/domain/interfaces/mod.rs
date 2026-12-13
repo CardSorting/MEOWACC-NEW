@@ -9,6 +9,10 @@ use crate::domain::auth::{ScopedApiToken, UserAccount, UserSession};
 use crate::domain::billing::{
     BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, OrgBillingRecord,
 };
+use crate::domain::creditwatch::{
+    CreditPublication, CreditWatchCase, ExternalEvidenceRecord, ProviderRatingState,
+    RatingActionRecord,
+};
 use crate::domain::errors::StudioError;
 use crate::domain::orgs::{OrgAccount, OrgAuditEntry, TeamSeat};
 use crate::domain::telemetry::{CuratedPublicationRecord, TelemetryShardDescriptor};
@@ -167,6 +171,75 @@ pub trait IReleaseLedger: Send + Sync {
     }
     fn hydrate_from_remote_d1(&self) -> ReleaseBoxFuture<'_, usize> {
         Box::pin(async { Ok(0) })
+    }
+
+    // MEOW/ACC CreditWatch ratings institution durable archive
+    fn save_creditwatch_provider_state(
+        &self,
+        _state: ProviderRatingState,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_creditwatch_provider_state(&self, _provider_id: &str) -> Option<ProviderRatingState> {
+        None
+    }
+    fn list_creditwatch_provider_states(&self) -> Vec<ProviderRatingState> {
+        Vec::new()
+    }
+    fn save_creditwatch_rating_action(
+        &self,
+        _action: RatingActionRecord,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn list_creditwatch_rating_actions(
+        &self,
+        _provider_id: Option<&str>,
+        _limit: usize,
+    ) -> Vec<RatingActionRecord> {
+        Vec::new()
+    }
+    fn save_creditwatch_case(&self, _case: CreditWatchCase) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_creditwatch_case(&self, _case_id: &str) -> Option<CreditWatchCase> {
+        None
+    }
+    fn list_creditwatch_cases(&self, _provider_id: Option<&str>) -> Vec<CreditWatchCase> {
+        Vec::new()
+    }
+    fn save_creditwatch_publication(&self, _pub_doc: CreditPublication) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_creditwatch_publication(&self, _publication_id: &str) -> Option<CreditPublication> {
+        None
+    }
+    fn list_creditwatch_publications(
+        &self,
+        _provider_id: Option<&str>,
+        _limit: usize,
+    ) -> Vec<CreditPublication> {
+        Vec::new()
+    }
+    fn save_creditwatch_external_evidence(
+        &self,
+        _item: ExternalEvidenceRecord,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn resolve_creditwatch_external_evidence(
+        &self,
+        _evidence_id: &str,
+        _resolution_note: String,
+        _resolved_at_ms: u64,
+    ) -> Result<Option<ExternalEvidenceRecord>, StudioError> {
+        Ok(None)
+    }
+    fn list_creditwatch_external_evidence(
+        &self,
+        _provider_id: Option<&str>,
+    ) -> Vec<ExternalEvidenceRecord> {
+        Vec::new()
     }
 
     fn ping(&self) -> Result<(), StudioError>;

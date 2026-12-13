@@ -152,6 +152,7 @@ fn sample_event(
             ci_gate_blocking_count: if healthy { 0 } else { 3 },
             ci_gate_duration_ms: 410,
         },
+        provider_credit: Default::default(),
     }
 }
 

@@ -8,6 +8,7 @@ import { prefetchMarketRoute } from '@/rankings/useMarketData';
 export type MarketSubNavSection =
   | 'models'
   | 'providers'
+  | 'creditwatch'
   | 'harnesses'
   | 'harness_trends'
   | 'categories'
@@ -33,6 +34,7 @@ const PRIMARY_ITEMS: Array<{
 }> = [
   { id: 'models', href: '/', label: 'Models' },
   { id: 'providers', href: '/providers', label: 'Providers' },
+  { id: 'creditwatch', href: '/creditwatch', label: 'CreditWatch' },
   { id: 'harnesses', href: '/harnesses', label: 'Harnesses' },
   { id: 'categories', href: '/categories', label: 'Categories' },
   { id: 'protocols', href: '/protocols', label: 'Protocols' },

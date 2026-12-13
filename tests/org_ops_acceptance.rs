@@ -135,6 +135,7 @@ fn make_turn(
             ci_gate_blocking_count: if shipped { 0 } else { 2 },
             ci_gate_duration_ms: 300,
         },
+        provider_credit: Default::default(),
     }
 }
 

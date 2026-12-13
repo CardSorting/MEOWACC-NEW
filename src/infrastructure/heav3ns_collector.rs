@@ -25,8 +25,8 @@ use crate::core::TelemetryKernel;
 use crate::domain::{
     decode_jsonb_shard, encode_compressed_jsonb_shard, BillingKind, DagAndToolsMetrics,
     ErgonomicsMetrics, ExecutionFlowMetrics, Heav3nsSyncDiagnostics, PostureKind,
-    PrefixStabilityKind, RankingProviderFactory, SafetyAndOutcomeMetrics, StudioError,
-    TelemetryEvent, TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
+    PrefixStabilityKind, ProviderCreditTelemetry, RankingProviderFactory, SafetyAndOutcomeMetrics,
+    StudioError, TelemetryEvent, TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
 };
 use crate::infrastructure::r2_coherence::acquire_lock_at;
 use crate::plumbing::sha256_hex;
@@ -918,6 +918,82 @@ fn project_receipt_json_to_telemetry(
         duration_ms.saturating_sub(tool_exec_ms.saturating_add(cas_ms))
     };
 
+    let provider_credit = ProviderCreditTelemetry {
+        rate_limit_hits: orch
+            .and_then(|o| o.get("rateLimitHits"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        server_error_hits: orch
+            .and_then(|o| o.get("serverErrorHits"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        timeout_hits: orch
+            .and_then(|o| o.get("timeoutHits"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        network_error_hits: orch
+            .and_then(|o| o.get("networkErrorHits"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        budget_error_hits: orch
+            .and_then(|o| o.get("budgetErrorHits"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        contract_error_hits: orch
+            .and_then(|o| o.get("contractErrorHits"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        auth_error_hits: orch
+            .and_then(|o| o.get("authErrorHits"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        fallback_model_triggered: orch
+            .and_then(|o| o.get("fallbackModelTriggered"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        provider_failover_triggered: orch
+            .and_then(|o| o.get("providerFailoverTriggered"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        failed_primary_provider: orch
+            .and_then(|o| o.get("failedPrimaryProvider"))
+            .and_then(Value::as_str)
+            .map(|s| factory.normalize_provider_id(s))
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 64
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            }),
+        backoff_wait_ms: orch
+            .and_then(|o| o.get("backoffWaitMs"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        min_round_llm_ms: orch
+            .and_then(|o| o.get("minRoundLlmMs"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        max_round_llm_ms: orch
+            .and_then(|o| o.get("maxRoundLlmMs"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        last_http_status: orch
+            .and_then(|o| o.get("lastHttpStatus"))
+            .and_then(Value::as_u64)
+            .and_then(|s| u16::try_from(s).ok())
+            .filter(|s| (100..=599).contains(s)),
+        last_error_category: orch
+            .and_then(|o| o.get("lastErrorCategory"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 40
+                    && s.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            }),
+    };
+
     Some(TelemetryEvent {
         schema: TELEMETRY_SCHEMA_V2.to_string(),
         event_id,
@@ -1001,6 +1077,7 @@ fn project_receipt_json_to_telemetry(
             ci_gate_blocking_count,
             ci_gate_duration_ms,
         },
+        provider_credit,
     })
 }
 
@@ -1211,6 +1288,7 @@ mod tests {
             },
             ergonomics: ErgonomicsMetrics::default(),
             safety: SafetyAndOutcomeMetrics::default(),
+            provider_credit: ProviderCreditTelemetry::default(),
         };
         let (good_shard_bytes, _, _) = encode_compressed_jsonb_shard(&[rich_ev]).unwrap();
         let good_sha = sha256_hex(&good_shard_bytes);

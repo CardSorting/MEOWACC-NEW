@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '@/components/Icon';
 import { useMarketData } from '@/rankings/useMarketData';
+import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
+import { CreditRatingBadge } from '@/components/creditwatch/CreditWatchBadges';
 import {
   formatCompactTokens,
   formatLatencyMs,
@@ -51,10 +53,19 @@ function humanizeProtocol(proto: string): string {
 
 export function ProviderExchangesClient() {
   const { data, hasLiveData } = useMarketData('all');
+  const { overview: creditOverview } = useCreditWatchData();
   const [filter, setFilter] = useState<ExchangeFilter>('all');
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<ExchangeSortKey>('rank');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const creditByProvider = useMemo(() => {
+    const m = new Map<string, (typeof creditOverview.registry)[number]>();
+    for (const r of creditOverview.registry) {
+      m.set(r.provider_id.toLowerCase(), r);
+    }
+    return m;
+  }, [creditOverview.registry]);
 
   const exchanges = data.exchanges;
   const pulse = data.global;
@@ -412,6 +423,7 @@ export function ProviderExchangesClient() {
                       <SortCaret active={sortKey === 'score'} dir={sortDir} />
                     </button>
                   </th>
+                  <th>Credit Rating</th>
                   <th>
                     <button
                       type="button"
@@ -530,6 +542,34 @@ export function ProviderExchangesClient() {
                             {ex.observed_live ? '/ 100 trust' : 'Tracked catalog'}
                           </span>
                         </div>
+                      </td>
+
+                      <td>
+                        {(() => {
+                          const cw = creditByProvider.get(ex.id.toLowerCase());
+                          const rating = cw?.current_rating ?? 'NR';
+                          return (
+                            <Link
+                              href={`/creditwatch?tab=opinions&provider=${encodeURIComponent(ex.id)}`}
+                              style={{
+                                display: 'inline-flex',
+                                flexDirection: 'column',
+                                gap: 3,
+                                textDecoration: 'none',
+                              }}
+                              title="Open MEOW/ACC CreditWatch Opinion (separate from Exchange Score & vTOK)"
+                            >
+                              <CreditRatingBadge rating={rating} size="sm" />
+                              <span className="cmc-cell-sub">
+                                {cw?.creditwatch && cw.creditwatch !== 'none'
+                                  ? `CW ${cw.creditwatch}`
+                                  : cw?.outlook && cw.outlook !== 'not_meaningful'
+                                    ? cw.outlook
+                                    : 'Unrated'}
+                              </span>
+                            </Link>
+                          );
+                        })()}
                       </td>
 
                       <td>

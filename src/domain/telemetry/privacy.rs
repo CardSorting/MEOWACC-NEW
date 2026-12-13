@@ -204,5 +204,42 @@ pub fn validate_zero_pii_event(event: &TelemetryEvent) -> Result<(), StudioError
         ));
     }
 
+    if let Some(status) = event.provider_credit.last_http_status {
+        if !(100..=599).contains(&status) {
+            return Err(StudioError::BadRequest(
+                "providerCredit.lastHttpStatus must be a valid HTTP status code (100..=599)"
+                    .to_string(),
+            ));
+        }
+    }
+    if let Some(ref cat) = event.provider_credit.last_error_category {
+        validate_structural_token("providerCredit.lastErrorCategory", cat, false)?;
+        if !cat
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(StudioError::Forbidden(
+                "privacy_violation: providerCredit.lastErrorCategory must be a canonical snake_case enum token"
+                    .to_string(),
+            ));
+        }
+    }
+    if let Some(ref failed_primary) = event.provider_credit.failed_primary_provider {
+        validate_structural_token(
+            "providerCredit.failedPrimaryProvider",
+            failed_primary,
+            false,
+        )?;
+        if !failed_primary
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return Err(StudioError::Forbidden(
+                "privacy_violation: providerCredit.failedPrimaryProvider must be a canonical provider slug"
+                    .to_string(),
+            ));
+        }
+    }
+
     Ok(())
 }

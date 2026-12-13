@@ -5,6 +5,7 @@ import { StudioFooter } from '@/components/studio/StudioFooter';
 import { ProviderExchangesClient } from '@/components/rankings/ProviderExchangesClient';
 import '../rankings/rankings.css';
 import '../rankings/tokenomics-market.css';
+import '../creditwatch/creditwatch.css';
 
 export const metadata: Metadata = {
   title: 'Provider Exchanges — 65 AI Labs, Routers & Local Runtimes | MEOW/ACC',

@@ -18,10 +18,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, CatalogEntry,
-    CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1PersistenceStats, IReleaseLedger,
-    OrgAccount, OrgAuditEntry, OrgBillingRecord, ReleaseAuditEvent, ReleaseBoxFuture,
-    ReleaseManifestRecord, ScopedApiToken, StoredOrgAccount, StoredUserAccount, StudioError,
-    TeamSeat, TelemetryShardDescriptor, UserAccount, UserSession,
+    CreditPublication, CreditRating, CreditWatchCase, CreditWatchCaseStatus, CreditWatchDirection,
+    CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1PersistenceStats, DecisionAuthority,
+    EvidenceItem, EvidenceSufficiency, ExternalEvidenceRecord, IReleaseLedger, OrgAccount,
+    OrgAuditEntry, OrgBillingRecord, PillarId, ProviderRatingState, PublicationKind,
+    PublicationParagraph, RatingActionRecord, RatingActionType, RatingOutlook, RatingStatus,
+    ReleaseAuditEvent, ReleaseBoxFuture, ReleaseManifestRecord, ScopedApiToken, StoredOrgAccount,
+    StoredUserAccount, StudioError, TeamSeat, TelemetryShardDescriptor, UserAccount, UserSession,
 };
 use crate::infrastructure::cloudflare_d1::CloudflareD1Client;
 use crate::infrastructure::ledger_d1_mirror::{
@@ -72,6 +75,16 @@ struct LedgerSnapshot {
     billing_invoices: HashMap<String, Vec<BillingInvoiceRecord>>,
     #[serde(default)]
     webhook_events: HashMap<String, BillingWebhookEventRecord>,
+    #[serde(default)]
+    creditwatch_states: HashMap<String, ProviderRatingState>,
+    #[serde(default)]
+    creditwatch_actions: Vec<RatingActionRecord>,
+    #[serde(default)]
+    creditwatch_cases: HashMap<String, CreditWatchCase>,
+    #[serde(default)]
+    creditwatch_publications: HashMap<String, CreditPublication>,
+    #[serde(default)]
+    creditwatch_external_evidence: HashMap<String, ExternalEvidenceRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,6 +159,26 @@ enum LedgerWalEntry {
         org_id: Option<String>,
         outcome: String,
         detail: Option<String>,
+    },
+    SaveCreditWatchState {
+        state: ProviderRatingState,
+    },
+    SaveCreditWatchAction {
+        action: RatingActionRecord,
+    },
+    SaveCreditWatchCase {
+        case: CreditWatchCase,
+    },
+    SaveCreditWatchPublication {
+        publication: CreditPublication,
+    },
+    SaveCreditWatchExternalEvidence {
+        evidence: ExternalEvidenceRecord,
+    },
+    ResolveCreditWatchExternalEvidence {
+        evidence_id: String,
+        resolution_note: String,
+        resolved_at_ms: u64,
     },
 }
 
@@ -268,6 +301,42 @@ fn apply_wal_entry(snap: &mut LedgerSnapshot, entry: LedgerWalEntry) {
                 rec.org_id = org_id;
                 rec.outcome = Some(outcome);
                 rec.detail = detail;
+            }
+        }
+        LedgerWalEntry::SaveCreditWatchState { state } => {
+            snap.creditwatch_states
+                .insert(state.provider_id.clone(), state);
+        }
+        LedgerWalEntry::SaveCreditWatchAction { action } => {
+            snap.creditwatch_actions
+                .retain(|existing| existing.action_id != action.action_id);
+            snap.creditwatch_actions.push(action);
+            snap.creditwatch_actions
+                .sort_by(|a, b| b.decided_at_ms.cmp(&a.decided_at_ms));
+            if snap.creditwatch_actions.len() > 2500 {
+                snap.creditwatch_actions.truncate(2500);
+            }
+        }
+        LedgerWalEntry::SaveCreditWatchCase { case } => {
+            snap.creditwatch_cases.insert(case.case_id.clone(), case);
+        }
+        LedgerWalEntry::SaveCreditWatchPublication { publication } => {
+            snap.creditwatch_publications
+                .insert(publication.publication_id.clone(), publication);
+        }
+        LedgerWalEntry::SaveCreditWatchExternalEvidence { evidence } => {
+            snap.creditwatch_external_evidence
+                .insert(evidence.evidence_id.clone(), evidence);
+        }
+        LedgerWalEntry::ResolveCreditWatchExternalEvidence {
+            evidence_id,
+            resolution_note,
+            resolved_at_ms,
+        } => {
+            if let Some(ev) = snap.creditwatch_external_evidence.get_mut(&evidence_id) {
+                ev.active = false;
+                ev.resolved_at_ms = Some(resolved_at_ms);
+                ev.resolution_note = Some(resolution_note);
             }
         }
     }
@@ -550,7 +619,16 @@ impl D1Ledger {
         let Some(ref d1) = self.cf_d1 else {
             return Ok(0);
         };
-        let (shards_res, pubs_res, glxb_res) = tokio::join!(
+        let (
+            shards_res,
+            pubs_res,
+            glxb_res,
+            cw_states_res,
+            cw_actions_res,
+            cw_cases_res,
+            cw_pubs_res,
+            cw_ext_res,
+        ) = tokio::join!(
             d1.query(
                 "SELECT r2_key, bucket, shard_id, seq, format_version, encoding, key_interned, record_count, byte_size, raw_byte_size, min_timestamp_ms, max_timestamp_ms, crc32, sha256, created_at FROM telemetry_shards",
                 vec![],
@@ -561,6 +639,26 @@ impl D1Ledger {
             ),
             d1.query(
                 "SELECT revision, route, shard_id, schema_id, file_name, record_count, byte_size, raw_byte_size, compressed, compression_ratio, sha256, state_version, updated_at_ms FROM ranking_glxb_shards ORDER BY revision DESC, shard_id ASC",
+                vec![],
+            ),
+            d1.query(
+                "SELECT provider_id, current_rating, status, outlook, creditwatch, active_creditwatch_case_id, authority, committee_override, methodology_version, last_action_id, last_action_type, last_decided_at_ms, last_reviewed_at_ms, next_review_due_ms, observation_window_start_ms, observation_window_end_ms, observed_turns_at_decision, evidence_sufficiency, analyst_notes FROM creditwatch_provider_ratings",
+                vec![],
+            ),
+            d1.query(
+                "SELECT action_id, provider_id, provider_display_name, action_type, authority, committee_chair, methodology_version, previous_rating, new_rating, previous_outlook, new_outlook, creditwatch_direction, analytical_rationale, supporting_evidence_json, triggering_events_json, observation_window_start_ms, observation_window_end_ms, observed_turns, evidence_sufficiency, confidence_assessment, decided_at_ms, publication_id, record_sha256 FROM creditwatch_rating_actions ORDER BY decided_at_ms DESC LIMIT 2000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT case_id, provider_id, provider_display_name, rating_at_placement, direction, status, authority, placed_at_ms, resolved_at_ms, expected_resolution_window, trigger_events_json, analytical_basis, monitoring_criteria_json, placement_bulletin_id, resolution_bulletin_id, resolution_action_id, resolution_summary FROM creditwatch_surveillance_cases ORDER BY placed_at_ms DESC LIMIT 1000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT publication_id, kind, provider_id, provider_display_name, title, subtitle, dateline, published_at_ms, methodology_version, authority, rating_at_publication, previous_rating, outlook_at_publication, creditwatch_at_publication, related_action_id, related_case_id, summary, paragraphs_json, key_metrics_json, disclosures_json, document_sha256 FROM creditwatch_publications ORDER BY published_at_ms DESC LIMIT 2000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT evidence_id, provider_id, pillar, category, severity, headline, detail, source_reference, submitted_by, observed_at_ms, recorded_at_ms, active, resolved_at_ms, resolution_note FROM creditwatch_external_evidence ORDER BY recorded_at_ms DESC LIMIT 1000",
                 vec![],
             ),
         );
@@ -735,8 +833,424 @@ impl D1Ledger {
             }
         }
 
+        // Hydrate CreditWatch ratings agency tables on cold Container restart (gracefully ignored
+        // when connected to a D1 database that has not yet applied migration 0009).
+        if let Ok(rows) = cw_states_res {
+            for row in rows {
+                if let (Some(provider_id), Some(rating_str)) = (
+                    row.get("provider_id").and_then(|v| v.as_str()),
+                    row.get("current_rating").and_then(|v| v.as_str()),
+                ) {
+                    let Some(current_rating) = CreditRating::parse_code(rating_str) else {
+                        continue;
+                    };
+                    let state = ProviderRatingState {
+                        provider_id: provider_id.to_string(),
+                        current_rating,
+                        status: parse_sql_enum(&row, "status").unwrap_or(RatingStatus::NotRated),
+                        outlook: parse_sql_enum(&row, "outlook")
+                            .unwrap_or(RatingOutlook::NotMeaningful),
+                        creditwatch: parse_sql_enum(&row, "creditwatch")
+                            .unwrap_or(CreditWatchDirection::None),
+                        active_creditwatch_case_id: row
+                            .get("active_creditwatch_case_id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        authority: parse_sql_enum(&row, "authority")
+                            .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
+                        committee_override: row
+                            .get("committee_override")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0)
+                            != 0,
+                        methodology_version: row
+                            .get("methodology_version")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("CW-METH-2026.1")
+                            .to_string(),
+                        last_action_id: row
+                            .get("last_action_id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        last_action_type: parse_sql_enum(&row, "last_action_type"),
+                        last_decided_at_ms: row
+                            .get("last_decided_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        last_reviewed_at_ms: row
+                            .get("last_reviewed_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        next_review_due_ms: row
+                            .get("next_review_due_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        observation_window_start_ms: row
+                            .get("observation_window_start_ms")
+                            .and_then(|v| v.as_u64()),
+                        observation_window_end_ms: row
+                            .get("observation_window_end_ms")
+                            .and_then(|v| v.as_u64()),
+                        observed_turns_at_decision: row
+                            .get("observed_turns_at_decision")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        evidence_sufficiency: parse_sql_enum(&row, "evidence_sufficiency")
+                            .unwrap_or(EvidenceSufficiency::Insufficient),
+                        analyst_notes: row
+                            .get("analyst_notes")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                    };
+                    guard
+                        .creditwatch_states
+                        .insert(provider_id.to_ascii_lowercase(), state);
+                    hydrated += 1;
+                }
+            }
+        }
+
+        if let Ok(rows) = cw_actions_res {
+            for row in rows {
+                if let (
+                    Some(action_id),
+                    Some(provider_id),
+                    Some(provider_display_name),
+                    Some(action_type),
+                    Some(previous_rating),
+                    Some(new_rating),
+                ) = (
+                    row.get("action_id").and_then(|v| v.as_str()),
+                    row.get("provider_id").and_then(|v| v.as_str()),
+                    row.get("provider_display_name").and_then(|v| v.as_str()),
+                    parse_sql_enum::<RatingActionType>(&row, "action_type"),
+                    row.get("previous_rating")
+                        .and_then(|v| v.as_str())
+                        .and_then(CreditRating::parse_code),
+                    row.get("new_rating")
+                        .and_then(|v| v.as_str())
+                        .and_then(CreditRating::parse_code),
+                ) {
+                    let rec = RatingActionRecord {
+                        action_id: action_id.to_string(),
+                        provider_id: provider_id.to_string(),
+                        provider_display_name: provider_display_name.to_string(),
+                        action_type,
+                        authority: parse_sql_enum(&row, "authority")
+                            .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
+                        committee_chair: row
+                            .get("committee_chair")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("MEOW/ACC Surveillance Engine")
+                            .to_string(),
+                        methodology_version: row
+                            .get("methodology_version")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("CW-METH-2026.1")
+                            .to_string(),
+                        previous_rating,
+                        new_rating,
+                        previous_outlook: parse_sql_enum(&row, "previous_outlook")
+                            .unwrap_or(RatingOutlook::NotMeaningful),
+                        new_outlook: parse_sql_enum(&row, "new_outlook")
+                            .unwrap_or(RatingOutlook::NotMeaningful),
+                        creditwatch_direction: parse_sql_enum(&row, "creditwatch_direction")
+                            .unwrap_or(CreditWatchDirection::None),
+                        analytical_rationale: row
+                            .get("analytical_rationale")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        supporting_evidence: parse_sql_json::<Vec<EvidenceItem>>(
+                            &row,
+                            "supporting_evidence_json",
+                        )
+                        .unwrap_or_default(),
+                        triggering_events: parse_sql_json::<Vec<String>>(
+                            &row,
+                            "triggering_events_json",
+                        )
+                        .unwrap_or_default(),
+                        observation_window_start_ms: row
+                            .get("observation_window_start_ms")
+                            .and_then(|v| v.as_u64()),
+                        observation_window_end_ms: row
+                            .get("observation_window_end_ms")
+                            .and_then(|v| v.as_u64()),
+                        observed_turns: row
+                            .get("observed_turns")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        evidence_sufficiency: parse_sql_enum(&row, "evidence_sufficiency")
+                            .unwrap_or(EvidenceSufficiency::Insufficient),
+                        confidence_assessment: row
+                            .get("confidence_assessment")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        decided_at_ms: row
+                            .get("decided_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        publication_id: row
+                            .get("publication_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        record_sha256: row
+                            .get("record_sha256")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    };
+                    guard
+                        .creditwatch_actions
+                        .retain(|a| a.action_id != rec.action_id);
+                    guard.creditwatch_actions.push(rec);
+                    hydrated += 1;
+                }
+            }
+            guard
+                .creditwatch_actions
+                .sort_by(|a, b| b.decided_at_ms.cmp(&a.decided_at_ms));
+            guard.creditwatch_actions.truncate(2_000);
+        }
+
+        if let Ok(rows) = cw_cases_res {
+            for row in rows {
+                if let (
+                    Some(case_id),
+                    Some(provider_id),
+                    Some(provider_display_name),
+                    Some(rating_at_placement),
+                    Some(direction),
+                ) = (
+                    row.get("case_id").and_then(|v| v.as_str()),
+                    row.get("provider_id").and_then(|v| v.as_str()),
+                    row.get("provider_display_name").and_then(|v| v.as_str()),
+                    row.get("rating_at_placement")
+                        .and_then(|v| v.as_str())
+                        .and_then(CreditRating::parse_code),
+                    parse_sql_enum::<CreditWatchDirection>(&row, "direction"),
+                ) {
+                    let rec = CreditWatchCase {
+                        case_id: case_id.to_string(),
+                        provider_id: provider_id.to_string(),
+                        provider_display_name: provider_display_name.to_string(),
+                        rating_at_placement,
+                        direction,
+                        status: parse_sql_enum(&row, "status")
+                            .unwrap_or(CreditWatchCaseStatus::Active),
+                        authority: parse_sql_enum(&row, "authority")
+                            .unwrap_or(DecisionAuthority::RatingCommittee),
+                        placed_at_ms: row
+                            .get("placed_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
+                        expected_resolution_window: row
+                            .get("expected_resolution_window")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("30 days")
+                            .to_string(),
+                        trigger_events: parse_sql_json::<Vec<String>>(&row, "trigger_events_json")
+                            .unwrap_or_default(),
+                        analytical_basis: row
+                            .get("analytical_basis")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        monitoring_criteria: parse_sql_json::<Vec<String>>(
+                            &row,
+                            "monitoring_criteria_json",
+                        )
+                        .unwrap_or_default(),
+                        placement_bulletin_id: row
+                            .get("placement_bulletin_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        resolution_bulletin_id: row
+                            .get("resolution_bulletin_id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        resolution_action_id: row
+                            .get("resolution_action_id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        resolution_summary: row
+                            .get("resolution_summary")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                    };
+                    guard.creditwatch_cases.insert(rec.case_id.clone(), rec);
+                    hydrated += 1;
+                }
+            }
+        }
+
+        if let Ok(rows) = cw_pubs_res {
+            for row in rows {
+                if let (Some(publication_id), Some(kind), Some(title)) = (
+                    row.get("publication_id").and_then(|v| v.as_str()),
+                    parse_sql_enum::<PublicationKind>(&row, "kind"),
+                    row.get("title").and_then(|v| v.as_str()),
+                ) {
+                    let rec = CreditPublication {
+                        publication_id: publication_id.to_string(),
+                        kind,
+                        provider_id: row
+                            .get("provider_id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        provider_display_name: row
+                            .get("provider_display_name")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        title: title.to_string(),
+                        subtitle: row
+                            .get("subtitle")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        dateline: row
+                            .get("dateline")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        published_at_ms: row
+                            .get("published_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        methodology_version: row
+                            .get("methodology_version")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("CW-METH-2026.1")
+                            .to_string(),
+                        authority: parse_sql_enum(&row, "authority")
+                            .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
+                        rating_at_publication: row
+                            .get("rating_at_publication")
+                            .and_then(|v| v.as_str())
+                            .and_then(CreditRating::parse_code),
+                        previous_rating: row
+                            .get("previous_rating")
+                            .and_then(|v| v.as_str())
+                            .and_then(CreditRating::parse_code),
+                        outlook_at_publication: parse_sql_enum(&row, "outlook_at_publication"),
+                        creditwatch_at_publication: parse_sql_enum(
+                            &row,
+                            "creditwatch_at_publication",
+                        ),
+                        related_action_id: row
+                            .get("related_action_id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        related_case_id: row
+                            .get("related_case_id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        summary: row
+                            .get("summary")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        paragraphs: parse_sql_json::<Vec<PublicationParagraph>>(
+                            &row,
+                            "paragraphs_json",
+                        )
+                        .unwrap_or_default(),
+                        key_metrics: parse_sql_json::<Vec<EvidenceItem>>(&row, "key_metrics_json")
+                            .unwrap_or_default(),
+                        disclosures: parse_sql_json::<Vec<String>>(&row, "disclosures_json")
+                            .unwrap_or_default(),
+                        document_sha256: row
+                            .get("document_sha256")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    };
+                    guard
+                        .creditwatch_publications
+                        .insert(rec.publication_id.clone(), rec);
+                    hydrated += 1;
+                }
+            }
+        }
+
+        if let Ok(rows) = cw_ext_res {
+            for row in rows {
+                if let (Some(evidence_id), Some(provider_id), Some(pillar), Some(headline)) = (
+                    row.get("evidence_id").and_then(|v| v.as_str()),
+                    row.get("provider_id").and_then(|v| v.as_str()),
+                    parse_sql_enum::<PillarId>(&row, "pillar"),
+                    row.get("headline").and_then(|v| v.as_str()),
+                ) {
+                    let rec = ExternalEvidenceRecord {
+                        evidence_id: evidence_id.to_string(),
+                        provider_id: provider_id.to_string(),
+                        pillar,
+                        category: row
+                            .get("category")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("general")
+                            .to_string(),
+                        severity: row
+                            .get("severity")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("medium")
+                            .to_string(),
+                        headline: headline.to_string(),
+                        detail: row
+                            .get("detail")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        source_reference: row
+                            .get("source_reference")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        submitted_by: row
+                            .get("submitted_by")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("analyst")
+                            .to_string(),
+                        observed_at_ms: row
+                            .get("observed_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        recorded_at_ms: row
+                            .get("recorded_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        active: row.get("active").and_then(|v| v.as_u64()).unwrap_or(1) != 0,
+                        resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
+                        resolution_note: row
+                            .get("resolution_note")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                    };
+                    guard
+                        .creditwatch_external_evidence
+                        .insert(rec.evidence_id.clone(), rec);
+                    hydrated += 1;
+                }
+            }
+        }
+
         Ok(hydrated)
     }
+}
+
+fn parse_sql_enum<T: serde::de::DeserializeOwned>(row: &serde_json::Value, col: &str) -> Option<T> {
+    let s = row.get(col).and_then(|v| v.as_str())?;
+    serde_json::from_value(serde_json::Value::String(s.to_string())).ok()
+}
+
+fn parse_sql_json<T: serde::de::DeserializeOwned>(row: &serde_json::Value, col: &str) -> Option<T> {
+    let s = row.get(col).and_then(|v| v.as_str())?;
+    serde_json::from_str(s).ok()
 }
 
 fn sql_save_telemetry_shard(desc: &TelemetryShardDescriptor) -> (String, Vec<serde_json::Value>) {
@@ -1532,8 +2046,438 @@ impl IReleaseLedger for D1Ledger {
         items
     }
 
+    fn save_creditwatch_provider_state(
+        &self,
+        state: ProviderRatingState,
+    ) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .creditwatch_states
+            .insert(state.provider_id.clone(), state.clone());
+        let stmts = vec![sql_save_creditwatch_state(&state, guard.state_version + 1)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::SaveCreditWatchState { state },
+            stmts,
+        )
+    }
+
+    fn get_creditwatch_provider_state(&self, provider_id: &str) -> Option<ProviderRatingState> {
+        let guard = self.state.read();
+        guard.creditwatch_states.get(provider_id).cloned()
+    }
+
+    fn list_creditwatch_provider_states(&self) -> Vec<ProviderRatingState> {
+        let guard = self.state.read();
+        guard.creditwatch_states.values().cloned().collect()
+    }
+
+    fn save_creditwatch_rating_action(
+        &self,
+        action: RatingActionRecord,
+    ) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .creditwatch_actions
+            .retain(|existing| existing.action_id != action.action_id);
+        guard.creditwatch_actions.push(action.clone());
+        guard
+            .creditwatch_actions
+            .sort_by(|a, b| b.decided_at_ms.cmp(&a.decided_at_ms));
+        if guard.creditwatch_actions.len() > 2500 {
+            guard.creditwatch_actions.truncate(2500);
+        }
+        let stmts = vec![sql_save_creditwatch_action(&action)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::SaveCreditWatchAction { action },
+            stmts,
+        )
+    }
+
+    fn list_creditwatch_rating_actions(
+        &self,
+        provider_id: Option<&str>,
+        limit: usize,
+    ) -> Vec<RatingActionRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<RatingActionRecord> = guard
+            .creditwatch_actions
+            .iter()
+            .filter(|a| match provider_id {
+                Some(pid) => a.provider_id.eq_ignore_ascii_case(pid),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.decided_at_ms.cmp(&a.decided_at_ms));
+        items.truncate(limit.clamp(1, 500));
+        items
+    }
+
+    fn save_creditwatch_case(&self, case: CreditWatchCase) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .creditwatch_cases
+            .insert(case.case_id.clone(), case.clone());
+        let stmts = vec![sql_save_creditwatch_case(&case)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::SaveCreditWatchCase { case },
+            stmts,
+        )
+    }
+
+    fn get_creditwatch_case(&self, case_id: &str) -> Option<CreditWatchCase> {
+        let guard = self.state.read();
+        guard.creditwatch_cases.get(case_id).cloned()
+    }
+
+    fn list_creditwatch_cases(&self, provider_id: Option<&str>) -> Vec<CreditWatchCase> {
+        let guard = self.state.read();
+        let mut items: Vec<CreditWatchCase> = guard
+            .creditwatch_cases
+            .values()
+            .filter(|c| match provider_id {
+                Some(pid) => c.provider_id.eq_ignore_ascii_case(pid),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.placed_at_ms.cmp(&a.placed_at_ms));
+        items
+    }
+
+    fn save_creditwatch_publication(&self, pub_doc: CreditPublication) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .creditwatch_publications
+            .insert(pub_doc.publication_id.clone(), pub_doc.clone());
+        let stmts = vec![sql_save_creditwatch_publication(&pub_doc)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::SaveCreditWatchPublication {
+                publication: pub_doc,
+            },
+            stmts,
+        )
+    }
+
+    fn get_creditwatch_publication(&self, publication_id: &str) -> Option<CreditPublication> {
+        let guard = self.state.read();
+        guard.creditwatch_publications.get(publication_id).cloned()
+    }
+
+    fn list_creditwatch_publications(
+        &self,
+        provider_id: Option<&str>,
+        limit: usize,
+    ) -> Vec<CreditPublication> {
+        let guard = self.state.read();
+        let mut items: Vec<CreditPublication> = guard
+            .creditwatch_publications
+            .values()
+            .filter(|p| match provider_id {
+                Some(pid) => p
+                    .provider_id
+                    .as_deref()
+                    .is_some_and(|x| x.eq_ignore_ascii_case(pid)),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.published_at_ms.cmp(&a.published_at_ms));
+        items.truncate(limit.clamp(1, 500));
+        items
+    }
+
+    fn save_creditwatch_external_evidence(
+        &self,
+        item: ExternalEvidenceRecord,
+    ) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .creditwatch_external_evidence
+            .insert(item.evidence_id.clone(), item.clone());
+        let stmts = vec![sql_save_creditwatch_external_evidence(&item)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::SaveCreditWatchExternalEvidence { evidence: item },
+            stmts,
+        )
+    }
+
+    fn resolve_creditwatch_external_evidence(
+        &self,
+        evidence_id: &str,
+        resolution_note: String,
+        resolved_at_ms: u64,
+    ) -> Result<Option<ExternalEvidenceRecord>, StudioError> {
+        let mut guard = self.state.write();
+        let updated = match guard.creditwatch_external_evidence.get_mut(evidence_id) {
+            Some(ev) => {
+                ev.active = false;
+                ev.resolved_at_ms = Some(resolved_at_ms);
+                ev.resolution_note = Some(resolution_note.clone());
+                ev.clone()
+            }
+            None => return Ok(None),
+        };
+        let stmts = vec![sql_resolve_creditwatch_external_evidence(
+            evidence_id,
+            &resolution_note,
+            resolved_at_ms,
+        )];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::ResolveCreditWatchExternalEvidence {
+                evidence_id: evidence_id.to_string(),
+                resolution_note,
+                resolved_at_ms,
+            },
+            stmts,
+        )?;
+        Ok(Some(updated))
+    }
+
+    fn list_creditwatch_external_evidence(
+        &self,
+        provider_id: Option<&str>,
+    ) -> Vec<ExternalEvidenceRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<ExternalEvidenceRecord> = guard
+            .creditwatch_external_evidence
+            .values()
+            .filter(|e| match provider_id {
+                Some(pid) => e.provider_id.eq_ignore_ascii_case(pid),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.recorded_at_ms.cmp(&a.recorded_at_ms));
+        items
+    }
+
     fn ping(&self) -> Result<(), StudioError> {
         let _guard = self.state.read();
         Ok(())
     }
+}
+
+fn enum_sql_str<T: Serialize>(v: &T) -> String {
+    serde_json::to_value(v)
+        .ok()
+        .and_then(|j| j.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn sql_save_creditwatch_state(
+    st: &ProviderRatingState,
+    state_version: u64,
+) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT INTO creditwatch_provider_ratings (
+            provider_id, current_rating, status, outlook, creditwatch, active_creditwatch_case_id,
+            authority, committee_override, methodology_version, last_action_id, last_action_type,
+            last_decided_at_ms, last_reviewed_at_ms, next_review_due_ms,
+            observation_window_start_ms, observation_window_end_ms,
+            observed_turns_at_decision, evidence_sufficiency, analyst_notes, state_version
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+        ON CONFLICT(provider_id) DO UPDATE SET
+            current_rating = excluded.current_rating,
+            status = excluded.status,
+            outlook = excluded.outlook,
+            creditwatch = excluded.creditwatch,
+            active_creditwatch_case_id = excluded.active_creditwatch_case_id,
+            authority = excluded.authority,
+            committee_override = excluded.committee_override,
+            methodology_version = excluded.methodology_version,
+            last_action_id = excluded.last_action_id,
+            last_action_type = excluded.last_action_type,
+            last_decided_at_ms = excluded.last_decided_at_ms,
+            last_reviewed_at_ms = excluded.last_reviewed_at_ms,
+            next_review_due_ms = excluded.next_review_due_ms,
+            observation_window_start_ms = excluded.observation_window_start_ms,
+            observation_window_end_ms = excluded.observation_window_end_ms,
+            observed_turns_at_decision = excluded.observed_turns_at_decision,
+            evidence_sufficiency = excluded.evidence_sufficiency,
+            analyst_notes = excluded.analyst_notes,
+            state_version = excluded.state_version"
+            .to_string(),
+        vec![
+            serde_json::json!(st.provider_id),
+            serde_json::json!(st.current_rating.as_str()),
+            serde_json::json!(enum_sql_str(&st.status)),
+            serde_json::json!(enum_sql_str(&st.outlook)),
+            serde_json::json!(enum_sql_str(&st.creditwatch)),
+            serde_json::json!(st.active_creditwatch_case_id),
+            serde_json::json!(enum_sql_str(&st.authority)),
+            serde_json::json!(i32::from(st.committee_override)),
+            serde_json::json!(st.methodology_version),
+            serde_json::json!(st.last_action_id),
+            serde_json::json!(st.last_action_type.as_ref().map(enum_sql_str)),
+            serde_json::json!(st.last_decided_at_ms),
+            serde_json::json!(st.last_reviewed_at_ms),
+            serde_json::json!(st.next_review_due_ms),
+            serde_json::json!(st.observation_window_start_ms),
+            serde_json::json!(st.observation_window_end_ms),
+            serde_json::json!(st.observed_turns_at_decision),
+            serde_json::json!(enum_sql_str(&st.evidence_sufficiency)),
+            serde_json::json!(st.analyst_notes),
+            serde_json::json!(state_version),
+        ],
+    )
+}
+
+fn sql_save_creditwatch_action(a: &RatingActionRecord) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO creditwatch_rating_actions (
+            action_id, provider_id, provider_display_name, action_type, authority, committee_chair,
+            methodology_version, previous_rating, new_rating, previous_outlook, new_outlook,
+            creditwatch_direction, analytical_rationale, supporting_evidence_json,
+            triggering_events_json, observation_window_start_ms, observation_window_end_ms,
+            observed_turns, evidence_sufficiency, confidence_assessment, decided_at_ms,
+            publication_id, record_sha256
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)"
+            .to_string(),
+        vec![
+            serde_json::json!(a.action_id),
+            serde_json::json!(a.provider_id),
+            serde_json::json!(a.provider_display_name),
+            serde_json::json!(enum_sql_str(&a.action_type)),
+            serde_json::json!(enum_sql_str(&a.authority)),
+            serde_json::json!(a.committee_chair),
+            serde_json::json!(a.methodology_version),
+            serde_json::json!(a.previous_rating.as_str()),
+            serde_json::json!(a.new_rating.as_str()),
+            serde_json::json!(enum_sql_str(&a.previous_outlook)),
+            serde_json::json!(enum_sql_str(&a.new_outlook)),
+            serde_json::json!(enum_sql_str(&a.creditwatch_direction)),
+            serde_json::json!(a.analytical_rationale),
+            serde_json::json!(serde_json::to_string(&a.supporting_evidence).unwrap_or_default()),
+            serde_json::json!(serde_json::to_string(&a.triggering_events).unwrap_or_default()),
+            serde_json::json!(a.observation_window_start_ms),
+            serde_json::json!(a.observation_window_end_ms),
+            serde_json::json!(a.observed_turns),
+            serde_json::json!(enum_sql_str(&a.evidence_sufficiency)),
+            serde_json::json!(a.confidence_assessment),
+            serde_json::json!(a.decided_at_ms),
+            serde_json::json!(a.publication_id),
+            serde_json::json!(a.record_sha256),
+        ],
+    )
+}
+
+fn sql_save_creditwatch_case(c: &CreditWatchCase) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO creditwatch_surveillance_cases (
+            case_id, provider_id, provider_display_name, rating_at_placement, direction, status,
+            authority, placed_at_ms, resolved_at_ms, expected_resolution_window,
+            trigger_events_json, analytical_basis, monitoring_criteria_json,
+            placement_bulletin_id, resolution_bulletin_id, resolution_action_id, resolution_summary
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
+            .to_string(),
+        vec![
+            serde_json::json!(c.case_id),
+            serde_json::json!(c.provider_id),
+            serde_json::json!(c.provider_display_name),
+            serde_json::json!(c.rating_at_placement.as_str()),
+            serde_json::json!(enum_sql_str(&c.direction)),
+            serde_json::json!(enum_sql_str(&c.status)),
+            serde_json::json!(enum_sql_str(&c.authority)),
+            serde_json::json!(c.placed_at_ms),
+            serde_json::json!(c.resolved_at_ms),
+            serde_json::json!(c.expected_resolution_window),
+            serde_json::json!(serde_json::to_string(&c.trigger_events).unwrap_or_default()),
+            serde_json::json!(c.analytical_basis),
+            serde_json::json!(serde_json::to_string(&c.monitoring_criteria).unwrap_or_default()),
+            serde_json::json!(c.placement_bulletin_id),
+            serde_json::json!(c.resolution_bulletin_id),
+            serde_json::json!(c.resolution_action_id),
+            serde_json::json!(c.resolution_summary),
+        ],
+    )
+}
+
+fn sql_save_creditwatch_publication(p: &CreditPublication) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO creditwatch_publications (
+            publication_id, kind, provider_id, provider_display_name, title, subtitle, dateline,
+            published_at_ms, methodology_version, authority, rating_at_publication,
+            previous_rating, outlook_at_publication, creditwatch_at_publication,
+            related_action_id, related_case_id, summary, paragraphs_json, key_metrics_json,
+            disclosures_json, document_sha256
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)"
+            .to_string(),
+        vec![
+            serde_json::json!(p.publication_id),
+            serde_json::json!(enum_sql_str(&p.kind)),
+            serde_json::json!(p.provider_id),
+            serde_json::json!(p.provider_display_name),
+            serde_json::json!(p.title),
+            serde_json::json!(p.subtitle),
+            serde_json::json!(p.dateline),
+            serde_json::json!(p.published_at_ms),
+            serde_json::json!(p.methodology_version),
+            serde_json::json!(enum_sql_str(&p.authority)),
+            serde_json::json!(p.rating_at_publication.map(|r| r.as_str())),
+            serde_json::json!(p.previous_rating.map(|r| r.as_str())),
+            serde_json::json!(p.outlook_at_publication.as_ref().map(enum_sql_str)),
+            serde_json::json!(p.creditwatch_at_publication.as_ref().map(enum_sql_str)),
+            serde_json::json!(p.related_action_id),
+            serde_json::json!(p.related_case_id),
+            serde_json::json!(p.summary),
+            serde_json::json!(serde_json::to_string(&p.paragraphs).unwrap_or_default()),
+            serde_json::json!(serde_json::to_string(&p.key_metrics).unwrap_or_default()),
+            serde_json::json!(serde_json::to_string(&p.disclosures).unwrap_or_default()),
+            serde_json::json!(p.document_sha256),
+        ],
+    )
+}
+
+fn sql_save_creditwatch_external_evidence(
+    e: &ExternalEvidenceRecord,
+) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO creditwatch_external_evidence (
+            evidence_id, provider_id, pillar, category, severity, headline, detail,
+            source_reference, submitted_by, observed_at_ms, recorded_at_ms, active,
+            resolved_at_ms, resolution_note
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+            .to_string(),
+        vec![
+            serde_json::json!(e.evidence_id),
+            serde_json::json!(e.provider_id),
+            serde_json::json!(enum_sql_str(&e.pillar)),
+            serde_json::json!(e.category),
+            serde_json::json!(e.severity),
+            serde_json::json!(e.headline),
+            serde_json::json!(e.detail),
+            serde_json::json!(e.source_reference),
+            serde_json::json!(e.submitted_by),
+            serde_json::json!(e.observed_at_ms),
+            serde_json::json!(e.recorded_at_ms),
+            serde_json::json!(i32::from(e.active)),
+            serde_json::json!(e.resolved_at_ms),
+            serde_json::json!(e.resolution_note),
+        ],
+    )
+}
+
+fn sql_resolve_creditwatch_external_evidence(
+    evidence_id: &str,
+    resolution_note: &str,
+    resolved_at_ms: u64,
+) -> (String, Vec<serde_json::Value>) {
+    (
+        "UPDATE creditwatch_external_evidence
+         SET active = 0, resolved_at_ms = ?2, resolution_note = ?3
+         WHERE evidence_id = ?1"
+            .to_string(),
+        vec![
+            serde_json::json!(evidence_id),
+            serde_json::json!(resolved_at_ms),
+            serde_json::json!(resolution_note),
+        ],
+    )
 }

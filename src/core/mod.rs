@@ -4,11 +4,13 @@
 
 mod auth_service;
 mod billing_service;
+pub mod creditwatch;
 mod device_auth;
 mod org_ops;
 pub mod studio_service;
 pub mod telemetry;
 
+pub use self::creditwatch::CreditWatchService;
 pub use self::studio_service::StudioService;
 pub use self::telemetry::kernel as telemetry_kernel;
 pub use self::telemetry::sharded_export as telemetry_sharded_export;

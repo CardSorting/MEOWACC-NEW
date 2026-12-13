@@ -26,7 +26,8 @@ export type CuratedShardRoute =
   | 'market'
   | 'harnesses'
   | 'categories'
-  | 'methods';
+  | 'methods'
+  | 'creditwatch';
 
 export interface CuratedShardDescriptor {
   shard_id: number;
@@ -79,6 +80,7 @@ const ROUTE_SHARD_FILES: Record<CuratedShardRoute, string> = {
   harnesses: 'shard_0008_harnesses.jsonb',
   categories: 'shard_0009_categories.jsonb',
   methods: 'shard_0010_methods.jsonb',
+  creditwatch: 'shard_0011_creditwatch.jsonb',
 };
 
 let manifestPromise: Promise<CuratedShardedBundleManifest | null> | null = null;

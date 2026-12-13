@@ -9,10 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
+use crate::core::creditwatch::CreditWatchService;
 use crate::core::telemetry::kernel::TelemetryKernel;
 use crate::domain::{
     decode_jsonb_shard, encode_compressed_jsonb_shard, shard_index_for_id, CuratedModelsQuery,
@@ -147,6 +149,8 @@ impl TelemetryKernel {
         let harnesses = self.market_harnesses(RankingWindow::All);
         let categories = self.market_categories(RankingWindow::All);
         let methods = self.market_methods(RankingWindow::All);
+        let creditwatch =
+            CreditWatchService::new(Arc::clone(&self.ledger), self.clone()).overview();
 
         // Phase 1: Materialize each curated route as its own compressed GLXB v2 `.jsonb` shard.
         let curated_shards = vec![
@@ -237,6 +241,14 @@ impl TelemetryKernel {
                 &methods.schema,
                 "shard_0010_methods.jsonb",
                 &methods,
+            )?,
+            write_single_curated_shard(
+                out_dir,
+                11,
+                "creditwatch",
+                &creditwatch.schema,
+                "shard_0011_creditwatch.jsonb",
+                &creditwatch,
             )?,
         ];
 

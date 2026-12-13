@@ -108,6 +108,21 @@ test("D1 migration 0008_shards_categories_harnesses_and_sync.sql adds category/h
   assert.match(sql, /idx_telemetry_harness_rollups_cat_methods/);
 });
 
+test("D1 migration 0009_creditwatch_ratings_agency.sql defines provider ratings, actions, surveillance cases, publications, and external evidence", () => {
+  const sql = fs.readFileSync(
+    path.resolve("cloudflare/migrations/0009_creditwatch_ratings_agency.sql"),
+    "utf8"
+  );
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS creditwatch_provider_ratings/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS creditwatch_rating_actions/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS creditwatch_surveillance_cases/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS creditwatch_publications/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS creditwatch_external_evidence/);
+  assert.match(sql, /resolved_at_ms INTEGER/);
+  assert.match(sql, /resolution_note TEXT/);
+  assert.match(sql, /CW-METH-2026\.1/);
+});
+
 test("worker_d1_edge_read serves GLXB shards & schedule fallback directly from D1 with ETag 304", async () => {
   const { tryEdgeReadGlxbShardsFromD1, tryEdgeReadScheduleFromD1 } = await import(
     "../src/worker_d1_edge_read.ts"

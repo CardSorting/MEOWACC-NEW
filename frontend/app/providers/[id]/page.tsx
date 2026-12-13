@@ -6,6 +6,7 @@ import { ProviderDetailClient } from '@/components/rankings/ProviderDetailClient
 import { rankingProviderFactory } from '@/rankings/factory';
 import '../../rankings/rankings.css';
 import '../../rankings/tokenomics-market.css';
+import '../../creditwatch/creditwatch.css';
 
 export function generateStaticParams() {
   return rankingProviderFactory.catalogGuides().map((g) => ({ id: g.id }));

@@ -4,6 +4,7 @@
 
 pub mod auth;
 pub mod billing;
+pub mod creditwatch;
 pub mod errors;
 pub mod interfaces;
 pub mod orgs;
@@ -12,6 +13,7 @@ pub mod types;
 
 pub use self::auth::*;
 pub use self::billing::*;
+pub use self::creditwatch::*;
 pub use self::errors::StudioError;
 pub use self::interfaces::{
     D1GlxbShardCatalogRecord, D1PersistenceStats, IObjectStore, IRateLimitCoordinator,
