@@ -1,65 +1,78 @@
 // [LAYER: UI]
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
+import { useRouter } from 'next/navigation';
 import { useAuthSession } from '@/auth/useAuthSession';
+import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
 import type { RankingsRouteKey } from '@/rankings/curatedTypes';
 
-const ANALYTICS_GATE_COPY: Record<
+export const ANALYTICS_ROUTE_META: Record<
   RankingsRouteKey,
-  { title: string; subtitle: string; path: string }
+  { label: string; path: string }
 > = {
   overview: {
-    title: 'Sign in to access Telemetry Analytics',
-    subtitle:
-      'Deep HEAV3NS-MICRO turn waterfalls, scheduled fleet pulse metrics, and cross-route telemetry dissections require an active MEOW/ACC session.',
+    label: 'Telemetry Analytics',
     path: '/analytics',
   },
   models: {
-    title: 'Sign in to inspect the Model Velocity Ledger',
-    subtitle:
-      'Multi-lens model velocity attribution, confidence tiers, and workflow-category breakdowns require an active MEOW/ACC session.',
+    label: 'Model Velocity Ledger',
     path: '/analytics/models',
   },
   economics: {
-    title: 'Sign in to open Run Economics & Waste Tax',
-    subtitle:
-      'Cost vs. velocity efficient frontiers, Failure Waste Tax metering, and org routing simulators require an active MEOW/ACC session.',
+    label: 'Run Economics',
     path: '/analytics/economics',
   },
   telemetry: {
-    title: 'Sign in to inspect Runtime & DAG Telemetry',
-    subtitle:
-      'Six-pillar HDR latency waterfalls, MEOW DAG tool reliability, CAS safety gates, and D1/GLXB storage diagnostics require an active MEOW/ACC session.',
+    label: 'Runtime Telemetry',
     path: '/analytics/telemetry',
   },
   drift: {
-    title: 'Sign in to view Drift Watch & Chronicle',
-    subtitle:
-      'Multi-period velocity drift trajectories, cache-cliff regression alerts, and publication revision logs require an active MEOW/ACC session.',
+    label: 'Drift Watch',
     path: '/analytics/drift',
   },
   compare: {
-    title: 'Sign in to open the Workday Comparator',
-    subtitle:
-      'Head-to-head 40-turn workday projections, prompt-cache cost cliff calculators, and scoring weight labs require an active MEOW/ACC session.',
+    label: 'Workday Comparator',
     path: '/analytics/compare',
   },
   desk: {
-    title: 'Sign in to manage Pro Desk & Terminal Vault',
-    subtitle:
-      'Desk Key verification, pinned model watchlists, and saved org routing portfolios require an active MEOW/ACC session.',
+    label: 'Pro Desk',
     path: '/analytics/desk',
   },
 };
 
+export function isAnalyticsReturnPath(returnTo: string): boolean {
+  const pathOnly = returnTo.split(/[?#]/, 1)[0] ?? returnTo;
+  return pathOnly === '/analytics' || pathOnly.startsWith('/analytics/');
+}
+
+export function resolveAnalyticsRouteMeta(
+  returnTo: string,
+): { label: string; path: string } | null {
+  if (!isAnalyticsReturnPath(returnTo)) return null;
+  const pathOnly = (returnTo.split(/[?#]/, 1)[0] ?? returnTo).replace(/\/+$/, '') || '/analytics';
+  const match = Object.values(ANALYTICS_ROUTE_META).find((entry) => entry.path === pathOnly);
+  return match ?? { label: 'Telemetry Analytics', path: pathOnly };
+}
+
+function buildAnalyticsAuthRedirectUrl(fallbackPath: string): string {
+  const rawCurrent =
+    typeof window !== 'undefined'
+      ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+      : fallbackPath;
+  const safeReturnTo = sanitizeAuthReturnTo(rawCurrent, fallbackPath);
+  const target = isAnalyticsReturnPath(safeReturnTo) ? safeReturnTo : fallbackPath;
+  return `/auth?return_to=${encodeURIComponent(target)}`;
+}
+
 /**
- * Strict fail-closed session gate for the entire `/analytics/*` telemetry suite.
+ * Fail-closed session guard for the `/analytics/*` telemetry suite.
  * Mounts protected analytics children ONLY after `/api/auth/session` confirms a live,
  * non-revoked HttpOnly session (`authenticated === true`, non-null `account` and `session_id`).
- * Automatically re-validates on tab focus/visibility return so revocations take effect immediately.
+ * Unauthenticated visitors are redirected straight to `/auth` (login & sign up) with `return_to`
+ * preserving the exact analytics route and query string instead of showing a blocking auth gate.
+ * Automatically re-validates on tab focus/visibility return so revocations redirect immediately.
  */
 export function AnalyticsAuthGate({
   section,
@@ -68,8 +81,20 @@ export function AnalyticsAuthGate({
   section: RankingsRouteKey;
   children: ReactNode;
 }) {
+  const router = useRouter();
   const { mode, session, refresh } = useAuthSession();
-  const copy = ANALYTICS_GATE_COPY[section];
+  const routeMeta = ANALYTICS_ROUTE_META[section];
+  const redirectedUrlRef = useRef<string | null>(null);
+
+  const hasValidSession =
+    mode === 'live' &&
+    session.authenticated === true &&
+    session.account !== null &&
+    Boolean(session.session_id);
+
+  useEffect(() => {
+    router.prefetch('/auth');
+  }, [router]);
 
   useEffect(() => {
     const onFocus = () => {
@@ -88,115 +113,44 @@ export function AnalyticsAuthGate({
     };
   }, [refresh]);
 
-  const hasValidSession =
-    mode === 'live' &&
-    session.authenticated === true &&
-    session.account !== null &&
-    Boolean(session.session_id);
+  useEffect(() => {
+    if (hasValidSession) {
+      redirectedUrlRef.current = null;
+      return;
+    }
+    if (mode === 'loading') {
+      return;
+    }
+    const targetUrl = buildAnalyticsAuthRedirectUrl(routeMeta.path);
+    if (redirectedUrlRef.current === targetUrl) {
+      return;
+    }
+    redirectedUrlRef.current = targetUrl;
+    router.replace(targetUrl);
+  }, [hasValidSession, mode, routeMeta.path, router]);
 
   if (hasValidSession) {
     return <>{children}</>;
   }
 
   const checking = mode === 'loading';
-  const offline = mode === 'offline';
-  const encodedReturn = encodeURIComponent(copy.path);
+  const fallbackAuthHref = `/auth?return_to=${encodeURIComponent(routeMeta.path)}`;
 
   return (
-    <main
-      id="main"
-      style={{
-        minHeight: '66vh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 'clamp(36px, 6vw, 72px) 20px',
-      }}
-    >
-      <section
-        className="ink-plate"
-        aria-label="Session required for Telemetry Analytics"
-        style={{
-          maxWidth: 660,
-          width: '100%',
-          padding: 'clamp(26px, 4vw, 42px)',
-          borderRadius: 24,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 16,
-        }}
-      >
-        <h1
-          style={{
-            fontFamily: 'var(--font-studio-display, Fredoka, sans-serif)',
-            fontSize: 'clamp(24px, 3.2vw, 34px)',
-            lineHeight: 1.12,
-            margin: 0,
-            color: '#ffffff',
-          }}
-        >
-          {checking ? 'Verifying your session…' : copy.title}
-        </h1>
-
-        <p
-          style={{
-            fontSize: 15,
-            lineHeight: 1.6,
-            color: 'rgba(220, 228, 252, 0.84)',
-            margin: 0,
-          }}
-        >
+    <main id="main" className="analytics-redirect-shell">
+      <div className="analytics-redirect-status" role="status" aria-live="polite">
+        <span className="analytics-redirect-spinner" aria-hidden="true" />
+        <p className="analytics-redirect-text">
           {checking
-            ? 'Checking your authenticated MEOW/ACC session before loading telemetry analytics.'
-            : offline
-              ? 'Unable to verify your MEOW/ACC session right now. Analytics stays locked until an active session is confirmed.'
-              : copy.subtitle}
+            ? `Loading ${routeMeta.label}…`
+            : 'Redirecting to Sign In & Create Account…'}
         </p>
-
         {!checking && (
-          <>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 6 }}>
-              <Link href={`/auth?return_to=${encodedReturn}`} className="btn btn--pink">
-                Sign In to Analytics <Icon name="arrow-right" />
-              </Link>
-              <Link
-                href={`/auth?mode=signup&plan=solo&interval=annual&return_to=${encodedReturn}`}
-                className="btn btn--ivory"
-              >
-                Create Free Account
-              </Link>
-              {offline && (
-                <button
-                  type="button"
-                  className="btn btn--ghost-ink"
-                  onClick={() => void refresh()}
-                >
-                  Retry Session Check
-                </button>
-              )}
-              <Link href="/" className="btn btn--ghost-ink">
-                Public Tokenomics Rankings
-              </Link>
-            </div>
-
-            <p
-              style={{
-                fontSize: 13,
-                color: 'rgba(186, 198, 236, 0.74)',
-                margin: '4px 0 0',
-                lineHeight: 1.5,
-              }}
-            >
-              After signing in, you&rsquo;ll return directly to{' '}
-              <code style={{ fontFamily: 'var(--font-mono)', color: '#a9b9ff' }}>{copy.path}</code>
-              . Public market cap data remains open anytime on{' '}
-              <Link href="/" style={{ color: '#ff8cc3', textDecoration: 'underline' }}>
-                the homepage
-              </Link>
-              .
-            </p>
-          </>
+          <Link href={fallbackAuthHref} className="analytics-redirect-link">
+            Continue to Sign In or Sign Up →
+          </Link>
         )}
-      </section>
+      </div>
     </main>
   );
 }

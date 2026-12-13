@@ -17,6 +17,7 @@ import {
   ONBOARDING_ROUTES,
   saveOnboardingDraft,
 } from '@/onboarding/routing';
+import { resolveAnalyticsRouteMeta } from '@/components/rankings/AnalyticsAuthGate';
 
 type AuthMode = 'login' | 'signup';
 
@@ -272,6 +273,8 @@ export function AuthPageClient() {
   const deviceCode = extractDeviceCode(returnTo);
   const isDeviceFlow = returnTo.startsWith('/auth/device');
   const isMcpFlow = returnTo.startsWith('/auth/mcp') || returnTo.startsWith('/harnesses');
+  const analyticsMeta = resolveAnalyticsRouteMeta(returnTo);
+  const isAnalyticsFlow = analyticsMeta !== null;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,17 +363,25 @@ export function AuthPageClient() {
     ? 'Sign in to authorize your device.'
     : isMcpFlow
       ? 'Sign in to connect your MCP harness.'
-      : tab === 'signup'
-        ? 'Create your MEOW/ACC account.'
-        : 'Welcome back to your desk.';
+      : isAnalyticsFlow
+        ? tab === 'signup'
+          ? `Create an account for ${analyticsMeta.label}.`
+          : `Sign in to open ${analyticsMeta.label}.`
+        : tab === 'signup'
+          ? 'Create your MEOW/ACC account.'
+          : 'Welcome back to your desk.';
 
   const editorialLead = isDeviceFlow
     ? 'Sign in once and we will send you straight back to device approval with your verification code ready.'
     : isMcpFlow
       ? 'Sign in or create an account with an active Solo ($0), Studio, or Enterprise tier — we will return you straight to your MCP harness authorization.'
-      : tab === 'signup'
-        ? 'Start free on Solo Maker or set up a team workspace for Studio and Enterprise. No credit card required to create your account.'
-        : 'Manage your live Velocity Rankings, team seats, and quarterly OPEX accounting packets from one workspace.';
+      : isAnalyticsFlow
+        ? tab === 'signup'
+          ? `Start free on Solo Maker ($0/mo) or set up a team workspace — once your account is ready, we will bring you straight back to ${analyticsMeta.label}.`
+          : `Sign in or create a free account to inspect ${analyticsMeta.label} — you will return straight to your requested analytics view.`
+        : tab === 'signup'
+          ? 'Start free on Solo Maker or set up a team workspace for Studio and Enterprise. No credit card required to create your account.'
+          : 'Manage your live Velocity Rankings, team seats, and quarterly OPEX accounting packets from one workspace.';
 
   return (
     <section className="auth-split" aria-label="Account authentication">
@@ -384,6 +395,13 @@ export function AuthPageClient() {
           <div className="auth-device-badge" role="status">
             <span>Mac verification code</span>
             <code>{deviceCode}</code>
+          </div>
+        )}
+
+        {analyticsMeta && (
+          <div className="auth-device-badge" role="status">
+            <span>Returning to</span>
+            <code>{analyticsMeta.path}</code>
           </div>
         )}
 
@@ -575,7 +593,11 @@ export function AuthPageClient() {
             <div className="auth-banner__actions">
               {returnTo && returnTo !== '/account' && (
                 <Link href={returnTo} className="auth-btn-secondary">
-                  {isDeviceFlow ? 'Return to Mac Authorization →' : 'Continue →'}
+                  {isDeviceFlow
+                    ? 'Return to Mac Authorization →'
+                    : isAnalyticsFlow
+                      ? `Open ${analyticsMeta.label} →`
+                      : 'Continue →'}
                 </Link>
               )}
               <Link href="/account" className="auth-btn-secondary">
@@ -753,7 +775,9 @@ export function AuthPageClient() {
                       ? 'Signing in…'
                       : isDeviceFlow
                         ? 'Sign In & Continue to Mac Approval'
-                        : 'Sign In'}
+                        : isAnalyticsFlow
+                          ? `Sign In & Open ${analyticsMeta.label}`
+                          : 'Sign In'}
                   </span>
                 </button>
               </form>

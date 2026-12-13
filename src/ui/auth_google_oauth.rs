@@ -217,6 +217,40 @@ fn sanitize_google_mode(raw: Option<&str>) -> String {
     }
 }
 
+fn is_analytics_return_to(return_to: &str) -> bool {
+    let path_only = return_to.split(['?', '#']).next().unwrap_or(return_to);
+    path_only == "/analytics" || path_only.starts_with("/analytics/")
+}
+
+fn resolve_google_post_auth_destination(
+    return_to: &str,
+    mode: &str,
+    is_new_account: bool,
+    tier_subscribed: bool,
+) -> String {
+    let is_device_flow = return_to.starts_with("/auth/device");
+    let is_mcp_oauth_flow = return_to.starts_with("/auth/mcp");
+    if is_device_flow {
+        return_to.to_string()
+    } else if is_new_account && !tier_subscribed {
+        if return_to.starts_with("/onboarding") {
+            return_to.to_string()
+        } else if is_mcp_oauth_flow
+            || return_to.starts_with("/harnesses")
+            || is_analytics_return_to(return_to)
+        {
+            format!(
+                "/onboarding/plan?return_to={}",
+                url_encode_component(return_to)
+            )
+        } else {
+            "/onboarding/plan".to_string()
+        }
+    } else {
+        sanitize_google_return_to(Some(return_to), mode)
+    }
+}
+
 /// Validates and normalizes `return_to` to prevent open-redirect attacks while supporting
 /// MEOW/ACC workspace routes and `/auth/device?code=MEOW-XXXXXX` desktop linking.
 fn sanitize_google_return_to(raw: Option<&str>, mode: &str) -> String {
@@ -710,22 +744,12 @@ pub async fn google_oauth_callback_handler(
             }
         };
 
-    let destination = if is_device_flow {
-        state.return_to.clone()
-    } else if is_new_account && !session.tier_subscribed {
-        if state.return_to.starts_with("/onboarding") {
-            state.return_to.clone()
-        } else if is_mcp_oauth_flow || state.return_to.starts_with("/harnesses") {
-            format!(
-                "/onboarding/plan?return_to={}",
-                url_encode_component(&state.return_to)
-            )
-        } else {
-            "/onboarding/plan".to_string()
-        }
-    } else {
-        sanitize_google_return_to(Some(&state.return_to), &state.mode)
-    };
+    let destination = resolve_google_post_auth_destination(
+        &state.return_to,
+        &state.mode,
+        is_new_account,
+        session.tier_subscribed,
+    );
 
     let mut resp = Redirect::to(&destination).into_response();
     if let Ok(cookie) = build_session_cookie(&session.bearer_token, secure) {
@@ -803,5 +827,20 @@ mod tests {
         // Single-use nonce replay rejection
         assert!(consume_google_oauth_nonce("gn_unique_replay_test_01", now));
         assert!(!consume_google_oauth_nonce("gn_unique_replay_test_01", now));
+
+        // Analytics return_to survives both existing-account login and new-account onboarding
+        assert_eq!(
+            resolve_google_post_auth_destination(
+                "/analytics/economics?window=30d",
+                "login",
+                false,
+                true
+            ),
+            "/analytics/economics?window=30d"
+        );
+        assert_eq!(
+            resolve_google_post_auth_destination("/analytics/models", "login", true, false),
+            "/onboarding/plan?return_to=%2Fanalytics%2Fmodels"
+        );
     }
 }

@@ -12,6 +12,10 @@ import { OnboardingLivePreview } from '@/components/onboarding/OnboardingLivePre
 import { TierSelectionPanel } from '@/components/onboarding/TierSelectionPanel';
 import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
 import {
+  isAnalyticsReturnPath,
+  resolveAnalyticsRouteMeta,
+} from '@/components/rankings/AnalyticsAuthGate';
+import {
   clearOnboardingDraft,
   completeOnboarding,
   DEFAULT_ARCHETYPES,
@@ -129,7 +133,8 @@ export function OnboardingClient({
           resumeTarget &&
           (resumeTarget.startsWith('/auth/mcp') ||
             resumeTarget.startsWith('/auth/device') ||
-            resumeTarget.startsWith('/harnesses'))
+            resumeTarget.startsWith('/harnesses') ||
+            isAnalyticsReturnPath(resumeTarget))
         ) {
           window.sessionStorage.removeItem('meowacc.onboarding.return_to');
           router.replace(resumeTarget);
@@ -246,7 +251,14 @@ export function OnboardingClient({
       setStatusData(res);
       clearOnboardingDraft();
       await auth.refresh();
-      router.push('/ops');
+      if (postTierReturnTo) {
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.removeItem('meowacc.onboarding.return_to');
+        }
+        router.push(postTierReturnTo);
+      } else {
+        router.push('/ops');
+      }
     } catch (err) {
       if (isSubscriptionRequiredError(err)) {
         setForcePlanStep(true);
@@ -348,6 +360,19 @@ export function OnboardingClient({
               </div>
             )}
 
+          {postTierReturnTo && isAnalyticsReturnPath(postTierReturnTo) && (
+            <div className="bill-banner bill-banner--info" role="status">
+              <span>
+                Choose a workspace tier below (Solo $0, Studio, or Enterprise) — we will take you
+                straight back to{' '}
+                <strong>
+                  {resolveAnalyticsRouteMeta(postTierReturnTo)?.label ?? 'Telemetry Analytics'}
+                </strong>
+                .
+              </span>
+            </div>
+          )}
+
           {activeStep === 2 ? (
             <TierSelectionPanel
               initialPlan={initialPlan}
@@ -373,7 +398,8 @@ export function OnboardingClient({
                   postTierReturnTo &&
                   (postTierReturnTo.startsWith('/auth/mcp') ||
                     postTierReturnTo.startsWith('/auth/device') ||
-                    postTierReturnTo.startsWith('/harnesses'))
+                    postTierReturnTo.startsWith('/harnesses') ||
+                    isAnalyticsReturnPath(postTierReturnTo))
                 ) {
                   if (typeof window !== 'undefined') {
                     window.sessionStorage.removeItem('meowacc.onboarding.return_to');
