@@ -424,3 +424,28 @@
   color: var(--cw-ink-soft);
   max-width: 78ch;
 }
+
+@media (max-width: 960px) {
+  .cw-flow-panel,
+  .cw-splash-showcase {
+    grid-template-columns: 1fr;
+  }
+
+  .cw-flow-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cw-tc-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .cw-tc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cw-faq-panel {
+    padding: 0 16px 16px 16px;
+  }
+}
