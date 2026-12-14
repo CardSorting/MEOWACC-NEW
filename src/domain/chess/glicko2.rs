@@ -52,20 +52,30 @@ impl From<&ChessPlayerRating> for Glicko2Rating {
     }
 }
 
+fn sanitize_finite(val: f64, fallback: f64) -> f64 {
+    if val.is_finite() {
+        val
+    } else {
+        fallback
+    }
+}
+
 fn to_mu(rating: f64) -> f64 {
-    (rating - GLICKO2_BASE) / GLICKO2_SCALE
+    (sanitize_finite(rating, GLICKO2_BASE).clamp(RATING_FLOOR, RATING_CEILING) - GLICKO2_BASE)
+        / GLICKO2_SCALE
 }
 
 fn to_phi(rd: f64) -> f64 {
-    rd / GLICKO2_SCALE
+    sanitize_finite(rd, MAX_RD).clamp(MIN_RD, MAX_RD) / GLICKO2_SCALE
 }
 
 fn from_mu(mu: f64) -> f64 {
-    (mu * GLICKO2_SCALE + GLICKO2_BASE).clamp(RATING_FLOOR, RATING_CEILING)
+    sanitize_finite(mu * GLICKO2_SCALE + GLICKO2_BASE, GLICKO2_BASE)
+        .clamp(RATING_FLOOR, RATING_CEILING)
 }
 
 fn from_phi(phi: f64) -> f64 {
-    (phi * GLICKO2_SCALE).clamp(MIN_RD, MAX_RD)
+    sanitize_finite(phi * GLICKO2_SCALE, MAX_RD).clamp(MIN_RD, MAX_RD)
 }
 
 fn g(phi: f64) -> f64 {
@@ -74,7 +84,7 @@ fn g(phi: f64) -> f64 {
 }
 
 fn expected_score_internal(mu: f64, opp_mu: f64, opp_phi: f64) -> f64 {
-    let exponent = -g(opp_phi) * (mu - opp_mu);
+    let exponent = (-g(opp_phi) * (mu - opp_mu)).clamp(-60.0, 60.0);
     1.0 / (1.0 + exponent.exp())
 }
 
@@ -115,14 +125,17 @@ pub fn apply_inactivity_decay(
 
 /// Core Mark Glickman Glicko-2 update across 0 or more results in a rating period.
 pub fn update_glicko2(player: Glicko2Rating, results: &[Glicko2Result]) -> Glicko2Rating {
-    let mu = to_mu(player.rating);
-    let phi = to_phi(player.rd.clamp(MIN_RD, MAX_RD));
-    let sigma = player.volatility.clamp(MIN_VOLATILITY, MAX_VOLATILITY);
+    let clean_rating =
+        sanitize_finite(player.rating, GLICKO2_BASE).clamp(RATING_FLOOR, RATING_CEILING);
+    let clean_rd = sanitize_finite(player.rd, MAX_RD).clamp(MIN_RD, MAX_RD);
+    let sigma = sanitize_finite(player.volatility, 0.06).clamp(MIN_VOLATILITY, MAX_VOLATILITY);
+    let mu = to_mu(clean_rating);
+    let phi = to_phi(clean_rd);
 
     if results.is_empty() {
         let phi_star = (phi * phi + sigma * sigma).sqrt();
         return Glicko2Rating {
-            rating: player.rating.clamp(RATING_FLOOR, RATING_CEILING),
+            rating: clean_rating,
             rd: from_phi(phi_star),
             volatility: sigma,
         };
@@ -133,15 +146,20 @@ pub fn update_glicko2(player: Glicko2Rating, results: &[Glicko2Result]) -> Glick
 
     for res in results {
         let opp_mu = to_mu(res.opponent_rating);
-        let opp_phi = to_phi(res.opponent_rd.clamp(MIN_RD, MAX_RD));
+        let opp_phi = to_phi(res.opponent_rd);
+        let score = sanitize_finite(res.score, 0.5).clamp(0.0, 1.0);
         let g_j = g(opp_phi);
         let e_j = expected_score_internal(mu, opp_mu, opp_phi);
         inv_v += g_j * g_j * e_j * (1.0 - e_j);
-        delta_sum += g_j * (res.score - e_j);
+        delta_sum += g_j * (score - e_j);
     }
 
-    if inv_v <= 1e-12 {
-        return player;
+    if !inv_v.is_finite() || inv_v <= 1e-12 {
+        return Glicko2Rating {
+            rating: clean_rating,
+            rd: clean_rd,
+            volatility: sigma,
+        };
     }
 
     let v = 1.0 / inv_v;
@@ -338,6 +356,50 @@ mod tests {
         assert_eq!(stakes.win_delta, upset.white_delta);
         assert!(stakes.draw_delta > 0);
         assert!(stakes.loss_delta <= 0);
+    }
+
+    #[test]
+    fn non_finite_and_extreme_spread_inputs_never_produce_nan_or_inf() {
+        let corrupted = Glicko2Rating {
+            rating: f64::NAN,
+            rd: f64::INFINITY,
+            volatility: f64::NEG_INFINITY,
+        };
+        let sanitized = update_glicko2(
+            corrupted,
+            &[Glicko2Result {
+                opponent_rating: f64::NAN,
+                opponent_rd: f64::NAN,
+                score: f64::NAN,
+            }],
+        );
+        assert!(sanitized.rating.is_finite());
+        assert!(sanitized.rd.is_finite());
+        assert!(sanitized.volatility.is_finite());
+
+        // Extreme 3400-point spread: min floor vs max ceiling
+        let floor_player = Glicko2Rating {
+            rating: RATING_FLOOR,
+            rd: 350.0,
+            volatility: 0.20,
+        };
+        let ceil_player = Glicko2Rating {
+            rating: RATING_CEILING,
+            rd: 30.0,
+            volatility: 0.01,
+        };
+        let extreme = resolve_head_to_head_match(floor_player, ceil_player, ChessOutcome::WhiteWin)
+            .expect("extreme spread must converge cleanly");
+        assert!(extreme.white_after.rating.is_finite());
+        assert!(extreme.black_after.rating.is_finite());
+        assert!(
+            extreme.white_after.rating >= RATING_FLOOR
+                && extreme.white_after.rating <= RATING_CEILING
+        );
+        assert!(
+            extreme.black_after.rating >= RATING_FLOOR
+                && extreme.black_after.rating <= RATING_CEILING
+        );
     }
 
     #[test]
