@@ -64,6 +64,12 @@ async function main() {
     '/methodology',
     '/releases',
     '/analytics',
+    '/chess',
+    '/chess/leaderboard',
+    '/chess/characters',
+    '/chess/characters/kuroha',
+    '/chess/matches',
+    '/chess/codex',
   ]) {
     const r = await assertOk(p);
     const ct = r.headers.get('content-type') || '';

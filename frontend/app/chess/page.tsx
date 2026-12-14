@@ -1,27 +1,19 @@
 // [LAYER: UI]
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { ChessArenaClient } from '@/components/chess/ChessArenaClient';
-import '../rankings/rankings.css';
-import '../rankings/tokenomics-market.css';
+import { ChessSanctuaryClient } from '@/components/chess/ChessSanctuaryClient';
 
 export const metadata: Metadata = {
-  title: 'MEOW/ACC Chess Arena — Pooled Glicko-2 ELO Rankings & Live Matchmaking',
+  title: 'Nocturne Parlor — MEOW/ACC Chess World & Pooled Glicko-2 Arena',
   description:
-    'Live pooled Bullet, Blitz, and Rapid chess ELO leaderboards powered by server-authoritative FIDE rules, Mark Glickman Glicko-2 ratings, and automated online matchmaking for the MEOW/ACC native app.',
+    'Enter the MEOW/ACC Nocturne Parlor: live Bullet, Blitz, and Rapid Glicko-2 chess pools, six Nekomimi Atelier strategists, FIDE PGN match archives, and native macOS matchmaking.',
   alternates: { canonical: '/chess' },
 };
 
-export default function ChessArenaPage() {
+export default function ChessSanctuaryPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="chess" />
-      <Suspense fallback={<main id="main" className="cmc-page" />}>
-        <ChessArenaClient />
-      </Suspense>
-      <StudioFooter />
-    </>
+    <Suspense fallback={<div className="cw-realm" />}>
+      <ChessSanctuaryClient />
+    </Suspense>
   );
 }

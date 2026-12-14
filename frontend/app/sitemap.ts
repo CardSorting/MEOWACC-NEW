@@ -4,6 +4,7 @@ import { rankingProviderFactory } from '@/rankings/factory';
 import { rankingHarnessFactory } from '@/rankings/harnesses';
 import { listCanonicalCatalogModels } from '@/rankings/marketCatalog';
 import { HARNESS_TREND_SLUGS } from '@/rankings/paretoEngine';
+import { CHESS_CHARACTER_SLUGS } from '@/chess/schemas/characters';
 
 export const dynamic = 'force-static';
 
@@ -12,7 +13,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '', priority: 1.0, freq: 'daily' },
     { path: '/providers', priority: 0.95, freq: 'daily' },
     { path: '/creditwatch', priority: 0.96, freq: 'daily' },
-    { path: '/chess', priority: 0.9, freq: 'daily' },
+    { path: '/chess', priority: 0.92, freq: 'daily' },
+    { path: '/chess/leaderboard', priority: 0.91, freq: 'daily' },
+    { path: '/chess/characters', priority: 0.89, freq: 'weekly' },
+    ...CHESS_CHARACTER_SLUGS.map((slug) => ({
+      path: `/chess/characters/${slug}`,
+      priority: 0.85,
+      freq: 'weekly' as const,
+    })),
+    { path: '/chess/matches', priority: 0.88, freq: 'daily' },
+    { path: '/chess/codex', priority: 0.86, freq: 'monthly' },
     { path: '/harnesses', priority: 0.95, freq: 'daily' },
     { path: '/harnesses/trends', priority: 0.94, freq: 'daily' },
     ...HARNESS_TREND_SLUGS.map((slug) => ({
