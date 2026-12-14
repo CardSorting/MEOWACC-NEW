@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { CHESS_POOLS, type ChessArenaOverviewPayload } from '@/chess/schemas/arena';
 import { CHESS_CHARACTER_ROSTER } from '@/chess/schemas/characters';
@@ -10,6 +10,36 @@ import { buildReplayFrames, SHOWCASE_OPERA_MOVES } from '@/chess/schemas/replayB
 import { AstralStarIcon, CrownEmblem, PoolTempoIcon, ShieldCheckIcon } from './ChessEmblems';
 
 type FlowStepIndex = 0 | 1 | 2 | 3;
+
+type PairingEdgeState = 'searching' | 'matched' | 'cancelled' | 'timeout' | 'abort';
+
+const PAIRING_EDGE_STATES: Record<PairingEdgeState, { label: string; detail: string; tone: string }> = {
+  searching: {
+    label: 'Searching',
+    detail: 'Ticket held in single-lock ArenaCoordinator; heartbeat renews every 5s while brackets sweep ±100 → ±900 ELO.',
+    tone: '#a78bfa',
+  },
+  matched: {
+    label: 'Matched',
+    detail: 'Atomic reservation assigns color-balanced White/Black seats and opens the realtime SSE stream prior to ply 0.',
+    tone: '#34d399',
+  },
+  cancelled: {
+    label: 'Cancelled',
+    detail: 'Leaving queue releases your slot immediately with zero rating change or cooldown penalty.',
+    tone: '#c5bedb',
+  },
+  timeout: {
+    label: '45s Timeout',
+    detail: 'If a client disconnects mid-queue, stale tickets auto-evict after 45s without heartbeat (Invariant I2).',
+    tone: '#fb923c',
+  },
+  abort: {
+    label: '30s First-Move Abort',
+    detail: 'Matches with fewer than 2 plies automatically abort after 30s of inactivity with 0 ELO change.',
+    tone: '#fb7185',
+  },
+};
 
 const FLOW_STAGES: ReadonlyArray<{
   index: FlowStepIndex;
@@ -24,7 +54,7 @@ const FLOW_STAGES: ReadonlyArray<{
     label: 'Conduit',
     title: 'Choose Your Tempo Conduit',
     summary:
-      'Pick any of the 7 official time controls across Bullet, Blitz, or Rapid — each tracked by an isolated Glicko-2 ladder.',
+      'Pick any of the 7 official time controls across Bullet, Blitz, or Rapid — each tracked by an isolated Glicko-2 ladder. Test the live clock demo to feel Fischer increments and low-time tension.',
   },
   {
     index: 1,
@@ -32,7 +62,7 @@ const FLOW_STAGES: ReadonlyArray<{
     label: 'Pairing',
     title: 'Expanding-Window Radar or Friend Seal',
     summary:
-      'Automated matchmaking sweeps outward from ±100 to ±900 ELO with color-balance parity, or forge a 6-character Rated/Casual friend invite.',
+      'Automated matchmaking sweeps outward from ±100 to ±900 ELO with repeat-opponent diversity and color-balance parity — or forge a 6-character Rated/Casual friend seal.',
   },
   {
     index: 2,
@@ -40,7 +70,7 @@ const FLOW_STAGES: ReadonlyArray<{
     label: 'Duel',
     title: 'Server-Authoritative FIDE Board',
     summary:
-      'Play on custom Nocturne Staunton pieces with premoves, tactical right-click arrows, 120ms lag grace, and tenth-of-a-second endgame clocks.',
+      'Play on custom Nocturne Staunton pieces with premoves, right-click tactical arrows, 120ms lag grace, and tenth-of-a-second endgame clocks.',
   },
   {
     index: 3,
@@ -52,6 +82,18 @@ const FLOW_STAGES: ReadonlyArray<{
   },
 ];
 
+function formatClockMs(ms: number): string {
+  const clamped = Math.max(0, ms);
+  const totalSecs = Math.floor(clamped / 1000);
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  if (clamped < 20_000) {
+    const tenths = Math.floor((clamped % 1000) / 100);
+    return `${mins}:${String(secs).padStart(2, '0')}.${tenths}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export function ChessGameFlowStage({
   overview,
 }: {
@@ -59,12 +101,75 @@ export function ChessGameFlowStage({
 }) {
   const [step, setStep] = useState<FlowStepIndex>(0);
   const [selectedControlId, setSelectedControlId] = useState<string>('blitz_3_2');
+  const [pairingState, setPairingState] = useState<PairingEdgeState>('searching');
   const [demoPly, setDemoPly] = useState<number>(10);
+
+  // Interactive Clock Tempo Simulator state (local demo)
+  const allControls = useMemo(
+    () => CHESS_POOLS.flatMap((pool) => pool.controls.map((c) => ({ ...c, pool }))),
+    []
+  );
+  const selectedCtrl =
+    allControls.find((c) => c.id === selectedControlId) ?? allControls[3];
+
+  const [clockRunning, setClockRunning] = useState(false);
+  const [activeSide, setActiveSide] = useState<'w' | 'b'>('w');
+  const [whiteMs, setWhiteMs] = useState(selectedCtrl.initialSecs * 1000);
+  const [blackMs, setBlackMs] = useState(selectedCtrl.initialSecs * 1000);
+  const [incrementFlash, setIncrementFlash] = useState<string | null>(null);
+
+  const selectControl = (id: string) => {
+    const ctrl = allControls.find((c) => c.id === id) ?? selectedCtrl;
+    setSelectedControlId(id);
+    setClockRunning(false);
+    setActiveSide('w');
+    setWhiteMs(ctrl.initialSecs * 1000);
+    setBlackMs(ctrl.initialSecs * 1000);
+    setIncrementFlash(null);
+  };
+
+  useEffect(() => {
+    if (!clockRunning) return;
+    const timer = window.setInterval(() => {
+      if (activeSide === 'w') {
+        setWhiteMs((ms) => Math.max(0, ms - 100));
+      } else {
+        setBlackMs((ms) => Math.max(0, ms - 100));
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [clockRunning, activeSide]);
+
+  const handleClockTapMove = () => {
+    const incMs = selectedCtrl.incrementSecs * 1000;
+    if (!clockRunning) {
+      setClockRunning(true);
+    }
+    if (activeSide === 'w') {
+      if (incMs > 0) {
+        setWhiteMs((ms) => ms + incMs);
+        setIncrementFlash(`White +${selectedCtrl.incrementSecs}s`);
+      } else {
+        setIncrementFlash(null);
+      }
+      setActiveSide('b');
+    } else {
+      if (incMs > 0) {
+        setBlackMs((ms) => ms + incMs);
+        setIncrementFlash(`Black +${selectedCtrl.incrementSecs}s`);
+      } else {
+        setIncrementFlash(null);
+      }
+      setActiveSide('w');
+    }
+  };
 
   const demoFrames = useMemo(() => buildReplayFrames(SHOWCASE_OPERA_MOVES), []);
   const activeFrame = demoFrames[Math.min(demoPly, demoFrames.length - 1)] ?? demoFrames[0];
   const activeNote =
-    demoPly > 0 ? SHOWCASE_OPERA_MOVES[demoPly - 1]?.note : 'Starting position — step forward to inspect tactical flow.';
+    demoPly > 0
+      ? SHOWCASE_OPERA_MOVES[demoPly - 1]?.note
+      : 'Starting position — step forward to inspect tactical flow.';
 
   const kuroha = CHESS_CHARACTER_ROSTER[0];
   const currentStage = FLOW_STAGES[step];
@@ -153,41 +258,89 @@ export function ChessGameFlowStage({
             {step === 0 && (
               <div>
                 <div className="cw-tc-grid">
-                  {CHESS_POOLS.flatMap((pool) =>
-                    pool.controls.map((ctrl) => {
-                      const active = selectedControlId === ctrl.id;
-                      const live = overview?.pools.find((p) => p.pool === pool.id);
-                      return (
-                        <button
-                          key={ctrl.id}
-                          type="button"
-                          onClick={() => setSelectedControlId(ctrl.id)}
-                          className={`cw-tc-tile${active ? ' cw-tc-tile--active' : ''}`}
-                          style={{ '--cw-tc-accent': pool.accent } as React.CSSProperties}
-                        >
-                          <span className="cw-tc-tile__clock cw-mono">{ctrl.label}</span>
-                          <span className="cw-tc-tile__pool">
-                            <PoolTempoIcon pool={pool.id} size={12} />
-                            {pool.label}
-                          </span>
-                          <span className="cw-mono" style={{ fontSize: 10.5, color: '#8e86ab' }}>
-                            {live?.queued_players ?? 0} queued
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
+                  {allControls.map((ctrl) => {
+                    const active = selectedControlId === ctrl.id;
+                    const live = overview?.pools.find((p) => p.pool === ctrl.pool.id);
+                    return (
+                      <button
+                        key={ctrl.id}
+                        type="button"
+                        onClick={() => selectControl(ctrl.id)}
+                        className={`cw-tc-tile${active ? ' cw-tc-tile--active' : ''}`}
+                        style={{ '--cw-tc-accent': ctrl.pool.accent } as React.CSSProperties}
+                      >
+                        <span className="cw-tc-tile__clock cw-mono">{ctrl.label}</span>
+                        <span className="cw-tc-tile__pool">
+                          <PoolTempoIcon pool={ctrl.pool.id} size={12} />
+                          {ctrl.pool.label}
+                        </span>
+                        <span className="cw-mono" style={{ fontSize: 10.5, color: '#8e86ab' }}>
+                          {live?.queued_players ?? 0} queued
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div style={{ marginTop: 12, fontSize: 12.5, color: '#c5bedb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <span>
-                    Selected preset: <strong className="cw-mono" style={{ color: '#e8c987' }}>{selectedControlId}</strong>
-                  </span>
-                  <Link
-                    href={`/chess/leaderboard?pool=${selectedControlId.split('_')[0]}`}
-                    className="cw-btn-mini"
-                  >
-                    Open Pool Ladder →
-                  </Link>
+
+                {/* Live Interactive Clock Tempo Simulator */}
+                <div className="cw-clock-sim">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="cw-mono" style={{ fontSize: 11.5, color: '#e8c987' }}>
+                      Clock Tempo Demo ({selectedCtrl.label} · {selectedCtrl.pool.paceTag})
+                    </span>
+                    {incrementFlash && (
+                      <span className="cw-mono" style={{ fontSize: 11.5, color: '#34d399', fontWeight: 700 }}>
+                        {incrementFlash}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+                    <div className={`cw-clock-face${clockRunning && activeSide === 'w' ? ' cw-clock-face--active' : ''}`}>
+                      <span style={{ fontSize: 11, color: '#8e86ab' }}>White</span>
+                      <span className={`cw-mono cw-clock-face__time${whiteMs < 20_000 ? ' cw-clock-face__time--low' : ''}`}>
+                        {formatClockMs(whiteMs)}
+                      </span>
+                    </div>
+                    <div className={`cw-clock-face${clockRunning && activeSide === 'b' ? ' cw-clock-face--active' : ''}`}>
+                      <span style={{ fontSize: 11, color: '#8e86ab' }}>Black</span>
+                      <span className={`cw-mono cw-clock-face__time${blackMs < 20_000 ? ' cw-clock-face__time--low' : ''}`}>
+                        {formatClockMs(blackMs)}
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10, justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={handleClockTapMove}
+                        className="cw-btn-primary"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                      >
+                        {clockRunning ? `Tap Move (${activeSide === 'w' ? 'White' : 'Black'} →)` : 'Start Clock & Tap Move'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWhiteMs(15_400);
+                          setClockRunning(true);
+                          setActiveSide('w');
+                        }}
+                        className="cw-btn-mini"
+                      >
+                        Test Low-Time (0:15.4)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectControl(selectedControlId)}
+                        className="cw-btn-mini"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                    <Link href={`/chess/leaderboard?pool=${selectedCtrl.pool.id}`} className="cw-btn-mini">
+                      Open {selectedCtrl.pool.label} Ladder →
+                    </Link>
+                  </div>
                 </div>
               </div>
             )}
@@ -210,13 +363,24 @@ export function ChessGameFlowStage({
                     </span>
                   </div>
                 ))}
-                <div className="cw-astral-panel" style={{ padding: '10px 14px', marginTop: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 12.5, color: '#c5bedb' }}>
-                    Direct Friend Seal (Rated or Casual)
-                  </span>
-                  <span className="cw-mono" style={{ fontSize: 13, letterSpacing: '0.18em', color: '#e8c987', fontWeight: 700 }}>
-                    K9M4X2
-                  </span>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                  {(Object.keys(PAIRING_EDGE_STATES) as PairingEdgeState[]).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setPairingState(key)}
+                      className={`cw-btn-mini${pairingState === key ? ' cw-btn-mini--live' : ''}`}
+                    >
+                      {PAIRING_EDGE_STATES[key].label}
+                    </button>
+                  ))}
+                </div>
+                <div className="cw-astral-panel" style={{ padding: '10px 14px', fontSize: 12.5, lineHeight: 1.5, color: '#c5bedb' }}>
+                  <strong style={{ color: PAIRING_EDGE_STATES[pairingState].tone }}>
+                    {PAIRING_EDGE_STATES[pairingState].label}:
+                  </strong>{' '}
+                  {PAIRING_EDGE_STATES[pairingState].detail}
                 </div>
               </div>
             )}
@@ -251,7 +415,7 @@ export function ChessGameFlowStage({
                     <span className="cw-mono cw-clock-pill cw-clock-pill--low">0:14.8</span>
                   </div>
                   <div className="cw-mono" style={{ fontSize: 12, color: '#e8c987' }}>
-                    Ply {activeFrame.ply} / {demoFrames.length - 1}{activeFrame.san ? ` · ${activeFrame.san}` : ''}
+                    Illustrative Study · Ply {activeFrame.ply} / {demoFrames.length - 1}{activeFrame.san ? ` · ${activeFrame.san}` : ''}
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: '#c5bedb' }}>
                     {activeNote}
@@ -287,7 +451,7 @@ export function ChessGameFlowStage({
                   <div>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: '#34d399', fontSize: 12.5, fontWeight: 700 }}>
                       <ShieldCheckIcon size={15} color="#34d399" />
-                      <span>Checkmate · Glicko-2 Settled</span>
+                      <span>Illustrative Settlement Example</span>
                     </div>
                     <div style={{ fontSize: 22, fontWeight: 800, color: '#f6f2ff', marginTop: 6 }} className="cw-mono">
                       1520 → 1544 <span style={{ color: '#34d399' }}>+24</span>

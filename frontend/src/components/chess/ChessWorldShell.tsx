@@ -28,7 +28,7 @@ export function ChessWorldShell({
         <div className="cw-subnav__inner">
           <Link href="/chess" className="cw-subnav__brand">
             <AstralStarIcon size={13} color="#e8c987" />
-            <span>Nocturne Parlor</span>
+            <span>FIDE × IDE · Nocturne Parlor</span>
           </Link>
 
           <div className="cw-subnav__tabs">

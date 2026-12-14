@@ -14,9 +14,13 @@ import {
 } from '@/chess/schemas/arena';
 import { CHESS_CHARACTER_ROSTER, type ChessCharacterId } from '@/chess/schemas/characters';
 import { fetchArenaOverview, fetchMatchPgn, fetchPoolLeaderboard } from '@/chess/api/arenaClient';
-import { AstralStarIcon, CrownEmblem, PoolTempoIcon, RarityStars } from './ChessEmblems';
+import { PoolTempoIcon, RarityStars } from './ChessEmblems';
 import { ChessGameFlowStage } from './ChessGameFlowStage';
+import { ChessInteractiveBoardLab } from './ChessInteractiveBoardLab';
 import { ChessWorldShell } from './ChessWorldShell';
+import { FideIdeCollisionHero } from './FideIdeCollisionHero';
+import { GlickoObservatorySimulator } from './GlickoObservatorySimulator';
+import { NocturneWorldMap } from './NocturneWorldMap';
 
 export function ChessSanctuaryClient() {
   const [featuredId, setFeaturedId] = useState<ChessCharacterId>('kuroha');
@@ -25,9 +29,6 @@ export function ChessSanctuaryClient() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  const featured =
-    CHESS_CHARACTER_ROSTER.find((c) => c.id === featuredId) ?? CHESS_CHARACTER_ROSTER[0];
 
   const loadSnapshot = useCallback(async () => {
     abortRef.current?.abort();
@@ -72,100 +73,13 @@ export function ChessSanctuaryClient() {
 
   return (
     <ChessWorldShell active="sanctuary">
-      <section
-        className="cw-hero"
-        style={
-          {
-            '--cw-char-accent': featured.accentColor,
-            '--cw-char-glow': featured.glowRgba,
-          } as React.CSSProperties
-        }
-      >
-        <div className="cw-shell cw-hero__grid">
-          <div>
-            <h1 className="cw-h1">The Nocturne Parlor</h1>
-            <p className="cw-lead">
-              Server-authoritative FIDE chess, Mark Glickman Glicko-2 rating pools, and six
-              Nekomimi Atelier strategists — unified between this web sanctum and the native
-              MEOW/ACC macOS client.
-            </p>
-            <div className="cw-actions">
-              <Link href="/chess/leaderboard" className="cw-btn-primary">
-                <CrownEmblem size={15} color="#141022" />
-                <span>Enter Hall of Ranks</span>
-              </Link>
-              <Link href="/chess/characters" className="cw-btn-secondary">
-                <AstralStarIcon size={12} color="#e8c987" />
-                <span>Meet the Order of Six</span>
-              </Link>
-              <Link href="/chess/codex" className="cw-btn-secondary">
-                <span>Read Astral Codex</span>
-              </Link>
-            </div>
-          </div>
+      {/* ACT I & II — THE MISSING LETTER (IDE -> FIDE) & TWO WORLDS, ONE ARENA */}
+      <FideIdeCollisionHero featuredId={featuredId} onSelectFeatured={setFeaturedId} />
 
-          <div className="cw-stage" aria-live="polite">
-            <div className="cw-stage__frame">
-              <div className="cw-stage__portrait-wrap">
-                <img
-                  src={featured.portraitPath}
-                  alt={`${featured.name} — ${featured.styleTitle} holding ${featured.pieceAffinity}`}
-                  className="cw-stage__portrait"
-                  width={512}
-                  height={512}
-                />
-                <div className="cw-stage__piece-badge" title={`Signature piece: ${featured.pieceAffinity}`}>
-                  <img src={featured.pieceSpritePath} alt={featured.pieceAffinity} width={28} height={28} />
-                </div>
-              </div>
+      {/* ACT III — ENTER THE NOCTURNE PARLOR (CONNECTED WORLD MAP) */}
+      <NocturneWorldMap overview={overview} />
 
-              <div className="cw-stage__meta">
-                <div className="cw-stage__name-row">
-                  <h2 className="cw-stage__name">{featured.name}</h2>
-                  <RarityStars count={featured.rarity} color={featured.accentColor} />
-                </div>
-                <div className="cw-stage__jp">{featured.jpTitle}</div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: featured.accentColor }}>
-                  {featured.styleTitle} · {featured.pieceAffinity} Affinity
-                </div>
-                <p className="cw-stage__quote">&ldquo;{featured.openingQuip}&rdquo;</p>
-                <div className="cw-stage__spec-line cw-mono">
-                  <span>Tier {featured.engineSpec.tierNumber}</span>
-                  <span>·</span>
-                  <span>Depth {featured.engineSpec.searchDepth}</span>
-                  <span>·</span>
-                  <span>{featured.engineSpec.maxNodes / 1000}k nodes</span>
-                </div>
-                <div style={{ marginTop: 6 }}>
-                  <Link href={`/chess/characters/${featured.id}`} className="cw-btn-mini">
-                    <span>Inspect Dossier →</span>
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            <div className="cw-stage__selector" role="tablist" aria-label="Select featured Nekomimi strategist">
-              {CHESS_CHARACTER_ROSTER.map((char) => {
-                const isSelected = char.id === featured.id;
-                return (
-                  <button
-                    key={char.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setFeaturedId(char.id)}
-                    className={`cw-thumb-btn${isSelected ? ' cw-thumb-btn--active' : ''}`}
-                  >
-                    <img src={char.portraitPath} alt={char.name} width={44} height={44} />
-                    <span>{char.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </section>
-
+      {/* ACT IV — CHOOSE YOUR CONDUIT & COMPETITIVE LIFECYCLE */}
       <ChessGameFlowStage overview={overview} />
 
       <section className="cw-section">
@@ -259,6 +173,10 @@ export function ChessSanctuaryClient() {
         </div>
       </section>
 
+      {/* ACT V — INTERACTIVE CHESSBOARD PEDAGOGY LAB */}
+      <ChessInteractiveBoardLab />
+
+      {/* ORDER OF SIX — ATELIER STRATEGISTS */}
       <section className="cw-section">
         <div className="cw-shell">
           <div className="cw-heading-row">
@@ -329,6 +247,9 @@ export function ChessSanctuaryClient() {
           </div>
         </div>
       </section>
+
+      {/* ACT VI — ASCENSION: INTERACTIVE GLICKO-2 OBSERVATORY + LIVE STANDINGS */}
+      <GlickoObservatorySimulator />
 
       <section className="cw-section">
         <div className="cw-shell cw-dossier-grid">

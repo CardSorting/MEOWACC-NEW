@@ -4,9 +4,9 @@ import type { Metadata } from 'next';
 import { ChessSanctuaryClient } from '@/components/chess/ChessSanctuaryClient';
 
 export const metadata: Metadata = {
-  title: 'Nocturne Parlor — MEOW/ACC Chess World & Pooled Glicko-2 Arena',
+  title: 'FIDE × IDE — The Nocturne Parlor | MEOW/ACC Chess Federation',
   description:
-    'Enter the MEOW/ACC Nocturne Parlor: live Bullet, Blitz, and Rapid Glicko-2 chess pools, six Nekomimi Atelier strategists, FIDE PGN match archives, and native macOS matchmaking.',
+    'We added an F to an IDE, and the FIDE moved in. Explore the Nocturne Parlor: interactive FIDE board lessons, live Bullet/Blitz/Rapid Glicko-2 pools, six Nekomimi Atelier strategists, and native macOS matchmaking.',
   alternates: { canonical: '/chess' },
 };
 

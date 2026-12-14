@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
 import './chess-world.css';
+import './chess-fide-ide.css';
 
 export default function ChessWorldLayout({ children }: { children: ReactNode }) {
   return (
