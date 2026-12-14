@@ -142,7 +142,7 @@ export function OnboardingClient({
         }
         setBanner({
           kind: 'success',
-          text: 'Tier activated! Finish your workspace FinOps & HEAV3NS-CODE setup below.',
+          text: 'Tier activated! Finish your workspace FinOps & MEOWACC setup below.',
         });
         router.replace(ONBOARDING_ROUTES.workspace);
       }
@@ -285,7 +285,7 @@ export function OnboardingClient({
           <span className="bill-eyebrow">MEOW/ACC ONBOARDING</span>
           <h1 style={{ fontSize: 24 }}>
             {syncingCheckout
-              ? 'Reconciling subscription & syncing HEAV3NS-CODE permissions…'
+              ? 'Reconciling subscription & syncing MEOWACC permissions…'
               : 'Loading your workspace onboarding state…'}
           </h1>
         </div>
@@ -303,7 +303,7 @@ export function OnboardingClient({
             <h1 style={{ fontSize: 28, marginTop: 4 }}>
               {activeStep === 2
                 ? 'Choose your workspace tier'
-                : 'Configure FinOps & launch HEAV3NS-CODE'}
+                : 'Configure FinOps & launch MEOWACC'}
             </h1>
             <p style={{ fontSize: 13.5, color: 'rgba(51, 9, 31, 0.72)', marginTop: 4 }}>
               {activeStep === 2

@@ -9,7 +9,7 @@ import './onboarding.css';
 
 export const metadata: Metadata = {
   title: 'Workspace Onboarding — MEOW/ACC',
-  description: 'Activate your MEOW/ACC tier and configure FinOps & HEAV3NS-CODE desktop permissions.',
+  description: 'Activate your MEOW/ACC tier and configure FinOps & MEOWACC desktop permissions.',
 };
 
 export default function OnboardingPage() {

@@ -580,7 +580,7 @@ export function ModelAssetDetailClient({
                     <div className="cmc-empty" style={{ padding: '26px 12px' }}>
                       <h3>Awaiting live HEAV3NS-MICRO turns</h3>
                       <p>
-                        Route coding turns through {displayName} in HEAV3NS-CODE to populate live
+                        Route coding turns through {displayName} in MEOWACC to populate live
                         hourly and daily velocity buckets, valuation bridge, and 5-pillar anatomy.
                       </p>
                     </div>

@@ -163,11 +163,11 @@ impl RankingHarnessFactory {
     }
 
     /// Resolves a raw harness string to its canonical factory slug.
-    /// Empty strings default to `"heav3ns-code"` (legacy HEAV3NS-MICRO receipts).
+    /// Empty strings default to `"meowacc"` (legacy native runtime receipts).
     pub fn normalize_harness_id(&self, raw: &str) -> String {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            return "heav3ns-code".to_string();
+            return "meowacc".to_string();
         }
         if let Some(canonical) = self.resolve_registered_static_id(trimmed) {
             return canonical.to_string();
@@ -319,11 +319,9 @@ mod tests {
     fn harness_factory_registers_all_families_and_resolves_aliases() {
         let factory = global_ranking_harness_factory();
         assert!(factory.len() >= 36);
-        assert_eq!(factory.normalize_harness_id(""), "heav3ns-code");
-        assert_eq!(
-            factory.normalize_harness_id("HEAV3NS-MICRO"),
-            "heav3ns-code"
-        );
+        assert_eq!(factory.normalize_harness_id(""), "meowacc");
+        assert_eq!(factory.normalize_harness_id("HEAV3NS-MICRO"), "meowacc");
+        assert_eq!(factory.normalize_harness_id("heav3ns-code"), "meowacc");
         assert_eq!(factory.normalize_harness_id("ClaudeCode"), "claude-code");
         assert_eq!(factory.normalize_harness_id("Claude Code"), "claude-code");
         assert_eq!(

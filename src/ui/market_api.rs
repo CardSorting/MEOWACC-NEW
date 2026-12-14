@@ -531,7 +531,7 @@ async fn market_stream_sse_handler(
                 let resolved_h = harness_factory.resolve(&ev.harness);
                 let norm_p = provider_factory.normalize_provider_id(&ev.provider);
                 let cls_src = if ev.classification_source.trim().is_empty() {
-                    if resolved_h.id == "heav3ns-code" {
+                    if resolved_h.id == "meowacc" {
                         "native_glxb".to_string()
                     } else {
                         "explicit_arg".to_string()

@@ -7,7 +7,7 @@ import { StudioFooter } from '@/components/studio/StudioFooter';
 export const metadata: Metadata = {
   title: 'Privacy Policy (v2026.12) — MEOW/ACC',
   description:
-    'How MEOW/ACC and HEAV3NS-CODE protect your account, Google OAuth identity, and zero-PII structural telemetry.',
+    'How MEOW/ACC and MEOWACC protect your account, Google OAuth identity, and zero-PII structural telemetry.',
 };
 
 export default function PrivacyPage() {
@@ -39,7 +39,7 @@ export default function PrivacyPage() {
             Privacy Policy
           </h1>
           <p style={{ fontSize: 15, color: 'var(--plum-700)', fontWeight: 700 }}>
-            Effective version <code style={{ fontFamily: 'var(--font-mono)' }}>v2026.12</code> · MEOW/ACC &amp; HEAV3NS-CODE
+            Effective version <code style={{ fontFamily: 'var(--font-mono)' }}>v2026.12</code> · MEOW/ACC &amp; MEOWACC
           </p>
         </header>
 
@@ -60,7 +60,7 @@ export default function PrivacyPage() {
               1. Zero Source Code Leaves Your Mac
             </h2>
             <p style={{ color: 'var(--plum-700)' }}>
-              HEAV3NS-CODE enforces a local structural privacy firewall before any bytes leave your
+              MEOWACC enforces a local structural privacy firewall before any bytes leave your
               device. Your source code, prompts, assistant replies, file paths, shell commands, tool
               arguments, and model API keys are never transmitted to or stored by MEOW/ACC.
             </p>
@@ -88,7 +88,7 @@ export default function PrivacyPage() {
               3. Zero-PII Structural Telemetry
             </h2>
             <p style={{ color: 'var(--plum-700)' }}>
-              With your explicit consent, HEAV3NS-CODE streams strictly structural execution metrics
+              With your explicit consent, MEOWACC streams strictly structural execution metrics
               (model identifier, turn latency waterfall, prompt-cache hit ratio, verified ship
               outcome, aggregate line counts, and metered USD) attributed only to your salted
               workspace seat hash to power Velocity Rankings, team budget guardrails, and quarterly

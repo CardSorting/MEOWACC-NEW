@@ -193,7 +193,7 @@ export function HomePricingAndFaq() {
                   <tr>
                     <th scope="col">Capability</th>
                     <th scope="col" className="is-meow">
-                      MEOW/ACC + HEAV3NS-CODE
+                      MEOW/ACC Workspace
                     </th>
                     <th scope="col">Legacy Per-Seat AI IDE Stack</th>
                   </tr>
@@ -291,7 +291,7 @@ export function HomePricingAndFaq() {
             </h2>
             <p className="studio-sub hp-sub">
               Zero per-seat surprises. Zero token markup. Every plan syncs permissions live to
-              HEAV3NS-CODE and includes self-serve upgrades or cancellation anytime.
+              MEOWACC and includes self-serve upgrades or cancellation anytime.
             </p>
 
             {/* Monthly / Annual Pill Toggle */}
@@ -315,7 +315,7 @@ export function HomePricingAndFaq() {
             <div className="hp-trust-pills" aria-label="Pricing guarantees">
               <span>✓ $0 Solo forever</span>
               <span>✓ 0% BYOK API markup</span>
-              <span>✓ Instant HEAV3NS-CODE sync</span>
+              <span>✓ Instant MEOWACC sync</span>
             </div>
           </div>
 
@@ -476,7 +476,7 @@ export function HomePricingAndFaq() {
                       <strong>Lock GL &amp; Sync Mac App (/onboarding/workspace)</strong>
                       <p>
                         Select an operating profile, lock your GL cost center and monthly API cap,
-                        and sync live seat &amp; posture permissions to HEAV3NS-CODE.
+                        and sync live seat &amp; posture permissions to MEOWACC.
                       </p>
                     </div>
                   </li>
@@ -608,7 +608,7 @@ export function HomePricingAndFaq() {
               <span className="hp-eyebrow" style={{ color: '#ff7eb6' }}>
                 WHENEVER YOU&apos;RE READY
               </span>
-              <h3>Launch your MEOW/ACC workspace &amp; pair HEAV3NS-CODE in under two minutes.</h3>
+              <h3>Launch your MEOW/ACC workspace &amp; pair MEOWACC in under two minutes.</h3>
               <p>
                 Begin on $0/month Solo Maker, verify real engineering economics on your own repos,
                 and unlock flat-org Studio or Enterprise seats whenever your team is ready.
@@ -622,8 +622,8 @@ export function HomePricingAndFaq() {
                     : 'Create Free Workspace'}{' '}
                   <Icon name="arrow-right" />
                 </Link>
-                <Link href="/code" className="btn btn--ivory">
-                  See MA-001 · HEAV3NS-CODE
+                <Link href="/harnesses" className="btn btn--ivory">
+                  Explore Coding Harnesses
                 </Link>
               </div>
             </div>

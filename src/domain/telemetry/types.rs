@@ -384,7 +384,7 @@ impl TelemetryEvent {
     /// Category- and harness-aware composite partition key for high-density GLXB shard clustering.
     pub fn category_partition_key(&self, harness_category_slug: &str) -> String {
         let h = if self.harness.trim().is_empty() {
-            "heav3ns-code".to_string()
+            "meowacc".to_string()
         } else {
             self.harness.trim().to_ascii_lowercase()
         };

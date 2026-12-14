@@ -2623,7 +2623,8 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
         rows[0]["provider_model_matrix"][0]["model_slug"],
         "claude-sonnet-4-5"
     );
-    assert_eq!(rows[1]["id"], "heav3ns-code");
+    assert_eq!(rows[1]["id"], "meowacc");
+    assert_eq!(rows[1]["display_name"], "MEOWACC");
     assert_eq!(rows[1]["rank_harness"], 2);
 
     // 6. Provider auto-inference via MCP (Cursor sends only `model: "gemini-2.5-pro"`, omitting `provider`)
@@ -3727,7 +3728,7 @@ async fn harness_trends_api_and_mcp_reflect_live_captured_multi_harness_telemetr
         .filter_map(|v| v.as_str())
         .collect();
     assert!(frontier_ids.contains(&"codex-cli"));
-    assert!(frontier_ids.contains(&"heav3ns-code"));
+    assert!(frontier_ids.contains(&"meowacc"));
     assert!(
         !frontier_ids.contains(&"claude-code"),
         "expensive lower-velocity harness must be dominated on Pareto frontier: {frontier_ids:?}"

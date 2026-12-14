@@ -91,7 +91,7 @@ pub async fn run_billing_cli(args: &[String]) -> Result<(), Box<dyn std::error::
         return Ok(());
     }
 
-    println!("MEOW/ACC Workspace & HEAV3NS-CODE Subscription Tiers:");
+    println!("MEOW/ACC Workspace Subscription Tiers:");
     for plan in &plans {
         let price_label = match plan.tier {
             AccountTier::Solo => "$0/mo".to_string(),

@@ -47,7 +47,7 @@ const OPERATING_PLAYBOOKS: OperatingPlaybook[] = [
       {
         lane: 'PROOF',
         title: 'Keep 100% of code & prompts local',
-        detail: 'Connect HEAV3NS-CODE or Claude Code via MCP with zero-PII structural receipts.',
+        detail: 'Connect MEOWACC or Claude Code via MCP with zero-PII structural receipts.',
       },
     ],
     outcomeLabel: 'Solo Stack Cost',
@@ -182,7 +182,7 @@ const FAQ_ITEMS: FaqItem[] = [
     id: 'how-start',
     category: 'getting-started',
     q: 'Do I need to rewrite my codebase or switch IDEs to use MEOW/ACC?',
-    a: 'No. You can browse every live ranking, 65-provider exchange profile, and CreditWatch rating for free with zero account, or connect Claude Code, Cursor, Codex CLI, or HEAV3NS-CODE over Streamable HTTP MCP in under a minute.',
+    a: 'No. You can browse every live ranking, 65-provider exchange profile, and CreditWatch rating for free with zero account, or connect Claude Code, Cursor, Codex CLI, or MEOWACC over Streamable HTTP MCP in under a minute.',
     takeaways: ['Zero SDK rewrite', '45+ coding harnesses supported', 'Free public tape'],
   },
   {
@@ -224,7 +224,7 @@ const FAQ_TABS: Array<{ id: FaqCategory; label: string }> = [
 ];
 
 const HARNESS_BADGES = [
-  'HEAV3NS-CODE',
+  'MEOWACC',
   'Claude Code',
   'Cursor',
   'Codex CLI',
@@ -447,7 +447,7 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
                   </span>
                 </div>
                 <div className="ge-take-item">
-                  <strong>Optional MCP or HEAV3NS-CODE</strong>
+                  <strong>Optional MCP or MEOWACC</strong>
                   <span>Sync zero-PII structural turn counts in 60 seconds</span>
                 </div>
                 <div className="ge-take-item">
@@ -960,7 +960,7 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
                 <ul className="ge-check-list">
                   <li>
                     <CheckSvg /> Auto-classifies 45+ harnesses (Claude Code, Cursor, Codex CLI,
-                    HEAV3NS-CODE)
+                    MEOWACC)
                   </li>
                   <li>
                     <CheckSvg /> Built-in <code>get_provider_credit_rating</code> &amp;{' '}
@@ -1259,7 +1259,7 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
               $0<span>/mo</span>
             </div>
             <p className="ge-plan__desc">
-              1 active seat &amp; 2 concurrent HEAV3NS-CODE workspaces with 0% BYOK markup.
+              1 active seat &amp; 2 concurrent MEOWACC workspaces with 0% BYOK markup.
             </p>
             <ul className="ge-check-list">
               <li>
@@ -1444,7 +1444,7 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
               { href: '/providers', title: '65 Provider Exchanges', sub: 'Labs, routers & local $0' },
               { href: '/converter', title: 'Workload Converter', sub: 'Cost & workday math' },
               { href: '/signals', title: 'Arbitrage Signals', sub: 'Live flips & spreads' },
-              { href: '/code', title: 'MA-001 HEAV3NS-CODE', sub: 'Native macOS workspace' },
+              { href: '/harnesses', title: 'Coding Harnesses', sub: 'MEOWACC & MCP ecosystem' },
             ].map((tool) => (
               <Link key={tool.href} href={tool.href} className="ge-tool-tile">
                 <strong>{tool.title}</strong>

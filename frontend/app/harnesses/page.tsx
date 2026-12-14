@@ -10,7 +10,7 @@ import '../rankings/harness-trends.css';
 export const metadata: Metadata = {
   title: 'AI Coding Harness Token Rankings & MCP Sync — MEOW/ACC',
   description:
-    'Live token volume, Verified Token Cap (vTOK), and KV-cache rankings across HEAV3NS-CODE, Claude Code, Cursor, Codex CLI, Windsurf, Antigravity, Cline, Roo Code, OpenCode, and custom MCP harnesses.',
+    'Live token volume, Verified Token Cap (vTOK), and KV-cache rankings across MEOWACC, Claude Code, Cursor, Codex CLI, Windsurf, Antigravity, Cline, Roo Code, OpenCode, and custom MCP harnesses.',
   alternates: { canonical: '/harnesses' },
 };
 

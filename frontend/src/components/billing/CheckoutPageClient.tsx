@@ -166,7 +166,7 @@ export function CheckoutPageClient() {
               <div className="bill-banner bill-banner--info">
                 <span>
                   Completing checkout immediately updates your organization tier, seat limit, and
-                  HEAV3NS-CODE native Mac permissions, and generates a paid invoice receipt.
+                  MEOWACC native Mac permissions, and generates a paid invoice receipt.
                 </span>
               </div>
 

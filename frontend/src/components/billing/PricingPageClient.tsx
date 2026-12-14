@@ -19,7 +19,7 @@ const PRICING_FAQS: Array<{ question: string; answer: string }> = [
   {
     question: 'Is Solo Maker really $0/month with no credit card required?',
     answer:
-      'Yes. Sign in, accept the telemetry & privacy terms, and launch HEAV3NS-CODE on Solo Maker ($0/mo) with 1 seat, 2 concurrent workspaces, and 0% BYOK API token markup—no card required.',
+      'Yes. Sign in, accept the telemetry & privacy terms, and launch MEOWACC on Solo Maker ($0/mo) with 1 seat, 2 concurrent workspaces, and 0% BYOK API token markup—no card required.',
   },
   {
     question: 'Why flat org-tier pricing instead of $40/seat/month?',
@@ -32,7 +32,7 @@ const PRICING_FAQS: Array<{ question: string; answer: string }> = [
       'No—0% markup on every plan. You pay providers directly while MEOW/ACC measures cost-per-completed-task, surfaces idle seats, and packages SHA-256-signed quarterly OPEX accounting statements.',
   },
   {
-    question: 'How fast do plan upgrades unlock features inside the native HEAV3NS-CODE Mac app?',
+    question: 'How fast do plan upgrades unlock features inside the native MEOWACC Mac app?',
     answer:
       'Immediately upon checkout completion. MEOW/ACC updates your organization seat limit and canonical native permissions (concurrent windows, execution postures, Agent Swarm, Swarm Radar, and Critical Review), and your Mac app syncs live via its entitlement heartbeat.',
   },
@@ -144,7 +144,7 @@ export function PricingPageClient() {
           </span>
           <h1>Start at $0/month. Scale your entire studio without per-seat tax.</h1>
           <p>
-            One flat workspace license unlocks synced HEAV3NS-CODE desktop capabilities, Agent Swarm,
+            One flat workspace license unlocks synced MEOWACC desktop capabilities, Agent Swarm,
             brokered Pro Desk model rankings, and SHA-256-signed quarterly OPEX accounting
             packets—from 1 solo maker to 250-seat engineering organizations.
           </p>
@@ -391,7 +391,7 @@ export function PricingPageClient() {
             LIVE SYNCED PERMISSIONS MATRIX
           </span>
           <h2 id="matrix-heading" style={{ fontSize: 22, marginTop: 4 }}>
-            Exact HEAV3NS-CODE &amp; FinOps Capabilities by Tier
+            Exact MEOWACC &amp; FinOps Capabilities by Tier
           </h2>
         </div>
 
@@ -413,7 +413,7 @@ export function PricingPageClient() {
                 <td className="mono">Up to 250 seats</td>
               </tr>
               <tr>
-                <td>Concurrent HEAV3NS-CODE Windows</td>
+                <td>Concurrent MEOWACC Windows</td>
                 <td className="mono">2 windows</td>
                 <td className="mono">6 windows</td>
                 <td className="mono">32 windows</td>
@@ -487,7 +487,7 @@ export function PricingPageClient() {
           </h2>
           <p style={{ fontSize: 14.5, lineHeight: 1.6, opacity: 0.8, marginTop: 10 }}>
             Complete the 3-stage onboarding in under two minutes—zero credit card on Solo, zero
-            BYOK markup, and instant permission sync to HEAV3NS-CODE.
+            BYOK markup, and instant permission sync to MEOWACC.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
             <button
@@ -497,8 +497,8 @@ export function PricingPageClient() {
             >
               Start Free on Solo ($0/mo) →
             </button>
-            <Link href="/code" className="acct-action-btn">
-              Inspect HEAV3NS-CODE
+            <Link href="/harnesses" className="acct-action-btn">
+              Explore Coding Harnesses
             </Link>
           </div>
         </div>

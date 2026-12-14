@@ -2,17 +2,17 @@ import type { Metadata, Viewport } from 'next';
 import { RouteProgressBar } from '@/components/studio/RouteProgressBar';
 import './globals.css';
 
-const SITE_TITLE = 'MEOW/ACC — the publishing studio of HEAV3NS';
+const SITE_TITLE = 'MEOW/ACC — AI Model Tokenomics & Coding Intelligence';
 const SITE_DESCRIPTION =
-  'MEOW/ACC publishes what the HEAV3NS lab builds. Release 001: HEAV3NS-CODE, a native macOS workspace for LUMI.';
+  'MEOW/ACC is the live AI coding model tokenomics exchange, CreditWatch surveillance desk, and zero-PII harness telemetry platform.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://meowacc.com'),
   applicationName: 'MEOW/ACC',
   title: { default: SITE_TITLE, template: '%s · MEOW/ACC' },
   description: SITE_DESCRIPTION,
-  keywords: ['MEOW/ACC', 'HEAV3NS', 'HEAV3NS-CODE', 'LUMI', 'macOS', 'AI workspace', 'developer tools'],
-  authors: [{ name: 'MEOW/ACC', url: 'https://meowacc.com' }, { name: 'HEAV3NS', url: 'https://heav3ns.com' }],
+  keywords: ['MEOW/ACC', 'MEOWACC', 'AI tokenomics', 'CreditWatch', 'coding harnesses', 'MCP telemetry', 'developer tools'],
+  authors: [{ name: 'MEOW/ACC', url: 'https://meowacc.com' }],
   creator: 'MEOW/ACC',
   publisher: 'MEOW/ACC',
   icons: { icon: '/icon.svg' },
@@ -39,7 +39,7 @@ export const metadata: Metadata = {
         url: '/og/home.png',
         width: 1200,
         height: 630,
-        alt: 'MEOW/ACC — MA-001 HEAV3NS-CODE preview',
+        alt: 'MEOW/ACC — AI Model Tokenomics & Coding Intelligence',
       },
     ],
   },

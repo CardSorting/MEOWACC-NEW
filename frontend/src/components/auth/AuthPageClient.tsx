@@ -428,7 +428,7 @@ export function AuthPageClient() {
             <li className="auth-step">
               <span className="auth-step__num">3</span>
               <div className="auth-step__body">
-                <span className="auth-step__title">Name your workspace &amp; connect HEAV3NS-CODE</span>
+                <span className="auth-step__title">Name your workspace &amp; connect MEOWACC</span>
                 <span className="auth-step__desc">
                   Set budget guardrails, invite teammates, and link your Mac with one click.
                 </span>
@@ -467,7 +467,7 @@ export function AuthPageClient() {
                 <path d="M8 20h8M12 18v2" />
               </svg>
               <div>
-                <div className="auth-highlight__title">One-click HEAV3NS-CODE Mac sync</div>
+                <div className="auth-highlight__title">One-click MEOWACC Mac sync</div>
                 <p className="auth-highlight__copy">
                   Link your local macOS workspace with zero source code, prompts, or file paths leaving your machine.
                 </p>

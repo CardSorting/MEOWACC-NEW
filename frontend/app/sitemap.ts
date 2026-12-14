@@ -34,8 +34,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/snapshots', priority: 0.9, freq: 'daily' },
     { path: '/widgets', priority: 0.9, freq: 'weekly' },
     { path: '/methodology', priority: 0.9, freq: 'monthly' },
-    { path: '/releases', priority: 0.9, freq: 'weekly' },
-    { path: '/code', priority: 0.88, freq: 'weekly' },
     { path: '/rankings', priority: 0.85, freq: 'daily' },
     { path: '/pricing', priority: 0.85, freq: 'weekly' },
     { path: '/ops', priority: 0.8, freq: 'weekly' },

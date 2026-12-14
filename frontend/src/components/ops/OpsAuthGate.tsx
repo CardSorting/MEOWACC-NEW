@@ -28,7 +28,7 @@ const SECTION_COPY: Record<OpsSection, { title: string; subtitle: string }> = {
   seats: {
     title: 'Team Seats & Spend Caps',
     subtitle:
-      'Sign in to provision seats, enforce monthly caps, and sync live HEAV3NS-CODE desktop permissions.',
+      'Sign in to provision seats, enforce monthly caps, and sync live MEOWACC desktop permissions.',
   },
   statements: {
     title: 'Quarterly & Annual OPEX Accounting Packet',

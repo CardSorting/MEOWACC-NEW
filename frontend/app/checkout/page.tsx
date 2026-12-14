@@ -9,7 +9,7 @@ import '../pricing/pricing.css';
 export const metadata: Metadata = {
   title: 'Checkout — MEOW/ACC',
   description:
-    'Confirm your MEOW/ACC workspace subscription and sync your HEAV3NS-CODE native seat permissions.',
+    'Confirm your MEOW/ACC workspace subscription and sync your MEOWACC native seat permissions.',
 };
 
 export default function CheckoutPage() {

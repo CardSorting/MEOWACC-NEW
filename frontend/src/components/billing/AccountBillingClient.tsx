@@ -104,7 +104,7 @@ export function AccountBillingClient() {
           setInterval(synced.billing.billing_interval);
           setBanner({
             kind: 'success',
-            text: `Subscription active on ${synced.plan.name} (${synced.billing.billing_interval}). HEAV3NS-CODE native permissions synced (${synced.native_permissions.seat_limit} seats · ${synced.native_permissions.max_concurrent_workspaces} windows).`,
+            text: `Subscription active on ${synced.plan.name} (${synced.billing.billing_interval}). MEOWACC native permissions synced (${synced.native_permissions.seat_limit} seats · ${synced.native_permissions.max_concurrent_workspaces} windows).`,
           });
           await auth.refresh();
           router.replace('/account/billing');

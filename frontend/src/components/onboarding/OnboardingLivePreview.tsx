@@ -31,10 +31,10 @@ export function OnboardingLivePreview({
     interval === 'annual' ? plan.annual_monthly_price_cents : plan.monthly_price_cents;
 
   return (
-    <aside className="onb-preview" aria-label="Live HEAV3NS-CODE workspace preview">
+    <aside className="onb-preview" aria-label="Live MEOWACC workspace preview">
       <div>
         <span className="bill-eyebrow">
-          {step === 2 ? 'LIVE ENTITLEMENT PREVIEW' : 'HEAV3NS-CODE OPERATIONAL HOME'}
+          {step === 2 ? 'LIVE ENTITLEMENT PREVIEW' : 'MEOWACC OPERATIONAL HOME'}
         </span>
         <h2 style={{ fontSize: 20, marginTop: 4, color: 'var(--ivory)' }}>
           {workspaceName.trim() || 'Your MEOW/ACC Workspace'}
@@ -59,7 +59,7 @@ export function OnboardingLivePreview({
               opacity: 0.75,
             }}
           >
-            HEAV3NS-CODE · {plan.name}
+            MEOWACC · {plan.name}
           </span>
         </div>
 

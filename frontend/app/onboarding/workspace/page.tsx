@@ -9,7 +9,7 @@ import '../onboarding.css';
 
 export const metadata: Metadata = {
   title: 'Configure Workspace — Onboarding | MEOW/ACC',
-  description: 'Configure your GL cost center, monthly API cap, and sync HEAV3NS-CODE permissions.',
+  description: 'Configure your GL cost center, monthly API cap, and sync MEOWACC permissions.',
 };
 
 export default function OnboardingWorkspacePage() {

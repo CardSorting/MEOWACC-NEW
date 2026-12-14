@@ -267,7 +267,7 @@ export function ProviderDetailClient({ providerId }: { providerId: string }) {
             <section className="cmc-plate">
               <h2 className="cmc-plate__title">Contribute Telemetry for {guide.displayName}</h2>
               <p className="cmc-drawer__takehome">
-                Run coding turns through <code>{guide.id}</code> in <code>HEAV3NS-CODE</code> or{' '}
+                Run coding turns through <code>{guide.id}</code> in <code>MEOWACC</code> or{' '}
                 <code>HEAV3NS-MICRO</code> to publish zero-PII verified ship rates, latency
                 percentiles, and KV-cache metrics to this exchange profile.
               </p>

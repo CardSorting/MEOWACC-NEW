@@ -66,7 +66,7 @@ impl StudioService {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("HEAV3NS-CODE");
+            .unwrap_or("MEOWACC");
         let os = req.os_family.as_deref().unwrap_or("macos");
         let arch = req.arch.as_deref().unwrap_or("arm64");
         let ver = req.app_version.as_deref().unwrap_or("1.1.3");
@@ -223,7 +223,7 @@ impl StudioService {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("HEAV3NS-CODE Native macOS")
+            .unwrap_or("MEOWACC Native macOS")
             .to_string();
 
         let (account_id, target_org_id) = if mode == "signup" {
@@ -287,7 +287,7 @@ impl StudioService {
             &principal.account_id,
             Some(org_id),
             None,
-            "HEAV3NS-CODE Workspace Switch",
+            "MEOWACC Workspace Switch",
             consent,
         )
     }

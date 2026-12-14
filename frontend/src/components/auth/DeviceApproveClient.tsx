@@ -85,7 +85,7 @@ export function DeviceApproveClient() {
           </h1>
           <p className="auth-editorial__lead">
             Authorizing this device binds a least-privilege, tier-attached seat token to your
-            MEOW/ACC workspace for HEAV3NS-CODE, CLI agents, and Streamable HTTP <code>/mcp</code>{' '}
+            MEOW/ACC workspace for MEOWACC, CLI agents, and Streamable HTTP <code>/mcp</code>{' '}
             telemetry sync.
           </p>
         </div>
@@ -149,7 +149,7 @@ export function DeviceApproveClient() {
             <p>
               <strong>Mac authorized.</strong> Linked seat <code>{approvedInfo.seat_handle}</code>{' '}
               on <strong>{approvedInfo.org_name}</strong> ({approvedInfo.plan_tier.toUpperCase()}).
-              You can return to HEAV3NS-CODE now.
+              You can return to MEOWACC now.
             </p>
             <div className="auth-banner__actions">
               <Link href="/ops" className="auth-btn-secondary">

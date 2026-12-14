@@ -128,7 +128,7 @@ export function HarnessAttributionStrip({
           </h2>
           <p className="cmc-story-sub">
             {mode === 'model'
-              ? `Live token attribution by agent harness across HEAV3NS-CODE and external MCP-synced harnesses.`
+              ? `Live token attribution by agent harness across MEOWACC and external MCP-synced harnesses.`
               : `Observed coding agents sending traffic to ${targetLabel}, plus compatible Factory harnesses ready to sync via /mcp.`}
           </p>
         </div>

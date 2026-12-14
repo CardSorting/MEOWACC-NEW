@@ -63,15 +63,15 @@ const FOOTER_GROUPS: FooterGroup[] = [
     ],
   },
   {
-    id: 'footer-releases',
-    heading: 'Releases & Lab',
+    id: 'footer-platform',
+    heading: 'Platform & Trust',
     links: [
-      { label: 'All releases', href: '/releases' },
-      { label: 'MA-001 · HEAV3NS-CODE', href: '/code' },
-      { label: 'Watch the launch film', href: '/code#film' },
-      { label: 'Install & verify', href: '/code#install' },
-      { label: 'HEAV3NS Lab', href: 'https://heav3ns.com', external: true },
-      { label: 'heav3ns.com/code', href: 'https://heav3ns.com/code', external: true },
+      { label: 'CreditWatch ratings', href: '/creditwatch' },
+      { label: 'Harness trends & Pareto', href: '/harnesses/trends' },
+      { label: 'Connect MCP server', href: '/harnesses#mcp-sync' },
+      { label: 'Device authorization', href: '/auth/device' },
+      { label: 'Privacy & telemetry', href: '/privacy' },
+      { label: 'Pricing & plans', href: '/pricing' },
     ],
   },
 ];
@@ -86,12 +86,8 @@ export function StudioFooter() {
             <div>
               <p className="studio-footer__title">MEOW/ACC</p>
               <p className="studio-footer__copy">
-                The publishing studio of{' '}
-                <a href="https://heav3ns.com" rel="noopener noreferrer">
-                  HEAV3NS
-                </a>
-                , an experimental media lab. The lab builds the machinery; the studio elevates it
-                into finished experiences and ships signed, verifiable builds.
+                Zero-PII AI coding model tokenomics, institutional CreditWatch provider
+                surveillance, and verified harness telemetry built for engineering teams.
               </p>
             </div>
           </div>

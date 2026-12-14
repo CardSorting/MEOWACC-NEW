@@ -81,7 +81,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
     self_serve: true,
     cta_label: 'Start Free ($0/mo)',
     features: [
-      '1 active seat & 2 concurrent HEAV3NS-CODE workspaces',
+      '1 active seat & 2 concurrent MEOWACC workspaces',
       '0% markup on OpenAI, Anthropic, and Gemini BYOK keys',
       'Plan, Ask & Accept-Edits execution postures with Turn Undo',
       'Public Tape benchmarks & personal monthly spend ledger',

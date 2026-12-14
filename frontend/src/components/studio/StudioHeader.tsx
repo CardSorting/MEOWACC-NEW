@@ -28,7 +28,7 @@ export type StudioHeaderCurrent =
   | 'settings';
 
 interface HeaderNavItem {
-  key: 'rankings' | 'providers' | 'creditwatch' | 'analytics' | 'ops' | 'code' | 'pricing';
+  key: 'rankings' | 'providers' | 'creditwatch' | 'analytics' | 'ops' | 'harnesses' | 'pricing';
   href: string;
   label: string;
   description: string;
@@ -72,11 +72,11 @@ const PRIMARY_NAV: HeaderNavItem[] = [
     matches: ['ops'],
   },
   {
-    key: 'code',
-    href: '/code',
-    label: 'HEAV3NS-CODE',
-    description: 'Native macOS coding workspace & releases',
-    matches: ['code', 'releases'],
+    key: 'harnesses',
+    href: '/harnesses',
+    label: 'Harnesses',
+    description: 'AI coding harness rankings & MCP telemetry sync',
+    matches: ['harnesses'],
   },
   {
     key: 'pricing',
@@ -231,7 +231,6 @@ export function StudioHeader({
   const signInHref = buildContextualAuthHref('login', pathname);
   const signUpHref = buildContextualAuthHref('signup', pathname);
   const isAccountArea = current === 'account' || current === 'settings';
-  const isCodePage = current === 'code';
 
   return (
     <header ref={headerRef} className={`studio-header studio-header--${tone}`}>
@@ -345,21 +344,12 @@ export function StudioHeader({
                 )}
               </div>
 
-              {isCodePage ? (
-                <a href="#install" className="studio-nav__cta">
-                  <span className="studio-nav__long">Install Mac App</span>
-                  <span className="studio-nav__short" aria-hidden="true">
-                    Install
-                  </span>
-                </a>
-              ) : (
-                <Link href="/code" className="studio-nav__cta">
-                  <span className="studio-nav__long">Get Mac App</span>
-                  <span className="studio-nav__short" aria-hidden="true">
-                    Mac App
-                  </span>
-                </Link>
-              )}
+              <Link href="/ops" className="studio-nav__cta">
+                <span className="studio-nav__long">Intelligence Ops</span>
+                <span className="studio-nav__short" aria-hidden="true">
+                  Ops
+                </span>
+              </Link>
             </>
           ) : (
             <>
@@ -370,21 +360,12 @@ export function StudioHeader({
               >
                 Sign in
               </Link>
-              {isCodePage ? (
-                <a href="#install" className="studio-nav__cta">
-                  <span className="studio-nav__long">Get HEAV3NS-CODE</span>
-                  <span className="studio-nav__short" aria-hidden="true">
-                    Install
-                  </span>
-                </a>
-              ) : (
-                <Link href={signUpHref} className="studio-nav__cta">
-                  <span className="studio-nav__long">Start free</span>
-                  <span className="studio-nav__short" aria-hidden="true">
-                    Start free
-                  </span>
-                </Link>
-              )}
+              <Link href={signUpHref} className="studio-nav__cta">
+                <span className="studio-nav__long">Start free</span>
+                <span className="studio-nav__short" aria-hidden="true">
+                  Start free
+                </span>
+              </Link>
             </>
           )}
 
@@ -447,8 +428,8 @@ export function StudioHeader({
             <Link href="/harnesses" onClick={() => setMobileOpen(false)}>
               Coding harnesses
             </Link>
-            <Link href="/releases" onClick={() => setMobileOpen(false)}>
-              All releases
+            <Link href="/methodology" onClick={() => setMobileOpen(false)}>
+              Methodology
             </Link>
           </div>
 

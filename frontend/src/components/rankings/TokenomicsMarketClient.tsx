@@ -1990,8 +1990,8 @@ export function TokenomicsMarketClient() {
               <Link href="/methodology" className="cmc-analytics-pill">
                 Methodology &amp; Glossary
               </Link>
-              <Link href="/releases" className="cmc-analytics-pill">
-                HEAV3NS-CODE Releases
+              <Link href="/harnesses" className="cmc-analytics-pill">
+                Coding Harnesses
               </Link>
               <Link href="/analytics" className="cmc-analytics-pill">
                 Deep Analytics (Session)

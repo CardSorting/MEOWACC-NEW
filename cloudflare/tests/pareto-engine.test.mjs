@@ -91,7 +91,7 @@ test("buildAxisDomain hardens log & linear scales against zero, negative, NaN, a
 test("layoutPointLabels avoids overlaps and stays within plot bounds with leader-line fallback", () => {
   const bounds = { left: 60, right: 940, top: 30, bottom: 410 };
   const clustered = [
-    { id: "a", text: "HEAV3NS-CODE", x: 300, y: 200, r: 10, priority: 900 },
+    { id: "a", text: "MEOWACC", x: 300, y: 200, r: 10, priority: 900 },
     { id: "b", text: "Claude Code", x: 304, y: 202, r: 9, priority: 800 },
     { id: "c", text: "Cursor IDE", x: 302, y: 206, r: 8, priority: 700 },
     { id: "d", text: "Codex CLI", x: 306, y: 198, r: 8, priority: 600 },
@@ -109,9 +109,9 @@ test("layoutPointLabels avoids overlaps and stays within plot bounds with leader
 test("buildHarnessChartDatums extracts both harnesses and harness x model pairs cleanly", () => {
   const sampleHarnesses = [
     {
-      id: "heav3ns-code",
-      display_name: "HEAV3NS-CODE",
-      monogram: "HC",
+      id: "meowacc",
+      display_name: "MEOWACC",
+      monogram: "MA",
       color_hex: "#ff2d8d",
       category: "Native Runtime",
       category_slug: "native_runtime",

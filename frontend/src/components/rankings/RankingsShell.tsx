@@ -163,12 +163,12 @@ export function RankingsShell({
         href: '/',
       },
       {
-        id: 'releases-catalog',
-        group: 'Studio & Ops',
-        title: 'Studio Releases & Catalog',
-        subtitle: '/releases · MEOW/ACC catalog, MA-001 HEAV3NS-CODE, pricing & FAQ',
-        keywords: 'releases catalog studio heav3ns-code ma-001 faq',
-        href: '/releases',
+        id: 'harnesses-hub',
+        group: 'Platform & Ops',
+        title: 'AI Coding Harnesses & MCP Sync',
+        subtitle: '/harnesses · Live harness rankings, MEOWACC native telemetry & MCP setup',
+        keywords: 'harnesses mcp sync meowacc claude cursor codex',
+        href: '/harnesses',
       },
       ...NAV_ITEMS.map((item) => ({
         id: `route-${item.key}`,
@@ -180,19 +180,11 @@ export function RankingsShell({
       })),
       {
         id: 'ops-budgets',
-        group: 'Studio & Ops',
+        group: 'Platform & Ops',
         title: 'Org FinOps Budgets & Chargebacks',
         subtitle: '/ops/budgets · Monthly GL caps, run-rate pacing, and cost per 1K lines',
         keywords: 'ops budgets finops gl cost center chargeback',
         href: '/ops/budgets',
-      },
-      {
-        id: 'code-release',
-        group: 'Studio & Ops',
-        title: 'MA-001 · HEAV3NS-CODE Release',
-        subtitle: '/code · Native macOS workspace powered by HEAV3NS-MICRO',
-        keywords: 'code release heav3ns-micro install macos',
-        href: '/code',
       },
     ];
     const q = query.trim().toLowerCase();

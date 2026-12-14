@@ -94,7 +94,7 @@ impl TelemetryKernel {
             );
 
             let cls_id = if ev.classification_source.trim().is_empty() {
-                if resolved_h.id == "heav3ns-code" {
+                if resolved_h.id == "meowacc" {
                     "native_glxb".to_string()
                 } else {
                     "explicit_arg".to_string()

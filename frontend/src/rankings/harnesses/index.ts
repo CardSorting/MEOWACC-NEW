@@ -55,7 +55,7 @@ export class RankingHarnessFactory {
 
   normalizeId(raw: string): string {
     const norm = normalizeHarnessLookup(raw);
-    if (!norm) return 'heav3ns-code';
+    if (!norm) return 'meowacc';
     return this.aliases.get(norm) ?? norm;
   }
 

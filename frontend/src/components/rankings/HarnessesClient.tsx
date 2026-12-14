@@ -106,7 +106,7 @@ export function HarnessesClient() {
   const [filterMode, setFilterMode] = useState<HarnessFilterMode>('all');
   const [sortKey, setSortKey] = useState<HarnessSortKey>('raw_token_volume');
   const [query, setQuery] = useState('');
-  const [expandedHarnessId, setExpandedHarnessId] = useState<string | null>('heav3ns-code');
+  const [expandedHarnessId, setExpandedHarnessId] = useState<string | null>('meowacc');
   const [trendsLocale, setTrendsLocale] = useState<TrendsLocale>('en');
 
   useEffect(() => {
@@ -187,7 +187,7 @@ export function HarnessesClient() {
     const verifiedCap = allHarnesses.reduce((s, h) => s + h.verified_token_cap, 0);
     const turns = allHarnesses.reduce((s, h) => s + h.turns, 0);
     const externalRaw = allHarnesses
-      .filter((h) => h.id !== 'heav3ns-code')
+      .filter((h) => h.id !== 'meowacc' && h.id !== 'heav3ns-code')
       .reduce((s, h) => s + h.raw_token_volume, 0);
     const externalSharePct = rawTokens > 0 ? (externalRaw / rawTokens) * 100 : 0;
     const leader = observedHarnesses[0] ?? null;
@@ -616,7 +616,7 @@ export function HarnessesClient() {
             <h1 className="cmc-head__title">AI Coding Harness Token Rankings &amp; MCP Sync</h1>
             <p className="cmc-head__lede">
               Real-time token throughput, Verified Token Cap (vTOK), and KV-cache discipline across
-              native <strong>HEAV3NS-CODE</strong> and external coding harnesses connected over the
+              native <strong>MEOWACC</strong> and external coding harnesses connected over the
               MEOW/ACC Streamable HTTP MCP server.
             </p>
           </div>
@@ -1016,7 +1016,7 @@ export function HarnessesClient() {
                               className="cmc-cols-popover__reset"
                               onClick={() => jumpToSyncHarness(h.id)}
                             >
-                              {h.id === 'heav3ns-code' ? 'Native' : 'Setup MCP'}
+                              {h.id === 'meowacc' || h.id === 'heav3ns-code' ? 'Native' : 'Setup MCP'}
                             </button>
                           </div>
                         </td>

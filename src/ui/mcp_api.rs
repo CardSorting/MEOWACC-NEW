@@ -906,11 +906,11 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "get_harness_detail",
-            "description": "Inspect a single AI coding harness (e.g. 'heav3ns-code', 'claude-code', 'cursor', 'codex-cli', 'factory-droid') to see its exact provider routing breakdown, (Provider, Model) token matrix, observed versions, ship rates, latency, and BYOK/local capabilities.",
+            "description": "Inspect a single AI coding harness (e.g. 'meowacc', 'claude-code', 'cursor', 'codex-cli', 'factory-droid') to see its exact provider routing breakdown, (Provider, Model) token matrix, observed versions, ship rates, latency, and BYOK/local capabilities.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "harness": { "type": "string", "description": "Harness identifier or alias (e.g. 'heav3ns-code', 'claude-code', 'cursor', 'codex-cli')." },
+                    "harness": { "type": "string", "description": "Harness identifier or alias (e.g. 'meowacc', 'claude-code', 'cursor', 'codex-cli')." },
                     "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
                 },
                 "required": ["harness"]
@@ -918,7 +918,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "get_harness_trends",
-            "description": "Fetch live server-computed Pareto frontiers and telemetry capture breakdown (native HEAV3NS-MICRO, MCP, HTTP ingest) for AI coding harnesses across dedicated trend lenses (frontier, latency, cache, volume, ecosystem).",
+            "description": "Fetch live server-computed Pareto frontiers and telemetry capture breakdown (native MEOWACC, MCP, HTTP ingest) for AI coding harnesses across dedicated trend lenses (frontier, latency, cache, volume, ecosystem).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1591,7 +1591,7 @@ fn handle_tool_call(
             if raw_harness.is_empty() {
                 return tool_text_result(
                     id,
-                    json!({ "error": "missing_harness", "message": "Provide a harness slug such as 'heav3ns-code', 'claude-code', or 'cursor'." }),
+                    json!({ "error": "missing_harness", "message": "Provide a harness slug such as 'meowacc', 'claude-code', or 'cursor'." }),
                     true,
                 );
             }

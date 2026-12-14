@@ -283,20 +283,20 @@ export function RankingsPageClient() {
         </div>
       </section>
 
-      <section className="rankings-close" aria-label="Try HEAV3NS-CODE">
+      <section className="rankings-close" aria-label="Connect MEOWACC">
         <div className="section-inner">
           <div className="provenance">
             <div>
               <h2 className="provenance__title">Built for developers who care what ships.</h2>
               <p>
-                Explore <strong>MA-001 · HEAV3NS-CODE</strong>—our native macOS workspace powered by{' '}
-                <strong>HEAV3NS-MICRO</strong> with inline approvals, automatic CAS checkpoints, and
-                zero-PII telemetry.
+                Stream zero-PII structural turn telemetry from <strong>MEOWACC</strong> or any
+                MCP-compatible coding harness to benchmark real ship rates, KV-cache reuse, and
+                verified engineering economics.
               </p>
             </div>
             <div className="rankings-close__actions">
-              <Link href="/code" className="btn btn--pink">
-                Explore MA-001 <Icon name="arrow-right" />
+              <Link href="/harnesses" className="btn btn--pink">
+                Explore Coding Harnesses <Icon name="arrow-right" />
               </Link>
               <Link href="/ops" className="btn btn--ghost-plum">
                 Org Intelligence Ops

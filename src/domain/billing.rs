@@ -158,7 +158,7 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
             self_serve: true,
             cta_label: "Start Free ($0/mo)".to_string(),
             features: vec![
-                "1 active seat & 2 concurrent HEAV3NS-CODE workspaces".to_string(),
+                "1 active seat & 2 concurrent MEOWACC workspaces".to_string(),
                 "0% markup on OpenAI, Anthropic, and Gemini BYOK keys".to_string(),
                 "Plan, Ask & Accept-Edits execution postures with Turn Undo".to_string(),
                 "Public Tape benchmarks & personal monthly spend ledger".to_string(),

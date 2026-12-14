@@ -268,13 +268,13 @@ export function MarketOmnibox({
         keywords: 'analytics telemetry waterfall economics drift compare desk',
       },
       {
-        id: 'nav-releases',
+        id: 'nav-harnesses',
         group: 'Navigation',
-        title: 'HEAV3NS Publishing Releases',
-        badge: 'MA-001',
-        subtitle: '/releases · HEAV3NS-CODE native macOS workspace & catalog',
-        href: '/releases',
-        keywords: 'releases catalog heav3ns-code macos ma-001',
+        title: 'AI Coding Harnesses & MCP Sync',
+        badge: 'MCP',
+        subtitle: '/harnesses · MEOWACC native telemetry & external coding harnesses',
+        href: '/harnesses',
+        keywords: 'harnesses mcp sync meowacc claude cursor codex',
       },
     ];
 

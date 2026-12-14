@@ -10,7 +10,7 @@ import './rankings/tokenomics-market.css';
 export const metadata: Metadata = {
   title: 'MEOW/ACC — AI Model Tokenomics & Verified Market Cap',
   description:
-    'Live AI coding model tokenomics by Verified Cap: unit ship cost, KV-cache supply reuse, velocity sentiment index, and HEAV3NS-MICRO sparklines.',
+    'Live AI coding model tokenomics by Verified Cap: unit ship cost, KV-cache supply reuse, velocity sentiment index, and live telemetry sparklines.',
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     url: '/',
     title: 'MEOW/ACC — AI Model Tokenomics & Verified Market Cap',
     description:
-      'Live AI model tokenomics exchange powered by HEAV3NS-MICRO telemetry: Verified Token Cap, KV-cache supply reuse, unit ship cost, and rank inversions.',
+      'Live AI model tokenomics exchange powered by MEOWACC zero-PII structural telemetry: Verified Token Cap, KV-cache supply reuse, unit ship cost, and rank inversions.',
     images: [
       {
         url: '/og/home.png',
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'MEOW/ACC — AI Model Tokenomics & Verified Market Cap',
     description:
-      'Live AI coding model tokenomics by Verified Cap: unit ship cost, KV-cache supply reuse, velocity sentiment index, and HEAV3NS-MICRO sparklines.',
+      'Live AI coding model tokenomics by Verified Cap: unit ship cost, KV-cache supply reuse, velocity sentiment index, and live telemetry sparklines.',
     images: ['/og/home.png'],
   },
 };
@@ -43,12 +43,7 @@ const orgJsonLd = {
   name: 'MEOW/ACC',
   url: 'https://meowacc.com',
   description:
-    'AI model tokenomics exchange and publishing studio of HEAV3NS, an experimental media lab.',
-  parentOrganization: {
-    '@type': 'Organization',
-    name: 'HEAV3NS',
-    url: 'https://heav3ns.com',
-  },
+    'AI coding model tokenomics exchange, CreditWatch surveillance desk, and zero-PII harness telemetry platform.',
 };
 
 export default function StudioHome() {

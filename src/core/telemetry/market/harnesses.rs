@@ -24,7 +24,7 @@ impl TelemetryKernel {
         let external_raw_tokens: u64 = snap
             .harnesses
             .iter()
-            .filter(|h| h.id != "heav3ns-code")
+            .filter(|h| h.id != "meowacc")
             .map(|h| h.raw_token_volume)
             .sum();
         let external_mcp_share_pct = if total_raw_tokens > 0 {
@@ -119,7 +119,9 @@ pub(super) fn detect_event_telemetry_channel(ev: &TelemetryEvent) -> &'static st
         "mcp_streamable_http"
     } else if ev.classification_source.eq_ignore_ascii_case("native_glxb")
         || (ev.classification_source.trim().is_empty()
-            && (ev.harness.trim().is_empty() || ev.harness.eq_ignore_ascii_case("heav3ns-code")))
+            && (ev.harness.trim().is_empty()
+                || ev.harness.eq_ignore_ascii_case("meowacc")
+                || ev.harness.eq_ignore_ascii_case("heav3ns-code")))
     {
         "native_glxb"
     } else {
@@ -188,7 +190,10 @@ pub(super) fn build_market_harnesses(
                 .insert(ev.harness_version.trim().to_string());
         }
         let cls_src = if ev.classification_source.trim().is_empty() {
-            if ev.harness.trim().is_empty() || ev.harness.eq_ignore_ascii_case("heav3ns-code") {
+            if ev.harness.trim().is_empty()
+                || ev.harness.eq_ignore_ascii_case("meowacc")
+                || ev.harness.eq_ignore_ascii_case("heav3ns-code")
+            {
                 "native_glxb"
             } else {
                 "explicit_arg"
