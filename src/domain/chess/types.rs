@@ -536,6 +536,35 @@ pub struct RespondDrawRequest {
     pub accept: bool,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateChessChallengeRequest {
+    pub pool: Option<String>,
+    pub time_control: Option<String>,
+    #[serde(default = "default_true")]
+    pub rated: bool,
+    pub preferred_color: Option<ChessColor>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Ephemeral direct-invite challenge code (Lichess / Chess.com friend-challenge ergonomics).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChessChallengeRecord {
+    pub code: String,
+    pub creator_account_id: String,
+    pub creator_name: String,
+    pub creator_rating: i32,
+    pub pool: ChessPool,
+    pub time_control_id: String,
+    pub time_control_label: String,
+    pub rated: bool,
+    pub preferred_color: Option<ChessColor>,
+    pub created_at_ms: u64,
+    pub expires_at_ms: u64,
+}
+
 /// Realtime SSE envelope emitted on match and queue updates.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChessArenaEvent {

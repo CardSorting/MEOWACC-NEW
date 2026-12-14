@@ -88,6 +88,14 @@ export function CommandPalette({
         href: '/creditwatch',
       },
       {
+        id: 'chess',
+        group: 'Market & Discovery',
+        title: 'Chess ELO Arena & Leaderboard',
+        subtitle: '/chess · Pooled Bullet, Blitz & Rapid Glicko-2 rankings',
+        keywords: 'chess elo glicko matchmaking arena bullet blitz rapid leaderboard',
+        href: '/chess',
+      },
+      {
         id: 'harnesses',
         group: 'Market & Discovery',
         title: 'Coding Harnesses & MCP Sync',

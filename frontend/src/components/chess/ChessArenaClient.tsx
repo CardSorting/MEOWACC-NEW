@@ -63,6 +63,17 @@ const POOL_TABS: Array<{ id: ChessPool; label: string; controls: string }> = [
   { id: 'rapid', label: 'Rapid', controls: '10+0 · 15+10' },
 ];
 
+const LEAGUE_TIERS: Array<{ label: string; min: string; color: string }> = [
+  { label: 'Bronze', min: '<1100', color: '#cc8557' },
+  { label: 'Silver', min: '1100+', color: '#c2cce0' },
+  { label: 'Gold', min: '1300+', color: '#f5c747' },
+  { label: 'Platinum', min: '1500+', color: '#73e0f0' },
+  { label: 'Diamond', min: '1700+', color: '#8fa8ff' },
+  { label: 'Master', min: '1900+', color: '#c285fc' },
+  { label: 'Grandmaster', min: '2100+', color: '#fa619e' },
+  { label: 'Nocturne Sovereign', min: '2300+', color: '#ff4294' },
+];
+
 function formatDelta(delta: number | null): string {
   if (delta === null || delta === undefined) return '0';
   return delta > 0 ? `+${delta}` : `${delta}`;
@@ -71,10 +82,40 @@ function formatDelta(delta: number | null): string {
 export function ChessArenaClient() {
   const [pool, setPool] = useState<ChessPool>('blitz');
   const [includeProvisional, setIncludeProvisional] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [copiedMatchId, setCopiedMatchId] = useState<string | null>(null);
   const [overview, setOverview] = useState<ArenaOverview | null>(null);
   const [entries, setEntries] = useState<ChessLeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const handleCopyMatchPgn = useCallback(async (matchId: string) => {
+    try {
+      const resp = await fetch(`/api/chess/v1/matches/${encodeURIComponent(matchId)}/pgn`, {
+        cache: 'no-store',
+      });
+      if (!resp.ok) return;
+      const pgn = await resp.text();
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(pgn);
+        setCopiedMatchId(matchId);
+        setTimeout(() => setCopiedMatchId((curr) => (curr === matchId ? null : curr)), 2000);
+      }
+    } catch {
+      // Ignore transient clipboard failures
+    }
+  }, []);
+
+  const filteredEntries = searchQuery.trim()
+    ? entries.filter((row) => {
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          row.display_name.toLowerCase().includes(q) ||
+          row.league_label.toLowerCase().includes(q)
+        );
+      })
+    : entries;
 
   const loadArena = useCallback(async (selectedPool: ChessPool, showProv: boolean) => {
     setLoading(true);
@@ -103,7 +144,12 @@ export function ChessArenaClient() {
 
   useEffect(() => {
     void loadArena(pool, includeProvisional);
-  }, [pool, includeProvisional, loadArena]);
+    if (!autoRefresh) return;
+    const timer = window.setInterval(() => {
+      void loadArena(pool, includeProvisional);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [pool, includeProvisional, autoRefresh, loadArena]);
 
   return (
     <main id="main" className="cmc-page">
@@ -132,7 +178,25 @@ export function ChessArenaClient() {
                 macOS app (<kbd>⇧⌘J</kbd>).
               </p>
             </div>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setAutoRefresh((v) => !v)}
+                style={{
+                  background: autoRefresh ? 'rgba(16, 185, 129, 0.16)' : 'rgba(255, 255, 255, 0.05)',
+                  color: autoRefresh ? '#6ee7b7' : '#a59ec2',
+                  border: autoRefresh
+                    ? '1px solid rgba(110, 231, 183, 0.35)'
+                    : '1px solid rgba(167, 139, 250, 0.22)',
+                  borderRadius: 10,
+                  padding: '8px 12px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {autoRefresh ? '● Live 15s' : '○ Paused'}
+              </button>
               <button
                 type="button"
                 onClick={() => void loadArena(pool, includeProvisional)}
@@ -231,16 +295,35 @@ export function ChessArenaClient() {
             }}
           >
             <div style={{ fontSize: 14, fontWeight: 600, color: '#e9d5ff' }}>
-              {pool.toUpperCase()} Pool Rankings ({entries.length} players)
+              {pool.toUpperCase()} Pool Rankings ({filteredEntries.length}
+              {filteredEntries.length !== entries.length ? ` / ${entries.length}` : ''} players)
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#b8b2cf', cursor: 'pointer' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <input
-                type="checkbox"
-                checked={includeProvisional}
-                onChange={(e) => setIncludeProvisional(e.target.checked)}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter player or league…"
+                aria-label="Filter leaderboard by player or league"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  color: '#f5f2ff',
+                  border: '1px solid rgba(167, 139, 250, 0.25)',
+                  borderRadius: 8,
+                  padding: '6px 10px',
+                  fontSize: 12,
+                  minWidth: 190,
+                }}
               />
-              Include provisional ratings (?)
-            </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#b8b2cf', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={includeProvisional}
+                  onChange={(e) => setIncludeProvisional(e.target.checked)}
+                />
+                Include provisional ratings (?)
+              </label>
+            </div>
           </div>
 
           {error && (
@@ -270,15 +353,16 @@ export function ChessArenaClient() {
                       Loading live pooled ratings…
                     </td>
                   </tr>
-                ) : entries.length === 0 ? (
+                ) : filteredEntries.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ padding: 28, textAlign: 'center', color: '#9c94b8' }}>
-                      No completed rated games in the {pool} pool yet. Open MEOW/ACC Chess (<kbd>⇧⌘J</kbd>) and join
-                      the Online queue to claim #1.
+                      {entries.length === 0
+                        ? <>No completed rated games in the {pool} pool yet. Open MEOW/ACC Chess (<kbd>⇧⌘J</kbd>) and join the Online queue to claim #1.</>
+                        : <>No players match &ldquo;{searchQuery}&rdquo; in the {pool} pool.</>}
                     </td>
                   </tr>
                 ) : (
-                  entries.map((row) => (
+                  filteredEntries.map((row) => (
                     <tr
                       key={`${row.pool}-${row.account_id}`}
                       style={{ borderTop: '1px solid rgba(167, 139, 250, 0.10)' }}
@@ -329,9 +413,26 @@ export function ChessArenaClient() {
                       fontFamily: 'var(--font-mono, monospace)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#c4b5fd', marginBottom: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#c4b5fd', marginBottom: 6 }}>
                       <span>{m.pool.toUpperCase()} · {m.time_control_label}</span>
-                      <span>{m.termination ?? 'finished'} · {m.moves.length} ply</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span>{m.termination ?? 'finished'} · {m.moves.length} ply</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyMatchPgn(m.match_id)}
+                          style={{
+                            background: 'rgba(139, 92, 246, 0.18)',
+                            color: copiedMatchId === m.match_id ? '#6ee7b7' : '#e9d5ff',
+                            border: '1px solid rgba(167, 139, 250, 0.3)',
+                            borderRadius: 6,
+                            padding: '2px 7px',
+                            fontSize: 10,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {copiedMatchId === m.match_id ? 'Copied' : 'PGN'}
+                        </button>
+                      </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span>♔ {m.white_name} ({m.white_rating_before})</span>
@@ -350,6 +451,43 @@ export function ChessArenaClient() {
               </div>
             </div>
           )}
+          <div
+            style={{
+              marginTop: 22,
+              padding: '14px 16px',
+              borderRadius: 12,
+              background: 'rgba(255, 255, 255, 0.025)',
+              border: '1px solid rgba(167, 139, 250, 0.14)',
+            }}
+          >
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#c4b5fd', marginBottom: 8 }}>
+              League Tiers &amp; Glicko-2 Rating Methodology
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              {LEAGUE_TIERS.map((tier) => (
+                <span
+                  key={tier.label}
+                  style={{
+                    fontSize: 11,
+                    fontFamily: 'var(--font-mono, monospace)',
+                    padding: '4px 8px',
+                    borderRadius: 999,
+                    background: 'rgba(255, 255, 255, 0.04)',
+                    border: `1px solid ${tier.color}55`,
+                    color: tier.color,
+                  }}
+                >
+                  {tier.label} {tier.min}
+                </span>
+              ))}
+            </div>
+            <p style={{ margin: 0, fontSize: 12, color: '#9c94b8', lineHeight: 1.5 }}>
+              Ratings start at 1500 (RD 350, volatility 0.06, τ=0.5) per independent time-control pool. Provisional
+              status (?) clears once RD ≤ 110 and 10+ games are completed. All games are adjudicated server-side under
+              FIDE rules including Article 6.9 insufficient-mating-material timeout draws, 120ms transit lag grace, and
+              0-ELO early abort prior to ply 2.
+            </p>
+          </div>
         </div>
       </section>
     </main>

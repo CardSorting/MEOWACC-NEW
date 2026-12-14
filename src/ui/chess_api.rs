@@ -26,8 +26,8 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::core::StudioService;
 use crate::domain::{
-    ChessPool, JoinChessQueueRequest, RespondDrawRequest, StudioError, SubmitChessMoveRequest,
-    CHESS_ARENA_SCHEMA_V1,
+    ChessPool, CreateChessChallengeRequest, JoinChessQueueRequest, RespondDrawRequest, StudioError,
+    SubmitChessMoveRequest, CHESS_ARENA_SCHEMA_V1,
 };
 use crate::plumbing::sha256_hex;
 use crate::ui::auth_api::extract_auth_principal;
@@ -50,7 +50,17 @@ pub fn chess_router() -> Router<StudioService> {
         .route("/api/chess/v1/queue/join", post(queue_join_handler))
         .route("/api/chess/v1/queue/status", get(queue_status_handler))
         .route("/api/chess/v1/queue/cancel", post(queue_cancel_handler))
+        .route("/api/chess/v1/challenges", post(create_challenge_handler))
+        .route(
+            "/api/chess/v1/challenges/:code/accept",
+            post(accept_challenge_handler),
+        )
+        .route(
+            "/api/chess/v1/challenges/:code/cancel",
+            post(cancel_challenge_handler),
+        )
         .route("/api/chess/v1/matches/:id", get(get_match_handler))
+        .route("/api/chess/v1/matches/:id/pgn", get(get_match_pgn_handler))
         .route(
             "/api/chess/v1/matches/:id/stream",
             get(match_stream_sse_handler),
@@ -246,6 +256,65 @@ async fn queue_cancel_handler(
     )
 }
 
+async fn create_challenge_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    Json(req): Json<CreateChessChallengeRequest>,
+) -> Response {
+    let (account_id, display_name) =
+        match resolve_player_identity(&service, &headers, &Method::POST) {
+            Ok(id) => id,
+            Err(e) => return map_error(e),
+        };
+    match service
+        .chess()
+        .create_challenge(&account_id, &display_name, req)
+    {
+        Ok(challenge) => no_store_json(StatusCode::CREATED, &challenge),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn accept_challenge_handler(
+    State(service): State<StudioService>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let code = match validate_resource_id(&code, "challenge") {
+        Ok(c) => c,
+        Err(e) => return map_error(e),
+    };
+    let (account_id, display_name) =
+        match resolve_player_identity(&service, &headers, &Method::POST) {
+            Ok(id) => id,
+            Err(e) => return map_error(e),
+        };
+    match service
+        .chess()
+        .accept_challenge(&code, &account_id, &display_name)
+    {
+        Ok(view) => no_store_json(StatusCode::OK, &view),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn cancel_challenge_handler(
+    State(service): State<StudioService>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let code = match validate_resource_id(&code, "challenge") {
+        Ok(c) => c,
+        Err(e) => return map_error(e),
+    };
+    let (account_id, _) = match resolve_player_identity(&service, &headers, &Method::POST) {
+        Ok(id) => id,
+        Err(e) => return map_error(e),
+    };
+    let cancelled = service.chess().cancel_challenge(&code, &account_id);
+    no_store_json(StatusCode::OK, &json!({ "cancelled": cancelled }))
+}
+
 async fn get_match_handler(
     State(service): State<StudioService>,
     Path(match_id): Path<String>,
@@ -260,6 +329,33 @@ async fn get_match_handler(
         .map(|p| p.account_id);
     match service.chess().get_match(&match_id, viewer_id.as_deref()) {
         Ok(view) => no_store_json(StatusCode::OK, &view),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn get_match_pgn_handler(
+    State(service): State<StudioService>,
+    Path(match_id): Path<String>,
+) -> Response {
+    let match_id = match validate_resource_id(&match_id, "match") {
+        Ok(id) => id,
+        Err(e) => return map_error(e),
+    };
+    match service.chess().export_match_pgn(&match_id) {
+        Ok(pgn) => {
+            let mut resp = (StatusCode::OK, pgn).into_response();
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/x-chess-pgn; charset=utf-8"),
+            );
+            resp.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            resp.headers_mut().insert(
+                SCHEMA_HEADER,
+                HeaderValue::from_static(CHESS_ARENA_SCHEMA_V1),
+            );
+            resp
+        }
         Err(e) => map_error(e),
     }
 }

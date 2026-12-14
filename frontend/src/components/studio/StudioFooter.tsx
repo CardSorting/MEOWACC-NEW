@@ -58,6 +58,7 @@ const FOOTER_GROUPS: FooterGroup[] = [
       { label: 'Org ops & accounting', href: '/ops' },
       { label: 'Pricing & plans', href: '/pricing' },
       { label: 'Account & workspaces', href: '/account' },
+      { label: 'Chess ELO Arena', href: '/chess' },
       { label: 'Dashboard settings', href: '/settings' },
       { label: 'Sign in & sign up', href: '/auth' },
     ],

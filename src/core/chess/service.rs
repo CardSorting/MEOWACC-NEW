@@ -17,17 +17,22 @@ use uuid::Uuid;
 
 use crate::domain::{
     apply_inactivity_decay, preview_stakes, resolve_head_to_head_match, resolve_time_control,
-    ChessArenaEvent, ChessColor, ChessLeaderboardEntry, ChessLeagueTier, ChessMatchRecord,
-    ChessMatchStatus, ChessMoveEntry, ChessOutcome, ChessPlayerRating, ChessPool, ChessPoolSummary,
-    ChessPosition, ChessQueueTicket, ChessRatingHistoryEntry, ChessTermination, ChessTimeControl,
-    Glicko2Rating, IReleaseLedger, JoinChessQueueRequest, PositionStatus, StudioError,
-    CHESS_TIME_CONTROLS, DEFAULT_INITIAL_FEN, DEFAULT_RATING,
+    ChessArenaEvent, ChessChallengeRecord, ChessColor, ChessLeaderboardEntry, ChessLeagueTier,
+    ChessMatchRecord, ChessMatchStatus, ChessMoveEntry, ChessOutcome, ChessPlayerRating, ChessPool,
+    ChessPoolSummary, ChessPosition, ChessQueueTicket, ChessRatingHistoryEntry, ChessTermination,
+    ChessTimeControl, CreateChessChallengeRequest, Glicko2Rating, IReleaseLedger,
+    JoinChessQueueRequest, PositionStatus, StudioError, CHESS_TIME_CONTROLS, DEFAULT_INITIAL_FEN,
+    DEFAULT_RATING,
 };
 use crate::plumbing::StripedLocks;
 
 const QUEUE_STALE_TIMEOUT_MS: u64 = 45_000;
 const FIRST_MOVE_ABORT_GRACE_MS: u64 = 30_000;
+const CHALLENGE_TTL_MS: u64 = 10 * 60 * 1000;
+const MOVE_LAG_GRACE_MS: u64 = 120;
 const RECENT_OPPONENT_PENALTY: f64 = 180.0;
+const MAX_QUEUE_TICKETS: usize = 4_096;
+const MAX_OPEN_CHALLENGES: usize = 1_024;
 const MAX_RATING_DELTA_BOUND: i32 = 1200;
 const MIN_RATING_DELTA_BOUND: i32 = 50;
 
@@ -107,6 +112,7 @@ pub struct ChessPlayerProfileView {
     pub pools: Vec<ChessPoolRatingSnapshot>,
     pub active_match: Option<ChessMatchView>,
     pub queue: Option<ChessQueueStatusView>,
+    pub active_challenge: Option<ChessChallengeRecord>,
     pub recent_history: Vec<ChessRatingHistoryEntry>,
     pub recent_matches: Vec<ChessMatchRecord>,
 }
@@ -124,6 +130,7 @@ pub struct ChessArenaOverview {
 pub struct ChessArenaService {
     ledger: Arc<dyn IReleaseLedger>,
     queue: Arc<Mutex<Vec<ChessQueueTicket>>>,
+    challenges: Arc<Mutex<Vec<ChessChallengeRecord>>>,
     match_locks: Arc<StripedLocks<32>>,
     event_tx: broadcast::Sender<ChessArenaEvent>,
 }
@@ -134,6 +141,7 @@ impl ChessArenaService {
         Self {
             ledger,
             queue: Arc::new(Mutex::new(Vec::new())),
+            challenges: Arc::new(Mutex::new(Vec::new())),
             match_locks: Arc::new(StripedLocks::new()),
             event_tx,
         }
@@ -312,9 +320,19 @@ impl ChessArenaService {
         };
 
         let matched_pair = {
+            // Cancel any pending private challenge owned by this player so they cannot double-pair.
+            {
+                let mut ch = self.challenges.lock().unwrap_or_else(|p| p.into_inner());
+                ch.retain(|c| c.expires_at_ms > now_ms && c.creator_account_id != account_id);
+            }
             let mut q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
             Self::prune_stale_tickets(&mut q, now_ms);
             q.retain(|t| t.account_id != account_id);
+            if q.len() >= MAX_QUEUE_TICKETS {
+                return Err(StudioError::Conflict(
+                    "matchmaking queue is temporarily at capacity; retry shortly".to_string(),
+                ));
+            }
             q.push(ticket.clone());
             Self::try_pop_best_pair(&mut q, account_id, tc, now_ms)
         };
@@ -440,6 +458,141 @@ impl ChessArenaService {
         q.len() != before
     }
 
+    fn generate_invite_code() -> String {
+        const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        let bytes = *Uuid::new_v4().as_bytes();
+        (0..6)
+            .map(|i| ALPHABET[(bytes[i] as usize) % ALPHABET.len()] as char)
+            .collect()
+    }
+
+    /// Creates a shareable 6-character direct friend-challenge invite code.
+    pub fn create_challenge(
+        &self,
+        account_id: &str,
+        display_name: &str,
+        req: CreateChessChallengeRequest,
+    ) -> Result<ChessChallengeRecord, StudioError> {
+        let now_ms = now_ms_utc();
+        let pool_hint = req.pool.as_deref().and_then(ChessPool::parse);
+        let tc = resolve_time_control(req.time_control.as_deref(), pool_hint).ok_or_else(|| {
+            StudioError::BadRequest("unsupported time_control for challenge".to_string())
+        })?;
+        if let Some(existing) = self.find_active_match_for_account(account_id) {
+            let settled = self.settle_clock_if_expired(&existing.match_id, now_ms)?;
+            if settled.status == ChessMatchStatus::Active {
+                return Err(StudioError::Conflict(
+                    "finish or abort your active match before creating a new challenge".to_string(),
+                ));
+            }
+        }
+        let rating = self.load_or_default_rating(account_id, display_name, tc.pool, now_ms);
+        let record = ChessChallengeRecord {
+            code: Self::generate_invite_code(),
+            creator_account_id: account_id.to_string(),
+            creator_name: rating.display_name.clone(),
+            creator_rating: rating.display_rating(),
+            pool: tc.pool,
+            time_control_id: tc.id.to_string(),
+            time_control_label: tc.label.to_string(),
+            rated: req.rated,
+            preferred_color: req.preferred_color,
+            created_at_ms: now_ms,
+            expires_at_ms: now_ms.saturating_add(CHALLENGE_TTL_MS),
+        };
+        let mut guard = self.challenges.lock().unwrap_or_else(|p| p.into_inner());
+        guard.retain(|c| c.expires_at_ms > now_ms && c.creator_account_id != account_id);
+        if guard.len() >= MAX_OPEN_CHALLENGES {
+            return Err(StudioError::Conflict(
+                "too many open challenges right now; retry shortly".to_string(),
+            ));
+        }
+        guard.push(record.clone());
+        Ok(record)
+    }
+
+    /// Accepts a friend's invite code and spawns the head-to-head match immediately.
+    pub fn accept_challenge(
+        &self,
+        raw_code: &str,
+        account_id: &str,
+        display_name: &str,
+    ) -> Result<ChessMatchView, StudioError> {
+        let now_ms = now_ms_utc();
+        let code = raw_code.trim().to_ascii_uppercase();
+        if code.len() < 4 || code.len() > 16 {
+            return Err(StudioError::BadRequest(
+                "invalid challenge invite code".to_string(),
+            ));
+        }
+        if let Some(existing) = self.find_active_match_for_account(account_id) {
+            let settled = self.settle_clock_if_expired(&existing.match_id, now_ms)?;
+            if settled.status == ChessMatchStatus::Active {
+                return Err(StudioError::Conflict(
+                    "you already have an active match in progress".to_string(),
+                ));
+            }
+        }
+
+        let challenge = {
+            let mut guard = self.challenges.lock().unwrap_or_else(|p| p.into_inner());
+            guard.retain(|c| c.expires_at_ms > now_ms);
+            let idx = guard.iter().position(|c| c.code == code).ok_or_else(|| {
+                StudioError::NotFound("challenge code not found or expired".to_string())
+            })?;
+            if guard[idx].creator_account_id == account_id {
+                return Err(StudioError::Conflict(
+                    "cannot accept your own chess challenge".to_string(),
+                ));
+            }
+            guard.remove(idx)
+        };
+
+        if let Some(creator_live) =
+            self.find_active_match_for_account(&challenge.creator_account_id)
+        {
+            let settled = self.settle_clock_if_expired(&creator_live.match_id, now_ms)?;
+            if settled.status == ChessMatchStatus::Active {
+                return Err(StudioError::Conflict(
+                    "challenger is already playing another live match".to_string(),
+                ));
+            }
+        }
+
+        let tc = resolve_time_control(Some(&challenge.time_control_id), Some(challenge.pool))
+            .ok_or_else(|| StudioError::Internal("unknown challenge time control".to_string()))?;
+        let creator_r = self.load_or_default_rating(
+            &challenge.creator_account_id,
+            &challenge.creator_name,
+            tc.pool,
+            now_ms,
+        );
+        let acceptor_r = self.load_or_default_rating(account_id, display_name, tc.pool, now_ms);
+
+        let (white_r, black_r) = match challenge.preferred_color {
+            Some(ChessColor::White) => (creator_r, acceptor_r),
+            Some(ChessColor::Black) => (acceptor_r, creator_r),
+            None => {
+                if creator_r.color_balance <= acceptor_r.color_balance {
+                    (creator_r, acceptor_r)
+                } else {
+                    (acceptor_r, creator_r)
+                }
+            }
+        };
+
+        let created = self.spawn_match(white_r, black_r, tc, challenge.rated, now_ms)?;
+        Ok(self.build_match_view(created, now_ms, Some(account_id)))
+    }
+
+    pub fn cancel_challenge(&self, raw_code: &str, account_id: &str) -> bool {
+        let code = raw_code.trim().to_ascii_uppercase();
+        let mut guard = self.challenges.lock().unwrap_or_else(|p| p.into_inner());
+        let before = guard.len();
+        guard.retain(|c| !(c.code == code && c.creator_account_id == account_id));
+        guard.len() != before
+    }
+
     fn prune_stale_tickets(queue: &mut Vec<ChessQueueTicket>, now_ms: u64) {
         queue.retain(|t| now_ms.saturating_sub(t.last_heartbeat_ms) <= QUEUE_STALE_TIMEOUT_MS);
     }
@@ -544,6 +697,29 @@ impl ChessArenaService {
         tc: ChessTimeControl,
         now_ms: u64,
     ) -> Result<ChessMatchRecord, StudioError> {
+        self.spawn_match(white_r, black_r, tc, true, now_ms)
+    }
+
+    fn spawn_match(
+        &self,
+        white_r: ChessPlayerRating,
+        black_r: ChessPlayerRating,
+        tc: ChessTimeControl,
+        rated: bool,
+        now_ms: u64,
+    ) -> Result<ChessMatchRecord, StudioError> {
+        {
+            let mut q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
+            q.retain(|t| t.account_id != white_r.account_id && t.account_id != black_r.account_id);
+        }
+        {
+            let mut ch = self.challenges.lock().unwrap_or_else(|p| p.into_inner());
+            ch.retain(|c| {
+                c.expires_at_ms > now_ms
+                    && c.creator_account_id != white_r.account_id
+                    && c.creator_account_id != black_r.account_id
+            });
+        }
         let w_g = apply_inactivity_decay(
             Glicko2Rating::from(&white_r),
             white_r.last_match_at_ms,
@@ -554,8 +730,24 @@ impl ChessArenaService {
             black_r.last_match_at_ms,
             now_ms,
         );
-        let white_stakes = preview_stakes(w_g, b_g);
-        let black_stakes = preview_stakes(b_g, w_g);
+        let white_stakes = if rated {
+            preview_stakes(w_g, b_g)
+        } else {
+            crate::domain::ChessStakesPreview {
+                win_delta: 0,
+                draw_delta: 0,
+                loss_delta: 0,
+            }
+        };
+        let black_stakes = if rated {
+            preview_stakes(b_g, w_g)
+        } else {
+            crate::domain::ChessStakesPreview {
+                win_delta: 0,
+                draw_delta: 0,
+                loss_delta: 0,
+            }
+        };
 
         let record = ChessMatchRecord {
             match_id: format!("cm_{}", Uuid::new_v4().simple()),
@@ -564,7 +756,7 @@ impl ChessArenaService {
             time_control_label: tc.label.to_string(),
             initial_ms: tc.initial_ms,
             increment_ms: tc.increment_ms,
-            rated: true,
+            rated,
             white_account_id: white_r.account_id.clone(),
             black_account_id: black_r.account_id.clone(),
             white_name: white_r.display_name.clone(),
@@ -625,6 +817,57 @@ impl ChessArenaService {
         let now_ms = now_ms_utc();
         let settled = self.settle_clock_if_expired(match_id, now_ms)?;
         Ok(self.build_match_view(settled, now_ms, viewer_account_id))
+    }
+
+    /// Exports an authoritative FIDE PGN document for any online match.
+    pub fn export_match_pgn(&self, match_id: &str) -> Result<String, StudioError> {
+        let now_ms = now_ms_utc();
+        let rec = self.settle_clock_if_expired(match_id, now_ms)?;
+        let result_token = match rec.outcome {
+            Some(ChessOutcome::WhiteWin) => "1-0",
+            Some(ChessOutcome::BlackWin) => "0-1",
+            Some(ChessOutcome::Draw) => "1/2-1/2",
+            _ => "*",
+        };
+        let tc_header = format!("{}+{}", rec.initial_ms / 1000, rec.increment_ms / 1000);
+        let term = rec
+            .termination
+            .map(ChessTermination::as_str)
+            .unwrap_or("unterminated");
+        let rated_tag = if rec.rated { "Rated" } else { "Casual" };
+        let mut pgn = format!(
+            "[Event \"MEOW/ACC {rated_tag} {} {}\"]\n\
+             [Site \"https://meowacc.com/chess\"]\n\
+             [White \"{}\"]\n\
+             [Black \"{}\"]\n\
+             [WhiteElo \"{}\"]\n\
+             [BlackElo \"{}\"]\n\
+             [TimeControl \"{}\"]\n\
+             [Termination \"{}\"]\n\
+             [Result \"{}\"]\n\n",
+            rec.pool.label(),
+            rec.time_control_label,
+            rec.white_name.replace('"', "'"),
+            rec.black_name.replace('"', "'"),
+            rec.white_rating_before,
+            rec.black_rating_before,
+            tc_header,
+            term,
+            result_token
+        );
+
+        let mut tokens: Vec<String> = Vec::new();
+        for (idx, mv) in rec.moves.iter().enumerate() {
+            if idx % 2 == 0 {
+                tokens.push(format!("{}. {}", (idx / 2) + 1, mv.san));
+            } else {
+                tokens.push(mv.san.clone());
+            }
+        }
+        tokens.push(result_token.to_string());
+        pgn.push_str(&tokens.join(" "));
+        pgn.push('\n');
+        Ok(pgn)
     }
 
     fn settle_clock_if_expired(
@@ -719,8 +962,24 @@ impl ChessArenaService {
             return Err(StudioError::Conflict("it is not your turn".to_string()));
         }
 
-        // Check live clock BEFORE accepting move.
-        let (eff_w, eff_b) = Self::compute_live_clocks(&record, now_ms);
+        // Check live clock BEFORE accepting move (with bounded 120ms transit lag grace per Lichess).
+        let (eff_w, eff_b) = if record.moves.len() >= 2 {
+            let elapsed = now_ms
+                .saturating_sub(record.last_move_at_ms)
+                .saturating_sub(MOVE_LAG_GRACE_MS);
+            match record.turn {
+                ChessColor::White => (
+                    record.white_remaining_ms.saturating_sub(elapsed),
+                    record.black_remaining_ms,
+                ),
+                ChessColor::Black => (
+                    record.white_remaining_ms,
+                    record.black_remaining_ms.saturating_sub(elapsed),
+                ),
+            }
+        } else {
+            (record.white_remaining_ms, record.black_remaining_ms)
+        };
         if record.moves.len() >= 2
             && ((caller_color == ChessColor::White && eff_w == 0)
                 || (caller_color == ChessColor::Black && eff_b == 0))
@@ -1030,6 +1289,17 @@ impl ChessArenaService {
 
         if let Some(ref offeror) = record.rematch_offered_by {
             if offeror != account_id {
+                for pid in [&record.white_account_id, &record.black_account_id] {
+                    if let Some(other) = self.find_active_match_for_account(pid) {
+                        let settled = self.settle_clock_if_expired(&other.match_id, now_ms)?;
+                        if settled.status == ChessMatchStatus::Active {
+                            return Err(StudioError::Conflict(
+                                "cannot start rematch while a player is already in another active match"
+                                    .to_string(),
+                            ));
+                        }
+                    }
+                }
                 let tc = resolve_time_control(Some(&record.time_control_id), Some(record.pool))
                     .ok_or_else(|| {
                         StudioError::Internal("unknown match time control".to_string())
@@ -1047,7 +1317,8 @@ impl ChessArenaService {
                     record.pool,
                     now_ms,
                 );
-                let next_match = self.spawn_rated_match(new_white, new_black, tc, now_ms)?;
+                let next_match =
+                    self.spawn_match(new_white, new_black, tc, record.rated, now_ms)?;
                 record.rematch_match_id = Some(next_match.match_id.clone());
                 self.ledger.save_chess_match(record.clone())?;
                 self.emit_event(
@@ -1341,7 +1612,17 @@ impl ChessArenaService {
                 let top_rating = ratings.iter().map(ChessPlayerRating::display_rating).max();
                 let active_matches = all_matches
                     .iter()
-                    .filter(|m| m.pool == pool && m.status == ChessMatchStatus::Active)
+                    .filter(|m| {
+                        if m.pool != pool || m.status != ChessMatchStatus::Active {
+                            return false;
+                        }
+                        if m.moves.len() < 2 {
+                            return now_ms.saturating_sub(m.last_move_at_ms)
+                                < FIRST_MOVE_ABORT_GRACE_MS;
+                        }
+                        let (eff_w, eff_b) = Self::compute_live_clocks(m, now_ms);
+                        eff_w > 0 && eff_b > 0
+                    })
                     .count();
                 let completed_matches = all_matches
                     .iter()
@@ -1460,6 +1741,13 @@ impl ChessArenaService {
 
         let queue_status = self.poll_queue_status(account_id).ok();
         let queue = queue_status.filter(|q| q.state == "queued");
+        let active_challenge = {
+            let mut ch = self.challenges.lock().unwrap_or_else(|p| p.into_inner());
+            ch.retain(|c| c.expires_at_ms > now_ms);
+            ch.iter()
+                .find(|c| c.creator_account_id == account_id)
+                .cloned()
+        };
         let recent_history = self.ledger.list_chess_rating_history(account_id, None, 40);
         let recent_matches = self.ledger.list_chess_matches(Some(account_id), None, 20);
 
@@ -1476,6 +1764,7 @@ impl ChessArenaService {
             pools,
             active_match,
             queue,
+            active_challenge,
             recent_history,
             recent_matches,
         })

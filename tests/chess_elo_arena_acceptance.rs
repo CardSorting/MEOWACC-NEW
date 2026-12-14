@@ -441,3 +441,184 @@ async fn early_abort_and_draw_agreement_and_wal_persistence_across_restart() {
     assert_eq!(lb[0].draws, 1);
     assert_eq!(lb[1].draws, 1);
 }
+
+#[tokio::test]
+async fn direct_friend_challenge_casual_unrated_and_rematch_active_match_guard() {
+    let (app, _svc) = build_test_app();
+    let (tok_a, _id_a) = signup_player(&app, "nori@meowacc.test", "Nori").await;
+    let (tok_b, _id_b) = signup_player(&app, "kuro2@meowacc.test", "Kuro2").await;
+    let (tok_c, _id_c) = signup_player(&app, "sora2@meowacc.test", "Sora2").await;
+
+    // 1. Player A creates a casual (unrated) Bullet 2+1 friend challenge invite code
+    let (st, ch) = send_json(
+        &app,
+        "POST",
+        "/api/chess/v1/challenges",
+        Some(&tok_a),
+        Some(json!({ "pool": "bullet", "time_control": "bullet_2_1", "rated": false, "preferred_color": "white" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let code = ch["code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 6);
+    assert_eq!(ch["rated"], false);
+
+    // 2. Self-acceptance is strictly blocked with 409 Conflict
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/chess/v1/challenges/{code}/accept"),
+        Some(&tok_a),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // 3. Player B accepts invite -> instant casual match, B is stamped viewer_color = "black"
+    let (st, m) = send_json(
+        &app,
+        "POST",
+        &format!("/api/chess/v1/challenges/{code}/accept"),
+        Some(&tok_b),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(m["viewer_color"], "black");
+    assert_eq!(m["rated"], false);
+    let match_id = m["match_id"].as_str().unwrap().to_string();
+
+    // 4. Fool's mate in casual challenge -> 0 ELO delta and leaderboard stays clean
+    for (tok, uci) in [
+        (tok_a.as_str(), "f2f3"),
+        (tok_b.as_str(), "e7e5"),
+        (tok_a.as_str(), "g2g4"),
+        (tok_b.as_str(), "d8h4"),
+    ] {
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            &format!("/api/chess/v1/matches/{match_id}/move"),
+            Some(tok),
+            Some(json!({ "uci": uci })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+    }
+    let (_, finished) = send_json(
+        &app,
+        "GET",
+        &format!("/api/chess/v1/matches/{match_id}"),
+        Some(&tok_a),
+        None,
+    )
+    .await;
+    assert_eq!(finished["termination"], "checkmate");
+    assert_eq!(finished["white_delta"], 0);
+    assert_eq!(finished["black_delta"], 0);
+
+    // 5. Player A enters a new live match against Player C; rematch on Match 1 must be blocked!
+    let _ = send_json(
+        &app,
+        "POST",
+        "/api/chess/v1/queue/join",
+        Some(&tok_a),
+        Some(json!({ "pool": "blitz", "time_control": "blitz_3_0" })),
+    )
+    .await;
+    let (_, live_ac) = send_json(
+        &app,
+        "POST",
+        "/api/chess/v1/queue/join",
+        Some(&tok_c),
+        Some(json!({ "pool": "blitz", "time_control": "blitz_3_0" })),
+    )
+    .await;
+    assert_eq!(live_ac["state"], "matched");
+
+    // B offers rematch on Match 1, then A tries to accept while already in live match with C -> 409 Conflict!
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/chess/v1/matches/{match_id}/rematch"),
+        Some(&tok_b),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/chess/v1/matches/{match_id}/rematch"),
+        Some(&tok_a),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // 6. Verify authoritative PGN export endpoint returns FIDE headers + SAN movetext
+    let pgn_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/chess/v1/matches/{match_id}/pgn"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pgn_resp.status(), StatusCode::OK);
+    let pgn_text = String::from_utf8(
+        pgn_resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(pgn_text.contains("[Event \"MEOW/ACC Casual Bullet 2+1\"]"));
+    assert!(pgn_text.contains("1. f3 e5 2. g4 Qh4# 0-1"));
+
+    // 7. Mutual-exclusion race guard: creating a challenge appears in profile/me, and entering the
+    //    public queue automatically cancels the open challenge so a friend cannot double-pair!
+    let (tok_d, _) = signup_player(&app, "mikan2@meowacc.test", "Mikan2").await;
+    let (st, ch2) = send_json(
+        &app,
+        "POST",
+        "/api/chess/v1/challenges",
+        Some(&tok_b),
+        Some(json!({ "pool": "rapid", "time_control": "rapid_10_0", "rated": true })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let code2 = ch2["code"].as_str().unwrap().to_string();
+
+    let (st, prof_b) = send_json(&app, "GET", "/api/chess/v1/profile/me", Some(&tok_b), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(prof_b["active_challenge"]["code"], code2);
+
+    // B enters public queue -> B's open challenge code2 is atomically cancelled!
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/chess/v1/queue/join",
+        Some(&tok_b),
+        Some(json!({ "pool": "rapid", "time_control": "rapid_10_0" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        &format!("/api/chess/v1/challenges/{code2}/accept"),
+        Some(&tok_d),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
