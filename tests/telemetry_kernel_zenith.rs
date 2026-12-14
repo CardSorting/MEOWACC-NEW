@@ -3680,10 +3680,7 @@ async fn harness_trends_api_and_mcp_reflect_live_captured_multi_harness_telemetr
 
     // Verify per-harness real captured cost_per_turn_usd, billing_mode, telemetry_channels & pair matrix
     let harnesses = hub_json["harnesses"].as_array().unwrap();
-    let hc = harnesses
-        .iter()
-        .find(|h| h["id"] == "heav3ns-code")
-        .unwrap();
+    let hc = harnesses.iter().find(|h| h["id"] == "meowacc").unwrap();
     assert_eq!(hc["billing_mode"], "metered");
     assert!((hc["cost_per_turn_usd"].as_f64().unwrap() - 0.04).abs() < 1e-6);
     assert_eq!(hc["telemetry_channels"], json!(["native_glxb"]));
