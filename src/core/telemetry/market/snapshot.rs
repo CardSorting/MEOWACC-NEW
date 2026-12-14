@@ -56,6 +56,7 @@ struct WindowEventMetrics {
     exact_token_turns: u64,
     exact_prompt_tokens: u64,
     exact_cached_prompt_tokens: u64,
+    exact_completion_tokens: u64,
     durations_ms: Vec<u64>,
     metered_usd: f64,
     waste_usd: f64,
@@ -211,6 +212,9 @@ impl TelemetryKernel {
                 win_metrics.exact_cached_prompt_tokens = win_metrics
                     .exact_cached_prompt_tokens
                     .saturating_add(cached_clamped);
+                win_metrics.exact_completion_tokens = win_metrics
+                    .exact_completion_tokens
+                    .saturating_add(ev.tokens.completion_tokens);
             }
             win_metrics.durations_ms.push(ev.execution.duration_ms);
             if verified_shipped {
@@ -1079,6 +1083,7 @@ impl TelemetryKernel {
             global_cache_rate,
             global_exact_cache_rate,
             global_exact_metering_rate,
+            global_exact_volume_rate,
             global_median_ms,
             global_p95_ms,
             global_metered_usd,
@@ -1133,6 +1138,14 @@ impl TelemetryKernel {
             let w_raw = win_metrics
                 .prompt_tokens
                 .saturating_add(win_metrics.completion_tokens);
+            let w_exact_raw = win_metrics
+                .exact_prompt_tokens
+                .saturating_add(win_metrics.exact_completion_tokens);
+            let w_exact_volume = if w_raw > 0 {
+                (w_exact_raw.min(w_raw) as f64 / w_raw as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             (
                 win_metrics.turns,
                 win_metrics.raw_completed_turns,
@@ -1149,6 +1162,7 @@ impl TelemetryKernel {
                 w_cache,
                 w_exact_cache,
                 w_exact_metering,
+                w_exact_volume,
                 w_p50,
                 w_p95,
                 win_metrics.metered_usd,
@@ -1182,6 +1196,7 @@ impl TelemetryKernel {
                 ship_rate,
                 sum.kv_cache_hit_rate,
                 sum.exact_kv_cache_hit_rate,
+                sum.exact_token_metering_rate,
                 sum.exact_token_metering_rate,
                 sum.turn_latency.p50_ms,
                 sum.turn_latency.p95_ms,
@@ -1304,6 +1319,7 @@ impl TelemetryKernel {
             blended_cache_hit_pct: global_cache_rate * 100.0,
             exact_cache_hit_pct: global_exact_cache_rate.map(|r| r * 100.0),
             exact_token_metering_rate_pct: global_exact_metering_rate * 100.0,
+            exact_token_volume_pct: global_exact_volume_rate * 100.0,
             last_event_at_ms: win_metrics.last_event_at_ms.or(schedule.last_ingest_at_ms),
             observed_harnesses_count: win_metrics.observed_harnesses.len(),
             native_heav3ns_turns: win_metrics.native_heav3ns_turns,
@@ -1331,9 +1347,14 @@ impl TelemetryKernel {
                 .count(),
         };
 
+        let asset_durations: HashMap<String, Vec<u64>> = asset_raw_metrics
+            .into_iter()
+            .map(|(slug, m)| (slug, m.durations_ms))
+            .collect();
         let categories = build_market_categories(
             &assets,
             &exchanges,
+            &asset_durations,
             total_verified_token_cap,
             &global.global_sparkline,
         );

@@ -1,7 +1,9 @@
 // [LAYER: CORE]
 //! Market movers, anomaly signals, wire protocol rankings, MEOW-10 composite index & lookups.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::Utc;
 
 use crate::core::telemetry::kernel::TelemetryKernel;
 use crate::domain::{
@@ -193,6 +195,21 @@ impl TelemetryKernel {
     /// (CoinMarketCap "Chain Rankings" equivalent).
     pub fn market_protocols(&self, window: RankingWindow) -> Vec<MarketProtocolSummary> {
         let snap = self.market_snapshot(window);
+        let factory = global_ranking_provider_factory();
+        let now_ms = Utc::now().timestamp_millis().max(0) as u64;
+        let from_ms = window.duration_ms().map(|d| now_ms.saturating_sub(d));
+        let mut proto_durations: HashMap<String, Vec<u64>> = HashMap::new();
+        if let Ok(events) = self.merged_events_since(from_ms) {
+            for ev in events {
+                let norm_p = factory.normalize_provider_id(&ev.provider);
+                let resolved = factory.resolve_model(&norm_p, &ev.model);
+                let pkey = resolved.wire_protocol.as_str().trim().to_ascii_lowercase();
+                proto_durations
+                    .entry(pkey)
+                    .or_default()
+                    .push(ev.execution.duration_ms);
+            }
+        }
         let total_cap = snap.global.total_verified_token_cap;
         let mut grouped: BTreeMap<String, Vec<&ProviderExchangeEntry>> = BTreeMap::new();
         for ex in &snap.exchanges {
@@ -205,30 +222,35 @@ impl TelemetryKernel {
             let verified_token_cap: u64 = list.iter().map(|e| e.verified_token_cap).sum();
             let raw_token_volume: u64 = list.iter().map(|e| e.raw_token_volume).sum();
             let turns: u64 = list.iter().map(|e| e.turns).sum();
-            let w_sum = turns.max(1) as f64;
+            let shipped_turns: u64 = list.iter().map(|e| e.verified_shipped_turns).sum();
             let verified_ship_rate = if turns > 0 {
-                list.iter()
-                    .map(|e| e.verified_ship_rate * e.turns as f64)
-                    .sum::<f64>()
-                    / w_sum
+                (shipped_turns as f64 / turns as f64).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            let avg_kv_cache_hit_rate = if turns > 0 {
-                list.iter()
-                    .map(|e| e.avg_kv_cache_hit_rate * e.turns as f64)
-                    .sum::<f64>()
-                    / w_sum
+            let total_cached: u64 = list
+                .iter()
+                .flat_map(|e| &e.listed_models)
+                .map(|v| v.cached_prompt_tokens)
+                .sum();
+            let total_prompt: u64 = list
+                .iter()
+                .flat_map(|e| &e.listed_models)
+                .map(|v| v.fresh_prompt_tokens.saturating_add(v.cached_prompt_tokens))
+                .sum();
+            let avg_kv_cache_hit_rate = if total_prompt > 0 {
+                (total_cached.min(total_prompt) as f64 / total_prompt as f64).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            let median_p50_ms = if turns > 0 {
-                (list
-                    .iter()
-                    .map(|e| e.median_p50_ms as f64 * e.turns as f64)
-                    .sum::<f64>()
-                    / w_sum)
-                    .round() as u64
+            let median_p50_ms = if let Some(durs) = proto_durations.get_mut(&proto) {
+                if durs.is_empty() {
+                    0
+                } else {
+                    durs.sort_unstable();
+                    let idx = (((durs.len().saturating_sub(1)) as f64) * 0.50).round() as usize;
+                    durs[idx.min(durs.len() - 1)]
+                }
             } else {
                 0
             };

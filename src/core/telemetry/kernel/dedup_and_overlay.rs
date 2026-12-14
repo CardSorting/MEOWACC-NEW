@@ -3,19 +3,22 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::domain::TelemetryEvent;
+use crate::domain::{BillingKind, TelemetryEvent};
 
-pub(crate) const RICH_TOOLS: u8 = 1 << 0;
-pub(crate) const RICH_TTFT: u8 = 1 << 1;
-pub(crate) const RICH_ROUNDTRIP: u8 = 1 << 2;
-pub(crate) const RICH_SUBPROC: u8 = 1 << 3;
-pub(crate) const RICH_REASONING: u8 = 1 << 4;
-pub(crate) const RICH_PROVIDER_CREDIT: u8 = 1 << 5;
-pub(crate) const RICH_DIAGNOSTICS: u8 = 1 << 6;
-pub(crate) const RICH_WATERFALL: u8 = 1 << 7;
+pub(crate) const RICH_TOOLS: u16 = 1 << 0;
+pub(crate) const RICH_TTFT: u16 = 1 << 1;
+pub(crate) const RICH_ROUNDTRIP: u16 = 1 << 2;
+pub(crate) const RICH_SUBPROC: u16 = 1 << 3;
+pub(crate) const RICH_REASONING: u16 = 1 << 4;
+pub(crate) const RICH_PROVIDER_CREDIT: u16 = 1 << 5;
+pub(crate) const RICH_DIAGNOSTICS: u16 = 1 << 6;
+pub(crate) const RICH_WATERFALL: u16 = 1 << 7;
+pub(crate) const RICH_EXACT_TOKENS: u16 = 1 << 8;
+pub(crate) const RICH_CACHE_CREATION: u16 = 1 << 9;
+pub(crate) const RICH_BILLING: u16 = 1 << 10;
 
-pub(crate) fn event_richness_bits(ev: &TelemetryEvent) -> u8 {
-    let mut bits = 0u8;
+pub(crate) fn event_richness_bits(ev: &TelemetryEvent) -> u16 {
+    let mut bits = 0u16;
     if !ev.dag.tool_summaries.is_empty() {
         bits |= RICH_TOOLS;
     }
@@ -48,6 +51,20 @@ pub(crate) fn event_richness_bits(ev: &TelemetryEvent) -> u8 {
         || ev.execution.orchestration_ms.is_some()
     {
         bits |= RICH_WATERFALL;
+    }
+    if ev.tokens.tokens_exact && (ev.tokens.prompt_tokens > 0 || ev.tokens.completion_tokens > 0) {
+        bits |= RICH_EXACT_TOKENS;
+    }
+    if ev.tokens.cache_creation_tokens > 0 {
+        bits |= RICH_CACHE_CREATION;
+    }
+    if ev.tokens.billing_kind == BillingKind::Metered
+        && ev
+            .tokens
+            .estimated_usd
+            .is_some_and(|u| u.is_finite() && u > 0.0)
+    {
+        bits |= RICH_BILLING;
     }
     bits
 }
@@ -117,6 +134,31 @@ pub(crate) fn merge_telemetry_event_overlay(base: &mut TelemetryEvent, incoming:
     if base.ergonomics.subprocesses_avoided == 0 && incoming.ergonomics.subprocesses_avoided > 0 {
         base.ergonomics.subprocesses_avoided = incoming.ergonomics.subprocesses_avoided;
     }
+    if !base.tokens.tokens_exact
+        && incoming.tokens.tokens_exact
+        && (incoming.tokens.prompt_tokens > 0 || incoming.tokens.completion_tokens > 0)
+    {
+        base.tokens.prompt_tokens = incoming.tokens.prompt_tokens;
+        base.tokens.cached_prompt_tokens = incoming
+            .tokens
+            .cached_prompt_tokens
+            .min(incoming.tokens.prompt_tokens);
+        base.tokens.cache_creation_tokens = incoming
+            .tokens
+            .cache_creation_tokens
+            .min(incoming.tokens.prompt_tokens);
+        base.tokens.completion_tokens = incoming.tokens.completion_tokens;
+        if incoming.tokens.reasoning_tokens > 0 {
+            base.tokens.reasoning_tokens = incoming.tokens.reasoning_tokens;
+        }
+        base.tokens.tokens_exact = true;
+    }
+    if base.tokens.cache_creation_tokens == 0 && incoming.tokens.cache_creation_tokens > 0 {
+        base.tokens.cache_creation_tokens = incoming
+            .tokens
+            .cache_creation_tokens
+            .min(base.tokens.prompt_tokens.max(incoming.tokens.prompt_tokens));
+    }
     if base.tokens.reasoning_tokens == 0 && incoming.tokens.reasoning_tokens > 0 {
         base.tokens.reasoning_tokens = incoming.tokens.reasoning_tokens;
     }
@@ -125,7 +167,20 @@ pub(crate) fn merge_telemetry_event_overlay(base: &mut TelemetryEvent, incoming:
         base.tokens.compaction_input_tokens = incoming.tokens.compaction_input_tokens;
         base.tokens.compaction_output_tokens = incoming.tokens.compaction_output_tokens;
     }
-    if base.tokens.estimated_usd.is_none() && incoming.tokens.estimated_usd.is_some() {
+    if base.tokens.billing_kind == BillingKind::Unknown
+        && incoming.tokens.billing_kind != BillingKind::Unknown
+    {
+        base.tokens.billing_kind = incoming.tokens.billing_kind;
+    }
+    if base
+        .tokens
+        .estimated_usd
+        .is_none_or(|u| !u.is_finite() || u <= 0.0)
+        && incoming
+            .tokens
+            .estimated_usd
+            .is_some_and(|u| u.is_finite() && u > 0.0)
+    {
         base.tokens.estimated_usd = incoming.tokens.estimated_usd;
     }
     if !base.provider_credit.has_any_signal() && incoming.provider_credit.has_any_signal() {
@@ -139,14 +194,14 @@ pub(crate) fn merge_telemetry_event_overlay(base: &mut TelemetryEvent, incoming:
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DedupDecision {
     New,
-    Enrich(u8),
+    Enrich(u16),
     Duplicate,
 }
 
 #[derive(Debug)]
 pub(crate) struct DeduplicationRing {
     capacity: usize,
-    seen: HashMap<String, u8>,
+    seen: HashMap<String, u16>,
     order: VecDeque<String>,
 }
 
@@ -159,7 +214,7 @@ impl DeduplicationRing {
         }
     }
 
-    pub(crate) fn insert_or_enrich(&mut self, id: &str, bits: u8) -> DedupDecision {
+    pub(crate) fn insert_or_enrich(&mut self, id: &str, bits: u16) -> DedupDecision {
         if let Some(existing) = self.seen.get_mut(id) {
             let missing = bits & !*existing;
             if missing != 0 {

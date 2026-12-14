@@ -284,8 +284,9 @@ impl TelemetryKernel {
             (r.total_turns, r.per_model.len())
         };
         let sealed_shards = self.ledger.list_telemetry_shards().len();
+        let mut_seq = self.mutation_seq();
         let digest_input = format!(
-            "rev={revision}|turns={observed_turns}|models={observed_models}|shards={sealed_shards}|ts={now_ms}"
+            "rev={revision}|turns={observed_turns}|models={observed_models}|shards={sealed_shards}|mut={mut_seq}|ts={now_ms}"
         );
         let snapshot_sha256 = sha256_hex(digest_input.as_bytes());
 

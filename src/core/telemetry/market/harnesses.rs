@@ -495,6 +495,7 @@ struct HarnessPairAccum {
     completion_tokens: u64,
     verified_lines_changed: u64,
     metered_usd_total: f64,
+    metered_waste_usd_total: f64,
     metered_turns: u64,
     local_turns: u64,
     subscription_turns: u64,
@@ -512,6 +513,7 @@ struct HarnessAccum {
     reasoning_tokens: u64,
     verified_lines_changed: u64,
     metered_usd_total: f64,
+    metered_waste_usd_total: f64,
     metered_turns: u64,
     local_turns: u64,
     subscription_turns: u64,
@@ -874,12 +876,18 @@ pub(super) fn build_market_harnesses(
             BillingKind::Metered => {
                 if let Some(usd) = ev_metered_usd {
                     acc.metered_usd_total += usd;
+                    if !shipped {
+                        acc.metered_waste_usd_total += usd;
+                    }
                     acc.metered_turns += 1;
                 }
             }
             BillingKind::Unknown => {
                 if let Some(usd) = ev_metered_usd.filter(|u| *u > 0.0) {
                     acc.metered_usd_total += usd;
+                    if !shipped {
+                        acc.metered_waste_usd_total += usd;
+                    }
                     acc.metered_turns += 1;
                 }
             }
@@ -958,12 +966,18 @@ pub(super) fn build_market_harnesses(
             BillingKind::Metered => {
                 if let Some(usd) = ev_metered_usd {
                     pair_acc.metered_usd_total += usd;
+                    if !shipped {
+                        pair_acc.metered_waste_usd_total += usd;
+                    }
                     pair_acc.metered_turns += 1;
                 }
             }
             BillingKind::Unknown => {
                 if let Some(usd) = ev_metered_usd.filter(|u| *u > 0.0) {
                     pair_acc.metered_usd_total += usd;
+                    if !shipped {
+                        pair_acc.metered_waste_usd_total += usd;
+                    }
                     pair_acc.metered_turns += 1;
                 }
             }
@@ -1199,7 +1213,13 @@ fn materialize_harness_summary(
         0
     };
 
-    let failure_waste_tax_pct = if observed_live {
+    let failure_waste_tax_pct = if acc.metered_usd_total > 0.0 {
+        Some(
+            (((acc.metered_waste_usd_total / acc.metered_usd_total).clamp(0.0, 1.0)) * 1000.0)
+                .round()
+                / 10.0,
+        )
+    } else if observed_live {
         Some(((acc.failed_or_undone as f64 / acc.turns as f64) * 1000.0).round() / 10.0)
     } else {
         None
@@ -1314,7 +1334,14 @@ fn materialize_harness_summary(
             } else {
                 0
             };
-            let m_waste = if pair.turns > 0 {
+            let m_waste = if pair.metered_usd_total > 0.0 {
+                Some(
+                    (((pair.metered_waste_usd_total / pair.metered_usd_total).clamp(0.0, 1.0))
+                        * 1000.0)
+                        .round()
+                        / 10.0,
+                )
+            } else if pair.turns > 0 {
                 Some(((pair.failed_or_undone as f64 / pair.turns as f64) * 1000.0).round() / 10.0)
             } else {
                 None

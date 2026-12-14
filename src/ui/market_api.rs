@@ -845,10 +845,61 @@ async fn market_snapshots_handler(
     )
 }
 
+fn cached_svg_response(headers: &HeaderMap, svg: String, etag_seed: &str) -> Response {
+    let digest = sha256_hex(etag_seed.as_bytes());
+    let etag = format!("\"{}\"", &digest[..24]);
+    if let Some(inm) = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+    {
+        if inm.trim() == etag || inm.trim().trim_start_matches("W/") == etag {
+            let mut resp = StatusCode::NOT_MODIFIED.into_response();
+            if let Ok(v) = HeaderValue::from_str(&etag) {
+                resp.headers_mut().insert(header::ETAG, v);
+            }
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
+            );
+            resp.headers_mut().insert(
+                SCHEMA_HEADER,
+                HeaderValue::from_static(MARKET_SNAPSHOT_SCHEMA_V1),
+            );
+            return resp;
+        }
+    }
+    let mut resp = (StatusCode::OK, svg).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("image/svg+xml; charset=utf-8"),
+    );
+    if let Ok(v) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(header::ETAG, v);
+    }
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
+    );
+    resp.headers_mut().insert(
+        SCHEMA_HEADER,
+        HeaderValue::from_static(MARKET_SNAPSHOT_SCHEMA_V1),
+    );
+    resp
+}
+
 /// Live embeddable CoinMarketCap-style horizontal SVG Ticker Strip for GitHub READMEs & dashboards:
 /// `GET /api/market/v1/ticker.svg`
-async fn market_ticker_svg_handler(State(service): State<StudioService>) -> Response {
+async fn market_ticker_svg_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
     let snap = service.telemetry().market_snapshot(RankingWindow::All);
+    let seed = schedule_etag_seed(
+        "ticker.svg",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     let top_assets: Vec<_> = snap.assets.iter().take(4).collect();
     let cap_str = format_compact_tokens_badge(snap.global.total_verified_token_cap);
     let ship_pct = snap.global.blended_ship_rate_pct.round() as u64;
@@ -909,16 +960,7 @@ async fn market_ticker_svg_handler(State(service): State<StudioService>) -> Resp
         right_edge = total_w - pad,
     );
 
-    let mut resp = (StatusCode::OK, svg).into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("image/svg+xml; charset=utf-8"),
-    );
-    resp.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
-    );
-    resp
+    cached_svg_response(&headers, svg, &seed)
 }
 
 fn format_compact_tokens_badge(n: u64) -> String {
@@ -982,6 +1024,7 @@ fn xml_escape(input: &str) -> String {
 /// suffix, and `?metric=velocity|ship|cap|cache|latency`).
 async fn market_badge_svg_handler(
     State(service): State<StudioService>,
+    headers: HeaderMap,
     Path((provider, raw_model)): Path<(String, String)>,
     Query(q): Query<MarketBadgeQuery>,
 ) -> Response {
@@ -994,6 +1037,12 @@ async fn market_badge_svg_handler(
         .to_ascii_lowercase();
     let factory = crate::domain::global_ranking_provider_factory();
     let snap = service.telemetry().market_snapshot(RankingWindow::All);
+    let seed = schedule_etag_seed(
+        &format!("badge:{provider}:{clean_model}:{metric}"),
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
 
     let (left_text, right_text, accent_hex) = if provider.eq_ignore_ascii_case("index") {
         let idx = service.telemetry().meow_benchmark_index(RankingWindow::All);
@@ -1157,16 +1206,7 @@ async fn market_badge_svg_handler(
 </svg>"##
     );
 
-    let mut resp = (StatusCode::OK, svg).into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("image/svg+xml; charset=utf-8"),
-    );
-    resp.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
-    );
-    resp
+    cached_svg_response(&headers, svg, &seed)
 }
 
 #[derive(Debug, Default, Deserialize)]

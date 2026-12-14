@@ -4472,3 +4472,164 @@ fn window_isolation_excludes_old_events_and_privacy_rejects_zero_prompt_cached()
     kernel.mark_bundled_seed_only(false);
     assert!(!kernel.has_unsynced_bundled_seed());
 }
+
+#[test]
+fn pass2_exact_token_volume_pct_categories_protocols_harnesses_and_u16_enrichment() {
+    let dir = tempdir().expect("temp dir");
+    let service = build_test_studio(Some(dir.path()), 64);
+    let kernel = service.telemetry();
+    let now_ms = chrono::Utc::now().timestamp_millis() as u64;
+
+    // 1. Two flagship OpenAI models with wildly different prompt sizes to prove token-weighted
+    //    KV-cache (NOT turn-weighted) & exact empirical p50 in Categories and Protocols:
+    //    - gpt-5.4: 1 turn, 1,000 prompt (900 cached = 90%), 1,000ms, $1.00 shipped
+    //    - gpt-5.2: 2 turns, 99,000 prompt each (9,900 cached = 10%), 9,000ms & 9,500ms, $0.50 shipped each
+    //    - gpt-5.4 failed turn: 0 tokens, $0.00 (must NOT drag exact_token_volume_pct below 100%!)
+    //    - gpt-5.4 CI-failed turn: 0 tokens (wait: give 0 tokens so volume is still 100% exact) with $0.25 waste
+    let mut e1 = sample_event("p2-a", now_ms - 50_000, "openai", "gpt-5.4", true);
+    e1.tokens.prompt_tokens = 1_000;
+    e1.tokens.cached_prompt_tokens = 900;
+    e1.tokens.completion_tokens = 100;
+    e1.tokens.tokens_exact = true;
+    e1.tokens.estimated_usd = Some(1.00);
+    e1.execution.duration_ms = 1_000;
+
+    let mut e2 = sample_event("p2-b1", now_ms - 40_000, "openai", "gpt-5.2", true);
+    e2.tokens.prompt_tokens = 99_000;
+    e2.tokens.cached_prompt_tokens = 9_900;
+    e2.tokens.completion_tokens = 1_000;
+    e2.tokens.tokens_exact = true;
+    e2.tokens.estimated_usd = Some(0.50);
+    e2.execution.duration_ms = 9_000;
+
+    let mut e3 = sample_event("p2-b2", now_ms - 30_000, "openai", "gpt-5.2", true);
+    e3.tokens.prompt_tokens = 99_000;
+    e3.tokens.cached_prompt_tokens = 9_900;
+    e3.tokens.completion_tokens = 1_000;
+    e3.tokens.tokens_exact = true;
+    e3.tokens.estimated_usd = Some(0.50);
+    e3.execution.duration_ms = 9_500;
+
+    let mut e_zero_fail = sample_event("p2-zf", now_ms - 20_000, "openai", "gpt-5.4", false);
+    e_zero_fail.execution.outcome = TurnOutcome::Failed;
+    e_zero_fail.tokens.prompt_tokens = 0;
+    e_zero_fail.tokens.cached_prompt_tokens = 0;
+    e_zero_fail.tokens.completion_tokens = 0;
+    e_zero_fail.tokens.tokens_exact = false;
+    e_zero_fail.tokens.estimated_usd = Some(0.0);
+    e_zero_fail.execution.duration_ms = 500;
+
+    let mut e_ci_fail = sample_event("p2-cf", now_ms - 10_000, "openai", "gpt-5.4", true);
+    e_ci_fail.execution.outcome = TurnOutcome::Completed;
+    e_ci_fail.safety.ci_gate_ran = true;
+    e_ci_fail.safety.ci_gate_passed = false;
+    e_ci_fail.tokens.prompt_tokens = 1_000;
+    e_ci_fail.tokens.cached_prompt_tokens = 100;
+    e_ci_fail.tokens.completion_tokens = 100;
+    e_ci_fail.tokens.tokens_exact = true;
+    e_ci_fail.tokens.estimated_usd = Some(0.25);
+    e_ci_fail.execution.duration_ms = 2_000;
+
+    let ingest = kernel.ingest_batch(vec![e1, e2, e3, e_zero_fail, e_ci_fail]);
+    assert_eq!(ingest.accepted, 5);
+
+    let snap = kernel.market_snapshot(meowacc::domain::RankingWindow::All);
+    // All non-zero tokens came from tokens_exact=true turns -> exact_token_volume_pct MUST be 100.0%!
+    assert!(
+        (snap.global.exact_token_volume_pct - 100.0).abs() < 1e-6,
+        "exact_token_volume_pct must be 100.0% when only 0-token failures are non-exact, got {}",
+        snap.global.exact_token_volume_pct
+    );
+
+    // Category "frontier-labs" token-weighted KV-cache:
+    // cached = 900 + 9900 + 9900 + 100 = 20,800; prompt = 1000 + 99000 + 99000 + 1000 = 200,000 => 10.4%!
+    // (Turn-weighted average would wrongly be ~35%!)
+    let frontier = snap
+        .categories
+        .iter()
+        .find(|c| c.slug == "frontier-labs")
+        .expect("frontier-labs category");
+    assert!(
+        (frontier.avg_kv_cache_hit_rate - 0.104).abs() < 0.002,
+        "category KV-cache must be exact token-weighted 10.4%, got {}",
+        frontier.avg_kv_cache_hit_rate
+    );
+    // Pooled durations: [500, 1000, 2000, 9000, 9500] -> exact empirical median = 2000ms!
+    assert_eq!(
+        frontier.median_p50_ms, 2_000,
+        "category median_p50_ms must be exact empirical median 2000ms"
+    );
+
+    // Protocol summary must match exact token-weighted KV-cache & exact empirical median!
+    let protocols = kernel.market_protocols(meowacc::domain::RankingWindow::All);
+    let oai_proto = protocols
+        .iter()
+        .find(|p| p.turns == 5)
+        .expect("openai protocol summary");
+    assert!(
+        (oai_proto.avg_kv_cache_hit_rate - 0.104).abs() < 0.002,
+        "protocol KV-cache must be exact token-weighted 10.4%, got {}",
+        oai_proto.avg_kv_cache_hit_rate
+    );
+    assert_eq!(oai_proto.median_p50_ms, 2_000);
+
+    // Harness failure_waste_tax_pct must be exact USD waste: 0.25 / 2.25 = 11.1% (NOT 2/5 = 40.0%)!
+    let native_h = snap
+        .harnesses
+        .iter()
+        .find(|h| h.id == "meowacc")
+        .expect("native meowacc harness");
+    assert_eq!(
+        native_h.failure_waste_tax_pct,
+        Some(11.1),
+        "harness failure_waste_tax_pct must reflect exact metered USD waste (11.1%)"
+    );
+
+    // 2. Late-arrival u16 enrichment upgrades heuristic tokens + unknown billing losslessly!
+    let mut bare = sample_event(
+        "p2-enrich-exact",
+        now_ms - 5_000,
+        "anthropic",
+        "claude-sonnet-4-5",
+        true,
+    );
+    bare.tokens.prompt_tokens = 10_000;
+    bare.tokens.cached_prompt_tokens = 0;
+    bare.tokens.cache_creation_tokens = 0;
+    bare.tokens.completion_tokens = 400;
+    bare.tokens.tokens_exact = false;
+    bare.tokens.billing_kind = BillingKind::Unknown;
+    bare.tokens.estimated_usd = None;
+
+    let r_bare = kernel.ingest_batch(vec![bare.clone()]);
+    assert_eq!(r_bare.accepted, 1);
+
+    let mut rich = bare;
+    rich.tokens.prompt_tokens = 12_000;
+    rich.tokens.cached_prompt_tokens = 6_000;
+    rich.tokens.cache_creation_tokens = 1_500;
+    rich.tokens.completion_tokens = 500;
+    rich.tokens.tokens_exact = true;
+    rich.tokens.billing_kind = BillingKind::Metered;
+    rich.tokens.estimated_usd = Some(0.08);
+
+    let r_rich = kernel.ingest_batch(vec![rich]);
+    assert_eq!(r_rich.accepted, 0);
+    assert_eq!(
+        r_rich.enriched, 1,
+        "u16 overlay must trigger enrichment for exact tokens & billing"
+    );
+
+    let merged = kernel
+        .merged_events_since(None)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.event_id == "p2-enrich-exact")
+        .expect("enriched event");
+    assert!(merged.tokens.tokens_exact);
+    assert_eq!(merged.tokens.prompt_tokens, 12_000);
+    assert_eq!(merged.tokens.cached_prompt_tokens, 6_000);
+    assert_eq!(merged.tokens.cache_creation_tokens, 1_500);
+    assert_eq!(merged.tokens.billing_kind, BillingKind::Metered);
+    assert_eq!(merged.tokens.estimated_usd, Some(0.08));
+}

@@ -735,6 +735,23 @@ function normalizeEtagValue(raw: string | null): string {
   return (raw ?? "").trim().replace(/^W\//i, "");
 }
 
+function shouldCacheMarketEdgeBody(isBadge: boolean, body: string): boolean {
+  if (body.length === 0 || body.length > 2_000_000) return false;
+  if (isBadge) return true;
+  // Never poison edge KV with an unhydrated cold-boot response that reports 0 observed turns.
+  try {
+    const parsed = JSON.parse(body) as {
+      schedule?: { observed_turns?: number };
+    };
+    if (parsed?.schedule && typeof parsed.schedule.observed_turns === "number") {
+      return parsed.schedule.observed_turns > 0;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 async function handleMarketEdgeRequest(
   request: Request,
   url: URL,
@@ -811,14 +828,18 @@ async function handleMarketEdgeRequest(
     const contentType =
       upstream.headers.get("content-type") ??
       (isBadge ? "image/svg+xml; charset=utf-8" : "application/json; charset=utf-8");
-    if (body.length > 0 && body.length <= 2_000_000) {
+    const cacheable = shouldCacheMarketEdgeBody(isBadge, body);
+    if (cacheable) {
       const envelope: CachedMarketEnvelope = { body, etag, contentType };
       await env.MANIFEST_CACHE.put(cacheKey, JSON.stringify(envelope), {
         expirationTtl: isBadge ? 60 : 30,
       }).catch(() => {});
     }
     const hdrs = new Headers(upstream.headers);
-    hdrs.set("x-market-cache", "MISS");
+    hdrs.set("x-market-cache", cacheable ? "MISS" : "BYPASS-EMPTY");
+    if (!cacheable) {
+      hdrs.set("cache-control", "no-store");
+    }
     return new Response(body, { status: 200, headers: hdrs });
   }
   const hdrs = new Headers(upstream.headers);

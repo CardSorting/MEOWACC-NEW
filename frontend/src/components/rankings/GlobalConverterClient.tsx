@@ -141,7 +141,9 @@ export function GlobalConverterClient() {
             </span>
             <span className="cmc-ribbon__stat">
               <span className="cmc-ribbon__k">Fleet KV-Cache:</span>
-              <span className="cmc-ribbon__v">{Math.round(data.global.blended_cache_hit_pct)}%</span>
+              <span className="cmc-ribbon__v">
+                {data.global.blended_cache_hit_pct.toFixed(1)}%
+              </span>
             </span>
           </div>
           <div className="cmc-ribbon__right">

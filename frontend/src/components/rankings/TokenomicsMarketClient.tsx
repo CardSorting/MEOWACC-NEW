@@ -615,11 +615,16 @@ export function TokenomicsMarketClient() {
     typeof pulse.exact_cache_hit_pct === 'number' &&
     Number.isFinite(pulse.exact_cache_hit_pct) &&
     Math.abs(pulse.exact_cache_hit_pct - pulse.blended_cache_hit_pct) >= 0.5;
+  const exactVolumeMeteringPct =
+    typeof pulse.exact_token_volume_pct === 'number' &&
+    Number.isFinite(pulse.exact_token_volume_pct)
+      ? pulse.exact_token_volume_pct
+      : pulse.exact_token_metering_rate_pct;
   const showExactMeteringDisclosure =
-    typeof pulse.exact_token_metering_rate_pct === 'number' &&
-    Number.isFinite(pulse.exact_token_metering_rate_pct) &&
-    pulse.total_turns > 0 &&
-    pulse.exact_token_metering_rate_pct < 99.5;
+    typeof exactVolumeMeteringPct === 'number' &&
+    Number.isFinite(exactVolumeMeteringPct) &&
+    pulse.total_raw_token_volume > 0 &&
+    exactVolumeMeteringPct < 99.5;
   const isMultiHarness =
     typeof pulse.observed_harnesses_count === 'number' &&
     pulse.observed_harnesses_count > 1 &&
@@ -751,7 +756,7 @@ export function TokenomicsMarketClient() {
                   {formatCompactTokens(pulse.total_raw_token_volume)} tok
                 </span>
                 {showExactMeteringDisclosure && (
-                  <> ({pulse.exact_token_metering_rate_pct?.toFixed(0)}% provider-metered)</>
+                  <> ({exactVolumeMeteringPct?.toFixed(0)}% provider-metered)</>
                 )}{' '}
                 across{' '}
                 <span className="cmc-mono">{pulse.total_turns.toLocaleString()}</span>{' '}

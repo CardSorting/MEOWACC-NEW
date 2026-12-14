@@ -67,7 +67,7 @@ impl TelemetryKernel {
 
         // Phase 2: Single lock acquisition for batch deduplication & richness enrichment detection.
         let mut fresh = Vec::with_capacity(validated.len());
-        let mut enrichments: Vec<(TelemetryEvent, u8)> = Vec::new();
+        let mut enrichments: Vec<(TelemetryEvent, u16)> = Vec::new();
         {
             let mut dedup = self.dedup.write();
             for ev in validated {

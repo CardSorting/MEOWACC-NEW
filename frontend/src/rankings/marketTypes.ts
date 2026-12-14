@@ -113,6 +113,7 @@ export interface MarketGlobalPulse {
   blended_cache_hit_pct: number;
   exact_cache_hit_pct?: number | null;
   exact_token_metering_rate_pct?: number;
+  exact_token_volume_pct?: number;
   last_event_at_ms?: number | null;
   observed_harnesses_count?: number;
   native_heav3ns_turns?: number;
@@ -644,6 +645,7 @@ export function buildEmptyMarketSnapshot(): MarketSnapshotResponse {
       blended_cache_hit_pct: 0,
       exact_cache_hit_pct: null,
       exact_token_metering_rate_pct: 0,
+      exact_token_volume_pct: 0,
       last_event_at_ms: null,
       observed_harnesses_count: 0,
       native_heav3ns_turns: 0,

@@ -1,12 +1,23 @@
 // [LAYER: CORE]
 //! Market category taxonomy & sector aggregation (`market_categories`).
 
+use std::collections::HashMap;
+
 use crate::core::telemetry::kernel::TelemetryKernel;
 use crate::core::telemetry::market::sparkline_tone;
 use crate::domain::{
     CanonicalModelAsset, CategoryTopAsset, EfficiencyQuadrant, MarketCategorySummary,
     ProviderExchangeEntry, RankingProviderTier, RankingWindow,
 };
+
+fn exact_median_u64(values: &mut [u64]) -> u64 {
+    if values.is_empty() {
+        return 0;
+    }
+    values.sort_unstable();
+    let idx = (((values.len().saturating_sub(1)) as f64) * 0.50).round() as usize;
+    values[idx.min(values.len() - 1)]
+}
 
 impl TelemetryKernel {
     pub fn market_categories(&self, window: RankingWindow) -> Vec<MarketCategorySummary> {
@@ -17,6 +28,7 @@ impl TelemetryKernel {
 pub(super) fn build_market_categories(
     assets: &[CanonicalModelAsset],
     exchanges: &[ProviderExchangeEntry],
+    asset_durations: &HashMap<String, Vec<u64>>,
     total_verified_token_cap: u64,
     global_sparkline: &[f64],
 ) -> Vec<MarketCategorySummary> {
@@ -120,32 +132,32 @@ pub(super) fn build_market_categories(
         let verified_token_cap: u64 = matched_assets.iter().map(|a| a.verified_token_cap).sum();
         let raw_token_volume: u64 = matched_assets.iter().map(|a| a.raw_token_volume).sum();
         let turns: u64 = matched_assets.iter().map(|a| a.turns).sum();
-        let w_sum = turns.max(1) as f64;
+        let shipped_turns: u64 = matched_assets
+            .iter()
+            .map(|a| a.verified_shipped_turns)
+            .sum();
+        let total_cached: u64 = matched_assets.iter().map(|a| a.cached_prompt_tokens).sum();
+        let total_prompt: u64 = matched_assets
+            .iter()
+            .map(|a| a.fresh_prompt_tokens.saturating_add(a.cached_prompt_tokens))
+            .sum();
         let verified_ship_rate = if turns > 0 {
-            matched_assets
-                .iter()
-                .map(|a| a.verified_ship_rate * a.turns as f64)
-                .sum::<f64>()
-                / w_sum
+            (shipped_turns as f64 / turns as f64).clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let avg_kv_cache_hit_rate = if turns > 0 {
-            matched_assets
-                .iter()
-                .map(|a| a.kv_cache_hit_rate * a.turns as f64)
-                .sum::<f64>()
-                / w_sum
+        let avg_kv_cache_hit_rate = if total_prompt > 0 {
+            (total_cached.min(total_prompt) as f64 / total_prompt as f64).clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let median_p50_ms = if turns > 0 {
-            (matched_assets
-                .iter()
-                .map(|a| a.p50_ms as f64 * a.turns as f64)
-                .sum::<f64>()
-                / w_sum)
-                .round() as u64
+        let mut pooled_durations: Vec<u64> = matched_assets
+            .iter()
+            .filter_map(|a| asset_durations.get(&a.slug))
+            .flat_map(|v| v.iter().copied())
+            .collect();
+        let median_p50_ms = if !pooled_durations.is_empty() {
+            exact_median_u64(&mut pooled_durations)
         } else {
             0
         };

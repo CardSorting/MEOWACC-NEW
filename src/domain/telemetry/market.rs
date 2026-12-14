@@ -195,6 +195,8 @@ pub struct MarketGlobalPulse {
     #[serde(default)]
     pub exact_token_metering_rate_pct: f64,
     #[serde(default)]
+    pub exact_token_volume_pct: f64,
+    #[serde(default)]
     pub last_event_at_ms: Option<u64>,
     #[serde(default)]
     pub observed_harnesses_count: usize,

@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::core::telemetry::kernel::dedup_and_overlay::{
-    RICH_DIAGNOSTICS, RICH_REASONING, RICH_ROUNDTRIP, RICH_SUBPROC, RICH_TOOLS, RICH_TTFT,
-    RICH_WATERFALL,
+    RICH_BILLING, RICH_DIAGNOSTICS, RICH_EXACT_TOKENS, RICH_REASONING, RICH_ROUNDTRIP,
+    RICH_SUBPROC, RICH_TOOLS, RICH_TTFT, RICH_WATERFALL,
 };
 use crate::core::telemetry::session_insights::{
     extract_canonical_error_codes, resolve_crash_report,
@@ -507,7 +507,7 @@ impl LiveTelemetryRollups {
     /// Enriches an already-counted canonical turn with strictly missing supplementary signals
     /// (Pillar 2 `tool_summaries`, `ttft_ms` histograms, or roundtrip ergonomics counters)
     /// without double-counting `total_turns`, tokens, duration, or billing.
-    pub(crate) fn enrich(&mut self, ev: &TelemetryEvent, missing_bits: u8) {
+    pub(crate) fn enrich(&mut self, ev: &TelemetryEvent, missing_bits: u16) {
         if missing_bits & RICH_TOOLS != 0 {
             for ts in &ev.dag.tool_summaries {
                 let entry = self.per_tool.entry(ts.name.clone()).or_default();
@@ -590,6 +590,66 @@ impl LiveTelemetryRollups {
                 }
                 if let Some(disp) = timing.dispatch_ms {
                     self.dispatch_latency.record(disp);
+                }
+            }
+        }
+        if missing_bits & RICH_EXACT_TOKENS != 0 && ev.tokens.tokens_exact {
+            let cached_clamped = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
+            self.exact_token_turns = self.exact_token_turns.saturating_add(1);
+            self.exact_prompt_tokens = self
+                .exact_prompt_tokens
+                .saturating_add(ev.tokens.prompt_tokens);
+            self.exact_cached_prompt_tokens = self
+                .exact_cached_prompt_tokens
+                .saturating_add(cached_clamped);
+            self.exact_completion_tokens = self
+                .exact_completion_tokens
+                .saturating_add(ev.tokens.completion_tokens);
+            if let Some(m) = self
+                .per_model
+                .get_mut(&(ev.provider.clone(), ev.model.clone()))
+            {
+                m.exact_token_turns = m.exact_token_turns.saturating_add(1);
+                m.exact_prompt_tokens = m
+                    .exact_prompt_tokens
+                    .saturating_add(ev.tokens.prompt_tokens);
+                m.exact_cached_prompt_tokens =
+                    m.exact_cached_prompt_tokens.saturating_add(cached_clamped);
+                m.exact_completion_tokens = m
+                    .exact_completion_tokens
+                    .saturating_add(ev.tokens.completion_tokens);
+            }
+        }
+        if missing_bits & RICH_BILLING != 0 && ev.tokens.billing_kind == BillingKind::Metered {
+            if let Some(usd) = ev
+                .tokens
+                .estimated_usd
+                .filter(|u| u.is_finite() && *u > 0.0)
+            {
+                let ci_ok = !ev.safety.ci_gate_ran || ev.safety.ci_gate_passed;
+                let verified_shipped = ev.execution.outcome == TurnOutcome::Completed
+                    && ci_ok
+                    && !ev.safety.cas_undo_invoked;
+                self.metered_usd_total += usd;
+                if !verified_shipped {
+                    self.metered_waste_usd_total += usd;
+                }
+                if let Some(m) = self
+                    .per_model
+                    .get_mut(&(ev.provider.clone(), ev.model.clone()))
+                {
+                    m.metered_usd_total += usd;
+                    if !verified_shipped {
+                        m.metered_waste_usd_total += usd;
+                    }
+                    if m.unknown_billing_turns > 0 {
+                        m.unknown_billing_turns -= 1;
+                        m.metered_turns = m.metered_turns.saturating_add(1);
+                        if verified_shipped {
+                            m.metered_verified_shipped_turns =
+                                m.metered_verified_shipped_turns.saturating_add(1);
+                        }
+                    }
                 }
             }
         }

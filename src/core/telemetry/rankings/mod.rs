@@ -68,10 +68,7 @@ impl TelemetryKernel {
             .collect();
 
         // Populate market-share denominators (Verified Shipped Share vs Raw Token Share).
-        let total_fleet_shipped: f64 = entries
-            .iter()
-            .map(|e| e.verified_ship_rate * (e.turns as f64))
-            .sum();
+        let total_fleet_shipped: u64 = entries.iter().map(|e| e.verified_shipped_turns).sum();
         let total_fleet_tokens: u64 = entries
             .iter()
             .map(|e| {
@@ -80,9 +77,8 @@ impl TelemetryKernel {
             })
             .sum();
         for e in &mut entries {
-            let model_shipped = e.verified_ship_rate * (e.turns as f64);
-            e.verified_ship_share = if total_fleet_shipped > 0.0 {
-                (model_shipped / total_fleet_shipped).clamp(0.0, 1.0)
+            e.verified_ship_share = if total_fleet_shipped > 0 {
+                (e.verified_shipped_turns as f64 / total_fleet_shipped as f64).clamp(0.0, 1.0)
             } else {
                 0.0
             };
@@ -96,8 +92,8 @@ impl TelemetryKernel {
             };
         }
 
-        // Attach period-over-period velocity score deltas so every model row & Trending lens have momentum.
-        let trends_for_delta = self.telemetry_trends();
+        // Attach window-scoped period-over-period velocity score deltas so every model row & Trending lens have honest momentum.
+        let trends_for_delta = self.telemetry_trends_for_window(query.window);
         let delta_map: HashMap<(String, String), f64> = trends_for_delta
             .movers
             .into_iter()
