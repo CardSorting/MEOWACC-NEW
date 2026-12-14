@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   CHESS_PEDAGOGY_LESSONS,
@@ -22,7 +22,7 @@ const AUDIENCE_GUIDES: Record<
     label: 'Developer New to Chess',
     headline: 'Learn pieces by clicking — zero terminology wall',
     guidance:
-      'Think of chess like a deterministic state machine on an 8×8 grid. Click any glowing piece below to inspect its legal moves, test a Knight fork, castle your King, and deliver checkmate.',
+      'Think of chess like a deterministic state machine on an 8×8 grid. Click the glowing White piece below to inspect its legal moves, test a Knight fork, castle your King, and deliver checkmate.',
     recommendedLessonIdx: 0,
   },
   'chess-player': {
@@ -36,7 +36,7 @@ const AUDIENCE_GUIDES: Record<
     label: 'First Time to Both',
     headline: 'Start with one move — discover the rest as you play',
     guidance:
-      'Click the highlighted White piece on the board, then click a gold destination dot. Every lesson explains what you are looking at, what it means, and what happens when you play it.',
+      'Click the softly pulsing White piece on the board, then click a gold destination dot. Every lesson explains what you are looking at, what it means, and what happens when you play it.',
     recommendedLessonIdx: 4,
   },
 };
@@ -44,14 +44,16 @@ const AUDIENCE_GUIDES: Record<
 export function ChessInteractiveBoardLab() {
   const [audience, setAudience] = useState<AudiencePath>('new-to-chess');
   const [lessonIdx, setLessonIdx] = useState<number>(0);
-  const [boardState, setBoardState] = useState<InteractiveBoardState>(
-    CHESS_PEDAGOGY_LESSONS[0].initialState
-  );
+  const [history, setHistory] = useState<InteractiveBoardState[]>([
+    CHESS_PEDAGOGY_LESSONS[0].initialState,
+  ]);
   const [selectedSq, setSelectedSq] = useState<number | null>(null);
   const [completedIds, setCompletedIds] = useState<ReadonlySet<string>>(new Set());
 
   const lesson = CHESS_PEDAGOGY_LESSONS[lessonIdx] ?? CHESS_PEDAGOGY_LESSONS[0];
   const guide = AUDIENCE_GUIDES[audience];
+  const boardState = history[history.length - 1] ?? lesson.initialState;
+  const canUndo = history.length > 1;
 
   const legalMoves = useMemo(
     () => (selectedSq !== null ? generateLegalMovesFrom(boardState, selectedSq) : []),
@@ -62,14 +64,43 @@ export function ChessInteractiveBoardLab() {
     [legalMoves]
   );
 
-  const isSolved = lesson.goalCheck(boardState);
+  // Highlight the focus piece on turn 0 before the visitor clicks anything
+  const focusHintSq = useMemo(() => {
+    if (selectedSq !== null || canUndo) return null;
+    const idx = boardState.squares.findIndex((p) => p === lesson.pieceFocus);
+    return idx >= 0 ? idx : null;
+  }, [boardState.squares, lesson.pieceFocus, selectedSq, canUndo]);
 
-  const selectLesson = (idx: number) => {
+  const isSolved = lesson.goalCheck(boardState);
+  const triedNonGoalMove = canUndo && !isSolved;
+
+  const selectLesson = useCallback((idx: number) => {
     const next = CHESS_PEDAGOGY_LESSONS[idx] ?? CHESS_PEDAGOGY_LESSONS[0];
     setLessonIdx(idx);
-    setBoardState(next.initialState);
+    setHistory([next.initialState]);
     setSelectedSq(null);
-  };
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+    setSelectedSq(null);
+  }, []);
+
+  // Keyboard ergonomics: Escape deselects, Backspace/Cmd+Z undoes last move
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape' && selectedSq !== null) {
+        setSelectedSq(null);
+      } else if ((e.key === 'Backspace' || (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey))) && canUndo) {
+        e.preventDefault();
+        handleUndo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedSq, canUndo, handleUndo]);
 
   const handleAudienceChange = (path: AudiencePath) => {
     setAudience(path);
@@ -84,7 +115,7 @@ export function ChessInteractiveBoardLab() {
     const chosenMove = legalByTarget.get(idx);
     if (chosenMove) {
       const nextState = executeInteractiveMove(boardState, chosenMove);
-      setBoardState(nextState);
+      setHistory((prev) => [...prev, nextState]);
       setSelectedSq(null);
       if (lesson.goalCheck(nextState)) {
         setCompletedIds((prev) => new Set([...prev, lesson.id]));
@@ -100,6 +131,8 @@ export function ChessInteractiveBoardLab() {
     }
   };
 
+  const lastSan = boardState.moveLog[boardState.moveLog.length - 1] ?? null;
+
   return (
     <section id="interactive-chess-lab" className="cw-section">
       <div className="cw-shell">
@@ -107,8 +140,8 @@ export function ChessInteractiveBoardLab() {
           <div>
             <h2 className="cw-h2">Interactive Board Lab — Learn by Moving</h2>
             <p className="cw-lead" style={{ marginTop: 6 }}>
-              Click any White piece to highlight legal squares, test FIDE mechanics hands-on, and
-              watch live algebraic notation respond immediately.
+              Click the highlighted White piece to inspect legal squares, test FIDE rules hands-on,
+              and watch live algebraic notation respond immediately.
             </p>
           </div>
           <span className="cw-mono" style={{ fontSize: 11.5, color: '#e8c987' }}>
@@ -172,6 +205,7 @@ export function ChessInteractiveBoardLab() {
                 const col = idx % 8;
                 const isLight = (row + col) % 2 === 0;
                 const isSelected = selectedSq === idx;
+                const isHint = focusHintSq === idx;
                 const legalMove = legalByTarget.get(idx);
                 const isLast = idx === boardState.lastFrom || idx === boardState.lastTo;
                 const sqName = indexToSq(idx);
@@ -187,6 +221,7 @@ export function ChessInteractiveBoardLab() {
                       'cw-sq--interactive',
                       isLight ? 'cw-sq--light' : 'cw-sq--dark',
                       isLast ? 'cw-sq--last' : '',
+                      isHint ? 'cw-sq--hint' : '',
                       isSelected ? 'cw-sq--selected' : '',
                       legalMove ? (legalMove.isCapture ? 'cw-sq--capture' : 'cw-sq--legal') : '',
                     ]
@@ -210,7 +245,7 @@ export function ChessInteractiveBoardLab() {
               })}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', maxWidth: 384, gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', maxWidth: 384, gap: 8, flexWrap: 'wrap' }}>
               <span className="cw-mono" style={{ fontSize: 12, color: '#e8c987' }}>
                 {boardState.status === 'checkmate'
                   ? '1–0 · CHECKMATE'
@@ -219,13 +254,20 @@ export function ChessInteractiveBoardLab() {
                     : `${boardState.turn === 'w' ? 'White' : 'Black'} to move`}
                 {boardState.moveLog.length > 0 ? ` · ${boardState.moveLog.join(' ')}` : ''}
               </span>
-              <button
-                type="button"
-                onClick={() => selectLesson(lessonIdx)}
-                className="cw-btn-mini"
-              >
-                Reset Board
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {canUndo && (
+                  <button type="button" onClick={handleUndo} className="cw-btn-mini">
+                    ↩ Undo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => selectLesson(lessonIdx)}
+                  className="cw-btn-mini"
+                >
+                  Reset
+                </button>
+              </div>
             </div>
           </div>
 
@@ -283,6 +325,24 @@ export function ChessInteractiveBoardLab() {
                       Ready for Hall of Ranks →
                     </Link>
                   )}
+                </div>
+              </div>
+            ) : triedNonGoalMove ? (
+              <div className="cw-lab-nudge" role="status">
+                <div style={{ fontSize: 13, color: '#f6f2ff', lineHeight: 1.5 }}>
+                  <strong style={{ color: '#e8c987' }}>Legal move ({lastSan})!</strong> That move is
+                  valid, though it does not complete this lesson’s objective yet. Undo and try:{' '}
+                  <span className="cw-mono" style={{ color: '#e8c987' }}>{lesson.goalHint}</span>
+                </div>
+                <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    className="cw-btn-primary"
+                    style={{ padding: '7px 13px', fontSize: 12.5 }}
+                  >
+                    ↩ Undo &amp; Try Again
+                  </button>
                 </div>
               </div>
             ) : (

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { CHESS_LEAGUE_TIERS } from '@/chess/schemas/arena';
 import {
   resolveLeagueTier,
+  simApplyInactivityDecay,
   simPreviewStakes,
   simUpdateGlicko2,
   type SimGlicko2State,
@@ -16,7 +17,7 @@ interface SimHistoryPoint {
   readonly game: number;
   readonly rating: number;
   readonly rd: number;
-  readonly outcome: 'Seed' | 'Win' | 'Draw' | 'Loss';
+  readonly outcome: 'Seed' | 'Win' | 'Draw' | 'Loss' | 'Idle 4w';
   readonly delta: number;
 }
 
@@ -61,27 +62,43 @@ export function GlickoObservatorySimulator() {
     ]);
   };
 
+  const applyIdleDecay = () => {
+    const next = simApplyInactivityDecay(player, 4);
+    setPlayer(next);
+    setHistory((prev) => [
+      ...prev.slice(-11),
+      {
+        game: prev[prev.length - 1].game + 1,
+        rating: Math.round(next.rating),
+        rd: Math.round(next.rd),
+        outcome: 'Idle 4w',
+        delta: 0,
+      },
+    ]);
+  };
+
   const resetSim = (seedRating = 1500, seedRd = 220) => {
     const seeded: SimGlicko2State = { rating: seedRating, rd: seedRd, volatility: 0.06 };
     setPlayer(seeded);
     setHistory([{ game: 0, rating: seedRating, rd: seedRd, outcome: 'Seed', delta: 0 }]);
   };
 
-  // Compute SVG sparkline coordinates
+  // Compute SVG sparkline coordinates with Y-axis bounds
   const ratings = history.map((h) => h.rating);
   const minR = Math.min(...ratings, 1300) - 40;
   const maxR = Math.max(...ratings, 1700) + 40;
+  const midR = Math.round((minR + maxR) / 2);
   const span = Math.max(120, maxR - minR);
   const polylinePoints = history
     .map((pt, idx) => {
-      const x = history.length === 1 ? 190 : 22 + (idx / (history.length - 1)) * 336;
+      const x = history.length === 1 ? 205 : 44 + (idx / (history.length - 1)) * 316;
       const y = 114 - ((pt.rating - minR) / span) * 92;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
 
   return (
-    <section className="cw-section">
+    <section id="rating-observatory" className="cw-section">
       <div className="cw-shell">
         <div className="cw-heading-row">
           <div>
@@ -240,18 +257,26 @@ export function GlickoObservatorySimulator() {
 
           {/* Trajectory Visualization Column */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 className="cw-h3">Simulated Trajectory ({history.length - 1} games)</h3>
-              <button type="button" onClick={() => resetSim(1500, 220)} className="cw-btn-mini">
-                Reset Simulator
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h3 className="cw-h3">Simulated Trajectory ({history.length - 1} steps)</h3>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" onClick={applyIdleDecay} className="cw-btn-mini" title="Simulate 4 weeks away — rating stays unchanged while RD expands">
+                  +4w Idle (RD↑)
+                </button>
+                <button type="button" onClick={() => resetSim(1500, 220)} className="cw-btn-mini">
+                  Reset
+                </button>
+              </div>
             </div>
 
             <div className="cw-sparkline-box">
               <svg viewBox="0 0 380 132" style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Simulated Glicko-2 rating progression chart">
-                <line x1="22" y1="22" x2="358" y2="22" stroke="rgba(196, 181, 253, 0.12)" strokeDasharray="3 4" />
-                <line x1="22" y1="68" x2="358" y2="68" stroke="rgba(196, 181, 253, 0.12)" strokeDasharray="3 4" />
-                <line x1="22" y1="114" x2="358" y2="114" stroke="rgba(196, 181, 253, 0.16)" />
+                <text x="6" y="25" fill="#8e86ab" fontSize="9.5" fontFamily="monospace">{Math.round(maxR)}</text>
+                <text x="6" y="71" fill="#8e86ab" fontSize="9.5" fontFamily="monospace">{midR}</text>
+                <text x="6" y="117" fill="#8e86ab" fontSize="9.5" fontFamily="monospace">{Math.round(minR)}</text>
+                <line x1="44" y1="22" x2="360" y2="22" stroke="rgba(196, 181, 253, 0.12)" strokeDasharray="3 4" />
+                <line x1="44" y1="68" x2="360" y2="68" stroke="rgba(196, 181, 253, 0.12)" strokeDasharray="3 4" />
+                <line x1="44" y1="114" x2="360" y2="114" stroke="rgba(196, 181, 253, 0.16)" />
 
                 <polyline
                   fill="none"
@@ -262,17 +287,21 @@ export function GlickoObservatorySimulator() {
                 />
 
                 {history.map((pt, idx) => {
-                  const x = history.length === 1 ? 190 : 22 + (idx / (history.length - 1)) * 336;
+                  const x = history.length === 1 ? 205 : 44 + (idx / (history.length - 1)) * 316;
                   const y = 114 - ((pt.rating - minR) / span) * 92;
                   const fill =
                     pt.outcome === 'Win'
                       ? '#34d399'
                       : pt.outcome === 'Loss'
                         ? '#fb7185'
-                        : '#e8c987';
+                        : pt.outcome === 'Idle 4w'
+                          ? '#a78bfa'
+                          : '#e8c987';
                   return (
                     <g key={pt.game}>
-                      <circle cx={x} cy={y} r="4.2" fill={fill} stroke="#07060f" strokeWidth="1.5" />
+                      <circle cx={x} cy={y} r="4.4" fill={fill} stroke="#07060f" strokeWidth="1.5">
+                        <title>{`${pt.outcome}: ${pt.rating} ELO (RD ${pt.rd})`}</title>
+                      </circle>
                     </g>
                   );
                 })}

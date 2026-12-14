@@ -81,6 +81,34 @@ export function simExpectedScore(player: SimGlicko2State, opponent: SimGlicko2St
   return expectedScoreInternal(toMu(player.rating), toMu(opponent.rating), toPhi(opponent.rd));
 }
 
+/**
+ * Exact 1:1 parity with Rust `apply_inactivity_decay` (1 period = 7 days, capped at 52 weeks).
+ * Rating stays constant while RD gently expands with elapsed inactive weeks.
+ */
+export function simApplyInactivityDecay(
+  player: SimGlicko2State,
+  inactiveWeeks: number
+): SimGlicko2State {
+  const periods = clamp(sanitizeFinite(inactiveWeeks, 0), 0, 52);
+  if (periods < 1.0) return player;
+  const phi = toPhi(player.rd);
+  const sigma = clamp(
+    sanitizeFinite(player.volatility, 0.06),
+    GLICKO2_MIN_VOL,
+    GLICKO2_MAX_VOL
+  );
+  const decayedPhi = Math.sqrt(phi * phi + periods * sigma * sigma);
+  return {
+    rating: clamp(
+      sanitizeFinite(player.rating, GLICKO2_BASE),
+      GLICKO2_RATING_FLOOR,
+      GLICKO2_RATING_CEILING
+    ),
+    rd: fromPhi(decayedPhi),
+    volatility: sigma,
+  };
+}
+
 export function simUpdateGlicko2(
   player: SimGlicko2State,
   results: ReadonlyArray<SimGlicko2Result>

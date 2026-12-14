@@ -3,10 +3,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  simApplyInactivityDecay,
   simExpectedScore,
   simPreviewStakes,
   simUpdateGlicko2,
 } from "../../frontend/src/chess/schemas/glicko2Sim.ts";
+import {
+  buildFaqJsonLd,
+  CHESS_FAQ_CATEGORIES,
+  CHESS_FAQ_ITEMS,
+} from "../../frontend/src/chess/schemas/faq.ts";
 import {
   CHESS_PEDAGOGY_LESSONS,
   executeInteractiveMove,
@@ -122,4 +128,37 @@ test("buildReplayFrames produces exact Opera Game frames with lastFrom/lastTo tr
   assert.equal(frames[1].squares[sqToIndex("e4")], "wP");
   assert.equal(frames[1].lastFrom, sqToIndex("e2"));
   assert.equal(frames[1].lastTo, sqToIndex("e4"));
+});
+
+test("simApplyInactivityDecay preserves rating while expanding RD across idle weeks", () => {
+  const base = { rating: 1620, rd: 65, volatility: 0.06 };
+  const same = simApplyInactivityDecay(base, 0.5);
+  assert.equal(same.rd, base.rd);
+
+  const afterMonth = simApplyInactivityDecay(base, 4);
+  assert.equal(afterMonth.rating, 1620);
+  assert.ok(afterMonth.rd > base.rd && afterMonth.rd < 350);
+
+  const capped = simApplyInactivityDecay(base, 999);
+  assert.ok(capped.rd <= 350 && Number.isFinite(capped.rd));
+});
+
+test("CHESS_FAQ_ITEMS and buildFaqJsonLd provide valid categorized FAQPage structured data", () => {
+  assert.equal(CHESS_FAQ_ITEMS.length, 12);
+  const uniqueIds = new Set(CHESS_FAQ_ITEMS.map((i) => i.id));
+  assert.equal(uniqueIds.size, CHESS_FAQ_ITEMS.length);
+
+  for (const cat of CHESS_FAQ_CATEGORIES) {
+    if (cat.id === "all") continue;
+    assert.ok(
+      CHESS_FAQ_ITEMS.some((i) => i.category === cat.id),
+      `FAQ category ${cat.id} must have at least one question`
+    );
+  }
+
+  const ld = buildFaqJsonLd();
+  assert.equal(ld["@type"], "FAQPage");
+  assert.equal(ld.mainEntity.length, 12);
+  assert.equal(ld.mainEntity[0]["@type"], "Question");
+  assert.equal(ld.mainEntity[0].acceptedAnswer["@type"], "Answer");
 });

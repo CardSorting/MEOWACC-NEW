@@ -1,12 +1,43 @@
 // [LAYER: UI]
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CHESS_CHARACTER_ROSTER, type ChessCharacterId } from '@/chess/schemas/characters';
 import { AstralStarIcon, CrownEmblem, RarityStars, ShieldCheckIcon } from './ChessEmblems';
 
+type StoryBeat = 1 | 2 | 3;
 type ConvergenceView = 'collision' | 'ide' | 'fide';
+
+const STORY_BEATS: ReadonlyArray<{
+  beat: StoryBeat;
+  code: string;
+  label: string;
+  headline: string;
+  body: string;
+}> = [
+  {
+    beat: 1,
+    code: '01',
+    label: 'Plain IDE',
+    headline: 'An IDE Was Missing One Crucial Letter.',
+    body: 'Editors, diffs, autonomous agents, builds, and deploys — everything you expect from a serious engineering workspace, yet strangely quiet between compile runs. Watch what happens when one letter enters the room.',
+  },
+  {
+    beat: 2,
+    code: '02',
+    label: 'Insert [F]',
+    headline: 'One Letter Changed Everything.',
+    body: 'Drop a single champagne-gold F in front of IDE and the syntax grid splits open. Code panes crystallize into an 8×8 Staunton board, clocks ignite, and an Integrated Development Environment becomes an International Chess Federation.',
+  },
+  {
+    beat: 3,
+    code: '03',
+    label: 'FIDE × IDE',
+    headline: 'The FIDE Operating Inside the IDE.',
+    body: 'Welcome to the Nocturne Parlor. Between commits, tests, and Cloudflare deploys, play server-authoritative FIDE chess across isolated Bullet, Blitz, and Rapid Glicko-2 pools — or spar with six Nekomimi Atelier strategists one ⇧⌘J away.',
+  },
+];
 
 const IDE_PILLARS: ReadonlyArray<{ token: string; label: string; detail: string }> = [
   { token: 'edit', label: 'Editors & Diffs', detail: 'Multi-file editing, fuzzy patching, and reviewable unified diffs.' },
@@ -29,17 +60,55 @@ export function FideIdeCollisionHero({
   featuredId: ChessCharacterId;
   onSelectFeatured: (id: ChessCharacterId) => void;
 }) {
-  const [hasF, setHasF] = useState(true);
+  const [beat, setBeat] = useState<StoryBeat>(3);
+  const [isReplaying, setIsReplaying] = useState(false);
   const [worldView, setWorldView] = useState<ConvergenceView>('collision');
+  const timersRef = useRef<number[]>([]);
+
+  const clearReplayTimers = useCallback(() => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => () => clearReplayTimers(), [clearReplayTimers]);
+
+  const handleSelectBeat = (nextBeat: StoryBeat) => {
+    clearReplayTimers();
+    setIsReplaying(false);
+    setBeat(nextBeat);
+  };
+
+  const handleReplaySequence = () => {
+    clearReplayTimers();
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      setBeat((curr) => (curr === 3 ? 1 : 3));
+      return;
+    }
+    setIsReplaying(true);
+    setBeat(1);
+    const t1 = window.setTimeout(() => setBeat(2), 1400);
+    const t2 = window.setTimeout(() => {
+      setBeat(3);
+      setIsReplaying(false);
+    }, 3000);
+    timersRef.current = [t1, t2];
+  };
 
   const featured =
     CHESS_CHARACTER_ROSTER.find((c) => c.id === featuredId) ?? CHESS_CHARACTER_ROSTER[0];
+  const currentBeat = STORY_BEATS[beat - 1];
+  const hasF = beat >= 2;
 
   return (
     <>
-      {/* ACT I — THE MISSING LETTER */}
+      {/* ACT I — THE MISSING LETTER (3-BEAT INTERACTIVE ARRIVAL) */}
       <section
-        className={`cw-hero ${hasF ? 'cw-hero--collision' : 'cw-hero--plain-ide'}`}
+        className={`cw-hero ${beat === 1 ? 'cw-hero--plain-ide' : 'cw-hero--collision'}`}
         style={
           {
             '--cw-char-accent': featured.accentColor,
@@ -52,39 +121,57 @@ export function FideIdeCollisionHero({
             <div className="cw-wordmark-stage" aria-live="polite">
               <div className="cw-wordmark-lockup">
                 <span
-                  className={`cw-wordmark-f${hasF ? ' cw-wordmark-f--active' : ' cw-wordmark-f--absent'}`}
+                  className={`cw-wordmark-f${
+                    beat === 1
+                      ? ' cw-wordmark-f--absent'
+                      : beat === 2
+                        ? ' cw-wordmark-f--keycap'
+                        : ' cw-wordmark-f--active'
+                  }`}
                   aria-hidden={!hasF}
                 >
                   F
                 </span>
                 <span className="cw-wordmark-ide">IDE</span>
                 <span className="cw-wordmark-eq cw-mono">
-                  {hasF ? '× IDE' : 'missing one letter'}
+                  {beat === 1 ? 'missing one letter' : beat === 2 ? '+ [F] inserted' : '× IDE'}
                 </span>
               </div>
 
               <button
                 type="button"
-                onClick={() => setHasF((prev) => !prev)}
-                className={`cw-f-toggle${hasF ? ' cw-f-toggle--engaged' : ''}`}
-                aria-pressed={hasF}
+                onClick={handleReplaySequence}
+                className={`cw-f-toggle${beat === 3 ? ' cw-f-toggle--engaged' : ''}`}
               >
-                <AstralStarIcon size={12} color={hasF ? '#141022' : '#e8c987'} />
-                <span>{hasF ? 'Remove the F (Plain IDE)' : 'Add the F (Summon FIDE)'}</span>
+                <AstralStarIcon size={12} color={beat === 3 ? '#141022' : '#e8c987'} />
+                <span>{isReplaying ? 'Converging…' : 'Replay IDE → FIDE'}</span>
               </button>
             </div>
 
-            <h1 className="cw-h1" style={{ marginTop: 18 }}>
-              {hasF
-                ? 'The FIDE Operating Inside the IDE.'
-                : 'An Ordinary IDE — Missing One Crucial Letter.'}
+            <div className="cw-beat-rail" role="tablist" aria-label="FIDE x IDE origin story beats">
+              {STORY_BEATS.map((item) => {
+                const active = item.beat === beat;
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => handleSelectBeat(item.beat)}
+                    className={`cw-beat-pill${active ? ' cw-beat-pill--active' : ''}`}
+                  >
+                    <span className="cw-mono">{item.code}</span>
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <h1 className="cw-h1" style={{ marginTop: 16 }}>
+              {currentBeat.headline}
             </h1>
 
-            <p className="cw-lead">
-              {hasF
-                ? 'We added an F to an IDE, and the International Chess Federation moved into the Nocturne Parlor. Server-authoritative FIDE chess, Mark Glickman Glicko-2 pools, and six Nekomimi Atelier strategists — colliding live with your engineering workspace.'
-                : 'Without the F, it is just editors, diffs, tests, and deployments. Click "Add the F" above to watch the Nocturne Parlor materialize directly inside MEOW/ACC.'}
-            </p>
+            <p className="cw-lead">{currentBeat.body}</p>
 
             <div className="cw-actions">
               <Link href="/chess/leaderboard" className="cw-btn-primary">
@@ -95,14 +182,26 @@ export function FideIdeCollisionHero({
                 <AstralStarIcon size={12} color="#e8c987" />
                 <span>Try Interactive Board</span>
               </a>
-              <Link href="/chess/characters" className="cw-btn-secondary">
-                <span>Meet the Order of Six</span>
-              </Link>
+              <a href="#faq" className="cw-btn-secondary">
+                <span>Read FAQ</span>
+              </a>
+            </div>
+
+            <div className="cw-quick-jump" aria-label="Jump to section on this page">
+              <a href="#world-map">World Map</a>
+              <span aria-hidden="true">·</span>
+              <a href="#game-flow">Clock Demo</a>
+              <span aria-hidden="true">·</span>
+              <a href="#interactive-chess-lab">Board Lab</a>
+              <span aria-hidden="true">·</span>
+              <a href="#rating-observatory">Glicko-2 Lab</a>
+              <span aria-hidden="true">·</span>
+              <a href="#faq">FAQ</a>
             </div>
           </div>
 
           <div className="cw-stage" aria-live="polite">
-            {!hasF ? (
+            {beat === 1 ? (
               <div className="cw-plain-ide-card">
                 <div className="cw-plain-ide-card__bar cw-mono">
                   <span>meowacc-workspace — cargo test</span>
@@ -114,20 +213,47 @@ export function FideIdeCollisionHero({
  M src/domain/chess/glicko2.rs
 $ cargo test --quiet
 test result: ok. 37 passed; 0 failed
-// Wait... something is missing.
-// Press "Add the F" or ⇧⌘J inside MEOW/ACC.`}
+// Everything compiles. Yet one letter is missing.
+// Press "Insert [F]" or ⇧⌘J inside MEOW/ACC.`}
                 </pre>
-                <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(196, 181, 253, 0.14)' }}>
+                <div className="cw-plain-ide-card__foot">
                   <span style={{ fontSize: 12.5, color: '#8e86ab' }}>
-                    Plain IDE Mode · 0 chessboards summoned
+                    Beat 01 · Plain IDE (0 chessboards summoned)
                   </span>
                   <button
                     type="button"
-                    onClick={() => setHasF(true)}
+                    onClick={() => handleSelectBeat(2)}
                     className="cw-btn-primary"
                     style={{ padding: '7px 14px', fontSize: 12.5 }}
                   >
-                    + Add F
+                    Insert [F] →
+                  </button>
+                </div>
+              </div>
+            ) : beat === 2 ? (
+              <div className="cw-plain-ide-card" style={{ borderColor: 'rgba(232, 201, 135, 0.45)' }}>
+                <div className="cw-plain-ide-card__bar cw-mono" style={{ color: '#e8c987' }}>
+                  <span>F + IDE → FIDE · Nocturne Rift Open</span>
+                  <span style={{ color: '#a78bfa' }}>meowacc.chess/v1</span>
+                </div>
+                <pre className="cw-plain-ide-card__code cw-mono" style={{ color: '#f6f2ff' }}>
+{`+ [F] injected into workspace kernel (⇧⌘J)
+  ├── Glicko-2 pools ...... Bullet · Blitz · Rapid
+  ├── FIDE authority ...... Art. 6.9 & Art. 9.2.2
+  ├── Matchmaking ......... ±100 → ±900 expanding radar
+  └── Atelier roster ...... 6 Nekomimi strategists ready`}
+                </pre>
+                <div className="cw-plain-ide-card__foot">
+                  <span style={{ fontSize: 12.5, color: '#e8c987' }}>
+                    Beat 02 · Convergence triggered
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectBeat(3)}
+                    className="cw-btn-primary"
+                    style={{ padding: '7px 14px', fontSize: 12.5 }}
+                  >
+                    Enter Nocturne Parlor →
                   </button>
                 </div>
               </div>

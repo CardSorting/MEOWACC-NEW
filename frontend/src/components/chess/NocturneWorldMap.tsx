@@ -113,7 +113,7 @@ export function NocturneWorldMap({
   const nodeMap = new Map(WORLD_NODES.map((n) => [n.id, n]));
 
   return (
-    <section className="cw-section">
+    <section id="world-map" className="cw-section">
       <div className="cw-shell">
         <div className="cw-heading-row">
           <div>

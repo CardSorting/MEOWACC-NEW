@@ -15,6 +15,7 @@ import {
 import { CHESS_CHARACTER_ROSTER, type ChessCharacterId } from '@/chess/schemas/characters';
 import { fetchArenaOverview, fetchMatchPgn, fetchPoolLeaderboard } from '@/chess/api/arenaClient';
 import { PoolTempoIcon, RarityStars } from './ChessEmblems';
+import { ChessFaqSection } from './ChessFaqSection';
 import { ChessGameFlowStage } from './ChessGameFlowStage';
 import { ChessInteractiveBoardLab } from './ChessInteractiveBoardLab';
 import { ChessWorldShell } from './ChessWorldShell';
@@ -366,6 +367,9 @@ export function ChessSanctuaryClient() {
           </div>
         </div>
       </section>
+
+      {/* FREQUENTLY ASKED QUESTIONS */}
+      <ChessFaqSection />
     </ChessWorldShell>
   );
 }

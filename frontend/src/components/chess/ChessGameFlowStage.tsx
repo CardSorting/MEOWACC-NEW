@@ -128,19 +128,35 @@ export function ChessGameFlowStage({
     setIncrementFlash(null);
   };
 
+  const flaggedSide: 'w' | 'b' | null =
+    whiteMs === 0 ? 'w' : blackMs === 0 ? 'b' : null;
+
+  // Pause clock automatically when leaving Stage I or once a flag occurs
   useEffect(() => {
-    if (!clockRunning) return;
+    if (!clockRunning || step !== 0 || flaggedSide) return;
     const timer = window.setInterval(() => {
       if (activeSide === 'w') {
-        setWhiteMs((ms) => Math.max(0, ms - 100));
+        setWhiteMs((ms) => {
+          const next = Math.max(0, ms - 100);
+          if (next === 0) setClockRunning(false);
+          return next;
+        });
       } else {
-        setBlackMs((ms) => Math.max(0, ms - 100));
+        setBlackMs((ms) => {
+          const next = Math.max(0, ms - 100);
+          if (next === 0) setClockRunning(false);
+          return next;
+        });
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [clockRunning, activeSide]);
+  }, [clockRunning, activeSide, step, flaggedSide]);
 
   const handleClockTapMove = () => {
+    if (flaggedSide) {
+      selectControl(selectedControlId);
+      return;
+    }
     const incMs = selectedCtrl.incrementSecs * 1000;
     if (!clockRunning) {
       setClockRunning(true);
@@ -175,7 +191,7 @@ export function ChessGameFlowStage({
   const currentStage = FLOW_STAGES[step];
 
   return (
-    <section className="cw-section cw-flow-section">
+    <section id="game-flow" className="cw-section cw-flow-section">
       <div className="cw-shell">
         <div className="cw-heading-row">
           <div>
@@ -308,6 +324,11 @@ export function ChessGameFlowStage({
                       </span>
                     </div>
                   </div>
+                  {flaggedSide && (
+                    <div className="cw-mono" style={{ marginTop: 8, padding: '7px 10px', borderRadius: 8, background: 'rgba(251, 113, 133, 0.14)', border: '1px solid rgba(251, 113, 133, 0.38)', color: '#fda4af', fontSize: 11.5 }}>
+                      {flaggedSide === 'w' ? 'White' : 'Black'} flagged (0:00.0) — Server verifies FIDE Art. 6.9 mating material before awarding timeout win.
+                    </div>
+                  )}
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10, justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button
@@ -316,7 +337,11 @@ export function ChessGameFlowStage({
                         className="cw-btn-primary"
                         style={{ padding: '6px 12px', fontSize: 12 }}
                       >
-                        {clockRunning ? `Tap Move (${activeSide === 'w' ? 'White' : 'Black'} →)` : 'Start Clock & Tap Move'}
+                        {flaggedSide
+                          ? 'Restart Clock Demo'
+                          : clockRunning
+                            ? `Tap Move (${activeSide === 'w' ? 'White' : 'Black'} →)`
+                            : 'Start Clock & Tap Move'}
                       </button>
                       <button
                         type="button"
