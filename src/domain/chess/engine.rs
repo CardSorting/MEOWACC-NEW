@@ -397,6 +397,55 @@ impl ChessPosition {
         )
     }
 
+    /// FIDE Article 9.2.2: en passant target only distinguishes a position if a legal en passant
+    /// capture is actually available to the side to move (adjacent friendly pawn not pinned).
+    fn has_legal_en_passant(&self) -> bool {
+        let Some(ep) = self.en_passant else {
+            return false;
+        };
+        let side = self.turn;
+        let pawn_row: i8 = match side {
+            ChessColor::White => ep.row as i8 + 1,
+            ChessColor::Black => ep.row as i8 - 1,
+        };
+        if !(0..8).contains(&pawn_row) {
+            return false;
+        }
+        for dc in [-1i8, 1] {
+            let pc = ep.col as i8 + dc;
+            if !(0..8).contains(&pc) {
+                continue;
+            }
+            let from = Square {
+                row: pawn_row as u8,
+                col: pc as u8,
+            };
+            if self.board[from.index()]
+                != Some(Piece {
+                    color: side,
+                    kind: PieceKind::Pawn,
+                })
+            {
+                continue;
+            }
+            let mv = LegalMove {
+                from,
+                to: ep,
+                promotion: None,
+                is_en_passant: true,
+                is_castle_kingside: false,
+                is_castle_queenside: false,
+                is_capture: true,
+            };
+            let mut next = self.clone();
+            next.apply_move_unchecked(mv);
+            if !next.is_in_check(side) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn position_signature(&self) -> String {
         let mut sig = String::with_capacity(72);
         for cell in self.board {
@@ -407,8 +456,10 @@ impl ChessPosition {
             ChessColor::Black => 'b',
         });
         sig.push_str(&self.castling.to_fen());
-        if let Some(ep) = self.en_passant {
-            sig.push_str(&ep.algebraic());
+        if self.has_legal_en_passant() {
+            if let Some(ep) = self.en_passant {
+                sig.push_str(&ep.algebraic());
+            }
         }
         sig
     }
@@ -1132,19 +1183,33 @@ impl ChessPosition {
         false
     }
 
-    /// FIDE Article 6.9: whether `color` still has theoretical mating material on the board
-    /// when the opponent flags on time (if false, timeout results in a draw instead of a win!).
+    /// FIDE Article 6.9: whether `color` can still theoretically checkmate by ANY legal sequence
+    /// of moves when the opponent flags on time (if false, timeout settles as a draw).
     pub fn has_mating_material(&self, color: ChessColor) -> bool {
         let mut knights = 0u8;
         let mut light_bishops = 0u8;
         let mut dark_bishops = 0u8;
-        let mut opp_has_non_king = false;
+        let mut opp_pawns_rooks_knights = false;
+        let mut opp_queens = false;
+        let mut opp_light_bishops = 0u8;
+        let mut opp_dark_bishops = 0u8;
 
         for (i, cell) in self.board.iter().enumerate() {
             let Some(p) = cell else { continue };
             if p.color != color {
-                if p.kind != PieceKind::King {
-                    opp_has_non_king = true;
+                match p.kind {
+                    PieceKind::King => {}
+                    PieceKind::Queen => opp_queens = true,
+                    PieceKind::Pawn | PieceKind::Rook | PieceKind::Knight => {
+                        opp_pawns_rooks_knights = true;
+                    }
+                    PieceKind::Bishop => {
+                        if Square::from_index(i).is_dark() {
+                            opp_dark_bishops += 1;
+                        } else {
+                            opp_light_bishops += 1;
+                        }
+                    }
                 }
                 continue;
             }
@@ -1161,16 +1226,29 @@ impl ChessPosition {
                 PieceKind::King => {}
             }
         }
+
+        let opp_has_non_queen_non_king =
+            opp_pawns_rooks_knights || opp_light_bishops > 0 || opp_dark_bishops > 0;
+        let opp_has_any_non_king = opp_has_non_queen_non_king || opp_queens;
+
         if light_bishops >= 1 && dark_bishops >= 1 {
             return true;
         }
         if (light_bishops + dark_bishops) >= 1 && knights >= 1 {
             return true;
         }
-        if knights >= 2 && opp_has_non_king {
+        if knights >= 2 && opp_has_any_non_king {
             return true;
         }
-        if (light_bishops + dark_bishops) == 1 && opp_has_non_king {
+        // Single knight can deliver corner helpmate against opponent Pawn/Knight/Bishop/Rook (not bare King or Queen).
+        if knights == 1 && opp_has_non_queen_non_king {
+            return true;
+        }
+        // Same-colored bishop(s) can helpmate only if opponent has a Pawn/Knight/Rook or opposite-colored bishop.
+        if light_bishops >= 1 && (opp_pawns_rooks_knights || opp_dark_bishops > 0) {
+            return true;
+        }
+        if dark_bishops >= 1 && (opp_pawns_rooks_knights || opp_light_bishops > 0) {
             return true;
         }
         false
@@ -1287,5 +1365,36 @@ mod tests {
         assert!(!pos.has_mating_material(ChessColor::White));
         assert!(!pos.has_mating_material(ChessColor::Black));
         assert!(pos.has_insufficient_material());
+
+        // FIDE Art. 6.9: K+N vs K+P CAN corner-mate (if Black flags, White wins!)
+        let kn_vs_kp = ChessPosition::from_fen("7k/7p/8/8/8/8/8/4K1N1 w - - 0 1").unwrap();
+        assert!(kn_vs_kp.has_mating_material(ChessColor::White));
+
+        // FIDE Art. 6.9: K+B(light on f1) vs K+B(light on d5) CANNOT checkmate even by helpmate!
+        let same_color_bishops =
+            ChessPosition::from_fen("7k/8/8/3b4/8/8/8/4KB2 w - - 0 1").unwrap();
+        assert!(!same_color_bishops.has_mating_material(ChessColor::White));
+        assert!(!same_color_bishops.has_mating_material(ChessColor::Black));
+
+        // FIDE Art. 6.9: K+B(light on f1) vs K+B(dark on e5) CAN checkmate by helpmate!
+        let opp_color_bishops = ChessPosition::from_fen("7k/8/8/4b3/8/8/8/4KB2 w - - 0 1").unwrap();
+        assert!(opp_color_bishops.has_mating_material(ChessColor::White));
+        assert!(opp_color_bishops.has_mating_material(ChessColor::Black));
+    }
+
+    #[test]
+    fn fide_article_9_2_2_phantom_en_passant_does_not_prevent_threefold_repetition() {
+        let mut pos = ChessPosition::default();
+        // 1. e4 (sets phantom EP square e3 with no adjacent Black pawn!)
+        pos.apply_uci("e2e4").unwrap();
+        // Repeat the exact post-1.e4 position twice more via knight shuffles -> MUST reach repetition 3!
+        for _ in 0..2 {
+            pos.apply_uci("g8f6").unwrap();
+            pos.apply_uci("g1f3").unwrap();
+            pos.apply_uci("f6g8").unwrap();
+            pos.apply_uci("f3g1").unwrap();
+        }
+        assert_eq!(pos.repetition_count(), 3);
+        assert!(pos.can_claim_draw());
     }
 }

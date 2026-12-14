@@ -92,21 +92,25 @@ impl ChessArenaService {
             let coord = self.coordinator.lock().unwrap_or_else(|p| p.into_inner());
             coord.active_match_id(account_id)
         };
-        let match_id = match candidate_id {
-            Some(id) => id,
+        let (match_id, from_fallback) = match candidate_id {
+            Some(id) => (id, false),
             None => match self
                 .ledger
                 .list_chess_matches(Some(account_id), None, 20)
                 .into_iter()
                 .find(|m| m.status == ChessMatchStatus::Active)
             {
-                Some(m) => m.match_id,
+                Some(m) => (m.match_id, true),
                 None => return Ok(None),
             },
         };
 
         let settled = self.settle_clock_if_expired(&match_id, now_ms)?;
         if settled.status == ChessMatchStatus::Active {
+            if from_fallback {
+                let mut coord = self.coordinator.lock().unwrap_or_else(|p| p.into_inner());
+                coord.hydrate_active_matches(std::slice::from_ref(&settled));
+            }
             Ok(Some(settled))
         } else {
             Ok(None)

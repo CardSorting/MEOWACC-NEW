@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 type ChessPool = 'bullet' | 'blitz' | 'rapid';
@@ -41,6 +41,7 @@ interface ChessRecentMatch {
   match_id: string;
   pool: ChessPool;
   time_control_label: string;
+  rated?: boolean;
   white_name: string;
   black_name: string;
   white_rating_before: number;
@@ -79,8 +80,16 @@ function formatDelta(delta: number | null): string {
   return delta > 0 ? `+${delta}` : `${delta}`;
 }
 
+function parsePoolParam(raw: string | null): ChessPool | null {
+  if (!raw) return null;
+  const v = raw.trim().toLowerCase();
+  if (v === 'bullet' || v === 'blitz' || v === 'rapid') return v;
+  return null;
+}
+
 export function ChessArenaClient() {
   const [pool, setPool] = useState<ChessPool>('blitz');
+  const [poolHydrated, setPoolHydrated] = useState(false);
   const [includeProvisional, setIncludeProvisional] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -88,7 +97,28 @@ export function ChessArenaClient() {
   const [overview, setOverview] = useState<ArenaOverview | null>(null);
   const [entries, setEntries] = useState<ChessLeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const fromUrl = parsePoolParam(new URLSearchParams(window.location.search).get('pool'));
+      if (fromUrl) setPool(fromUrl);
+    }
+    setPoolHydrated(true);
+  }, []);
+
+  const handleSelectPool = useCallback((nextPool: ChessPool) => {
+    setPool(nextPool);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('pool', nextPool);
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, []);
 
   const handleCopyMatchPgn = useCallback(async (matchId: string) => {
     try {
@@ -117,39 +147,63 @@ export function ChessArenaClient() {
       })
     : entries;
 
-  const loadArena = useCallback(async (selectedPool: ChessPool, showProv: boolean) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [ovRes, lbRes] = await Promise.all([
-        fetch('/api/chess/v1/overview', { cache: 'no-store' }),
-        fetch(
-          `/api/chess/v1/leaderboard?pool=${selectedPool}&include_provisional=${showProv ? 'true' : 'false'}&limit=100`,
-          { cache: 'no-store' }
-        ),
-      ]);
-      if (!ovRes.ok || !lbRes.ok) {
-        throw new Error('Chess Arena API unavailable right now.');
+  const loadArena = useCallback(
+    async (selectedPool: ChessPool, showProv: boolean, silent = false) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const reqId = ++requestIdRef.current;
+
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
       }
-      const ovData = (await ovRes.json()) as ArenaOverview;
-      const lbData = (await lbRes.json()) as { entries?: ChessLeaderboardEntry[] };
-      setOverview(ovData);
-      setEntries(Array.isArray(lbData.entries) ? lbData.entries : []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load Chess Arena.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      setError(null);
+      try {
+        const [ovRes, lbRes] = await Promise.all([
+          fetch('/api/chess/v1/overview', { cache: 'no-store', signal: controller.signal }),
+          fetch(
+            `/api/chess/v1/leaderboard?pool=${selectedPool}&include_provisional=${showProv ? 'true' : 'false'}&limit=100`,
+            { cache: 'no-store', signal: controller.signal }
+          ),
+        ]);
+        if (!ovRes.ok || !lbRes.ok) {
+          throw new Error('Chess Arena API unavailable right now.');
+        }
+        const ovData = (await ovRes.json()) as ArenaOverview;
+        const lbData = (await lbRes.json()) as { entries?: ChessLeaderboardEntry[] };
+        if (reqId !== requestIdRef.current) return;
+        setOverview(ovData);
+        setEntries(Array.isArray(lbData.entries) ? lbData.entries : []);
+        setLastUpdatedLabel(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      } catch (err) {
+        if (controller.signal.aborted || reqId !== requestIdRef.current) return;
+        setError(err instanceof Error ? err.message : 'Unable to load Chess Arena.');
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    void loadArena(pool, includeProvisional);
-    if (!autoRefresh) return;
+    if (!poolHydrated) return;
+    void loadArena(pool, includeProvisional, false);
+    if (!autoRefresh) {
+      return () => abortRef.current?.abort();
+    }
     const timer = window.setInterval(() => {
-      void loadArena(pool, includeProvisional);
+      void loadArena(pool, includeProvisional, true);
     }, 15_000);
-    return () => window.clearInterval(timer);
-  }, [pool, includeProvisional, autoRefresh, loadArena]);
+    return () => {
+      window.clearInterval(timer);
+      abortRef.current?.abort();
+    };
+  }, [poolHydrated, pool, includeProvisional, autoRefresh, loadArena]);
 
   return (
     <main id="main" className="cmc-page">
@@ -199,7 +253,7 @@ export function ChessArenaClient() {
               </button>
               <button
                 type="button"
-                onClick={() => void loadArena(pool, includeProvisional)}
+                onClick={() => void loadArena(pool, includeProvisional, entries.length > 0)}
                 style={{
                   background: 'rgba(139, 92, 246, 0.16)',
                   color: '#e9d5ff',
@@ -211,7 +265,7 @@ export function ChessArenaClient() {
                   cursor: 'pointer',
                 }}
               >
-                Refresh
+                {refreshing ? 'Syncing…' : 'Refresh'}
               </button>
               <Link
                 href="/code"
@@ -245,7 +299,7 @@ export function ChessArenaClient() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setPool(tab.id)}
+                  onClick={() => handleSelectPool(tab.id)}
                   style={{
                     textAlign: 'left',
                     background: active ? 'rgba(139, 92, 246, 0.22)' : 'rgba(255, 255, 255, 0.03)',
@@ -294,9 +348,16 @@ export function ChessArenaClient() {
               gap: 12,
             }}
           >
-            <div style={{ fontSize: 14, fontWeight: 600, color: '#e9d5ff' }}>
-              {pool.toUpperCase()} Pool Rankings ({filteredEntries.length}
-              {filteredEntries.length !== entries.length ? ` / ${entries.length}` : ''} players)
+            <div style={{ fontSize: 14, fontWeight: 600, color: '#e9d5ff', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span>
+                {pool.toUpperCase()} Pool Rankings ({filteredEntries.length}
+                {filteredEntries.length !== entries.length ? ` / ${entries.length}` : ''} players)
+              </span>
+              {lastUpdatedLabel && (
+                <span style={{ fontSize: 11, fontWeight: 400, color: '#9c94b8', fontFamily: 'var(--font-mono, monospace)' }}>
+                  {refreshing ? 'Syncing…' : `Updated ${lastUpdatedLabel}`}
+                </span>
+              )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <input
@@ -327,8 +388,24 @@ export function ChessArenaClient() {
           </div>
 
           {error && (
-            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(244, 63, 94, 0.16)', color: '#fda4af', fontSize: 13 }}>
-              {error}
+            <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(244, 63, 94, 0.16)', color: '#fda4af', fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => void loadArena(pool, includeProvisional, false)}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  color: '#ffe4e6',
+                  border: '1px solid rgba(253, 164, 175, 0.35)',
+                  borderRadius: 6,
+                  padding: '4px 10px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -398,7 +475,7 @@ export function ChessArenaClient() {
           {overview && overview.recent_matches.length > 0 && (
             <div style={{ marginTop: 24 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#e9d5ff', marginBottom: 10 }}>
-                Recent Rated Matches
+                Recent Arena Matches
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
                 {overview.recent_matches.slice(0, 6).map((m) => (
@@ -414,7 +491,10 @@ export function ChessArenaClient() {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#c4b5fd', marginBottom: 6 }}>
-                      <span>{m.pool.toUpperCase()} · {m.time_control_label}</span>
+                      <span>
+                        {m.pool.toUpperCase()} · {m.time_control_label}
+                        {m.rated === false ? ' · Casual' : ''}
+                      </span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span>{m.termination ?? 'finished'} · {m.moves.length} ply</span>
                         <button
