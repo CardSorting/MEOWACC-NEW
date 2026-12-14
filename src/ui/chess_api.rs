@@ -165,7 +165,8 @@ fn resolve_player_identity(
 
 async fn overview_handler(State(service): State<StudioService>, headers: HeaderMap) -> Response {
     let overview = service.chess().get_arena_overview();
-    let seed = serde_json::to_string(&overview.pools).unwrap_or_default();
+    let seed =
+        serde_json::to_string(&(&overview.pools, &overview.recent_matches)).unwrap_or_default();
     cached_public_json(&headers, &overview, &format!("chess-overview:{seed}"))
 }
 
@@ -516,11 +517,12 @@ async fn match_stream_sse_handler(
     let viewer_id = extract_auth_principal(&service, &headers, &Method::GET)
         .ok()
         .map(|p| p.account_id);
+    // Subscribe BEFORE snapshotting initial match state so zero events are missed in the gap.
+    let mut rx = service.chess().subscribe();
     let initial = match service.chess().get_match(&match_id, viewer_id.as_deref()) {
         Ok(view) => view,
         Err(e) => return map_error(e),
     };
-    let mut rx = service.chess().subscribe();
     let chess = service.chess().clone();
 
     let sse_stream = stream! {

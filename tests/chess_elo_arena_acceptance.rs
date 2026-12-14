@@ -621,4 +621,15 @@ async fn direct_friend_challenge_casual_unrated_and_rematch_active_match_guard()
     )
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // 8. Pool vs time_control mismatch must be rejected with 400 Bad Request (never silently misrouted!)
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/chess/v1/queue/join",
+        Some(&tok_d),
+        Some(json!({ "pool": "bullet", "time_control": "rapid_10_0" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
 }
