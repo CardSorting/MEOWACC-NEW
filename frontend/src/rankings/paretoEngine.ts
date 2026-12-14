@@ -17,15 +17,24 @@ export type HarnessTrendSlug =
   | 'latency'
   | 'cache'
   | 'volume'
-  | 'ecosystem';
+  | 'ecosystem'
+  | 'plumbing'
+  | 'throughput';
 
 export type HarnessMetricKey =
   | 'velocity_score'
+  | 'plumbing_score'
   | 'verified_ship_rate_pct'
   | 'kv_cache_pct'
   | 'cost_per_turn_usd'
+  | 'orchestration_p50_ms'
+  | 'dispatch_p50_ms'
+  | 'provider_wait_p50_ms'
   | 'median_p50_ms'
   | 'p95_ms'
+  | 'qat_verified_ships_per_active_hour'
+  | 'turns_per_active_hour'
+  | 'plumbing_speedup_vs_fleet'
   | 'tokens_per_turn'
   | 'verified_token_cap'
   | 'raw_token_volume'
@@ -33,7 +42,15 @@ export type HarnessMetricKey =
   | 'unique_models_count'
   | 'failure_waste_tax_pct';
 
-export type MetricUnitKind = 'score' | 'percent' | 'usd' | 'ms' | 'tokens' | 'count';
+export type MetricUnitKind =
+  | 'score'
+  | 'percent'
+  | 'usd'
+  | 'ms'
+  | 'tokens'
+  | 'count'
+  | 'rate'
+  | 'multiplier';
 
 export interface HarnessMetricSpec {
   key: HarnessMetricKey;
@@ -71,6 +88,15 @@ export const HARNESS_METRICS: Record<HarnessMetricKey, HarnessMetricSpec> = {
     clampMin: 0,
     clampMax: 100,
   },
+  plumbing_score: {
+    key: 'plumbing_score',
+    unit: 'score',
+    better: 'higher',
+    defaultScale: 'linear',
+    allowLog: false,
+    clampMin: 0,
+    clampMax: 100,
+  },
   verified_ship_rate_pct: {
     key: 'verified_ship_rate_pct',
     unit: 'percent',
@@ -97,6 +123,27 @@ export const HARNESS_METRICS: Record<HarnessMetricKey, HarnessMetricSpec> = {
     allowLog: true,
     zeroIsLocalFree: true,
   },
+  orchestration_p50_ms: {
+    key: 'orchestration_p50_ms',
+    unit: 'ms',
+    better: 'lower',
+    defaultScale: 'log',
+    allowLog: true,
+  },
+  dispatch_p50_ms: {
+    key: 'dispatch_p50_ms',
+    unit: 'ms',
+    better: 'lower',
+    defaultScale: 'log',
+    allowLog: true,
+  },
+  provider_wait_p50_ms: {
+    key: 'provider_wait_p50_ms',
+    unit: 'ms',
+    better: 'lower',
+    defaultScale: 'log',
+    allowLog: true,
+  },
   median_p50_ms: {
     key: 'median_p50_ms',
     unit: 'ms',
@@ -108,6 +155,29 @@ export const HARNESS_METRICS: Record<HarnessMetricKey, HarnessMetricSpec> = {
     key: 'p95_ms',
     unit: 'ms',
     better: 'lower',
+    defaultScale: 'log',
+    allowLog: true,
+  },
+  qat_verified_ships_per_active_hour: {
+    key: 'qat_verified_ships_per_active_hour',
+    unit: 'rate',
+    better: 'higher',
+    defaultScale: 'linear',
+    allowLog: true,
+    clampMin: 0,
+  },
+  turns_per_active_hour: {
+    key: 'turns_per_active_hour',
+    unit: 'rate',
+    better: 'higher',
+    defaultScale: 'linear',
+    allowLog: true,
+    clampMin: 0,
+  },
+  plumbing_speedup_vs_fleet: {
+    key: 'plumbing_speedup_vs_fleet',
+    unit: 'multiplier',
+    better: 'higher',
     defaultScale: 'log',
     allowLog: true,
   },
@@ -160,6 +230,8 @@ export const HARNESS_METRICS: Record<HarnessMetricKey, HarnessMetricSpec> = {
 
 export const HARNESS_TREND_SLUGS: HarnessTrendSlug[] = [
   'frontier',
+  'plumbing',
+  'throughput',
   'latency',
   'cache',
   'volume',
@@ -221,6 +293,37 @@ export const HARNESS_TREND_SPECS: Record<HarnessTrendSlug, HarnessTrendSpec> = {
     recommendedX: ['unique_models_count', 'failure_waste_tax_pct', 'turns'],
     accentHex: '#ea580c',
     order: 5,
+  },
+  plumbing: {
+    slug: 'plumbing',
+    defaultY: 'qat_verified_ships_per_active_hour',
+    defaultX: 'orchestration_p50_ms',
+    defaultXScale: 'log',
+    defaultYScale: 'linear',
+    recommendedY: [
+      'qat_verified_ships_per_active_hour',
+      'plumbing_score',
+      'verified_ship_rate_pct',
+      'plumbing_speedup_vs_fleet',
+    ],
+    recommendedX: ['orchestration_p50_ms', 'dispatch_p50_ms', 'provider_wait_p50_ms'],
+    accentHex: '#0ea5e9',
+    order: 2,
+  },
+  throughput: {
+    slug: 'throughput',
+    defaultY: 'qat_verified_ships_per_active_hour',
+    defaultX: 'provider_wait_p50_ms',
+    defaultXScale: 'log',
+    defaultYScale: 'linear',
+    recommendedY: [
+      'qat_verified_ships_per_active_hour',
+      'turns_per_active_hour',
+      'plumbing_score',
+    ],
+    recommendedX: ['provider_wait_p50_ms', 'median_p50_ms', 'orchestration_p50_ms'],
+    accentHex: '#10b981',
+    order: 3,
   },
 };
 
@@ -301,11 +404,25 @@ export function buildHarnessChartDatums(
         turns: h.turns,
         metrics: {
           velocity_score: clampFinite(safeVelocity, 0, 100),
+          plumbing_score:
+            h.attribution && Number.isFinite(h.attribution.plumbing_score) && h.attribution.plumbing_score > 0
+              ? clampFinite(h.attribution.plumbing_score, 0, 100)
+              : clampFinite(safeVelocity, 0, 100),
           verified_ship_rate_pct: clampFinite(h.verified_ship_rate * 100, 0, 100),
           kv_cache_pct: clampFinite(h.avg_kv_cache_hit_rate * 100, 0, 100),
           cost_per_turn_usd: finiteOrNull(costPerTurn),
+          orchestration_p50_ms: positiveFiniteOrNull(h.attribution?.orchestration_p50_ms),
+          dispatch_p50_ms: positiveFiniteOrNull(h.attribution?.dispatch_p50_ms),
+          provider_wait_p50_ms: positiveFiniteOrNull(h.attribution?.provider_wait_p50_ms),
           median_p50_ms: positiveFiniteOrNull(h.median_p50_ms),
           p95_ms: positiveFiniteOrNull(h.p95_ms || h.median_p50_ms),
+          qat_verified_ships_per_active_hour: positiveFiniteOrNull(
+            h.attribution?.qat_verified_ships_per_active_hour,
+          ),
+          turns_per_active_hour: positiveFiniteOrNull(h.attribution?.turns_per_active_hour),
+          plumbing_speedup_vs_fleet: positiveFiniteOrNull(
+            h.attribution?.plumbing_speedup_vs_fleet,
+          ),
           tokens_per_turn: positiveFiniteOrNull(
             h.tokens_per_turn || (h.turns > 0 ? h.raw_token_volume / h.turns : 0),
           ),
@@ -387,11 +504,25 @@ export function buildHarnessChartDatums(
         turns: pm.turns,
         metrics: {
           velocity_score: clampFinite(pairVelocity, 0, 100),
+          plumbing_score:
+            pm.attribution && Number.isFinite(pm.attribution.plumbing_score) && pm.attribution.plumbing_score > 0
+              ? clampFinite(pm.attribution.plumbing_score, 0, 100)
+              : clampFinite(pairVelocity, 0, 100),
           verified_ship_rate_pct: clampFinite(pm.verified_ship_rate * 100, 0, 100),
           kv_cache_pct: clampFinite(pm.avg_kv_cache_hit_rate * 100, 0, 100),
           cost_per_turn_usd: finiteOrNull(pairCostPerTurn),
+          orchestration_p50_ms: positiveFiniteOrNull(pm.attribution?.orchestration_p50_ms),
+          dispatch_p50_ms: positiveFiniteOrNull(pm.attribution?.dispatch_p50_ms),
+          provider_wait_p50_ms: positiveFiniteOrNull(pm.attribution?.provider_wait_p50_ms),
           median_p50_ms: positiveFiniteOrNull(pm.median_p50_ms),
           p95_ms: positiveFiniteOrNull(pairP95),
+          qat_verified_ships_per_active_hour: positiveFiniteOrNull(
+            pm.attribution?.qat_verified_ships_per_active_hour,
+          ),
+          turns_per_active_hour: positiveFiniteOrNull(pm.attribution?.turns_per_active_hour),
+          plumbing_speedup_vs_fleet: positiveFiniteOrNull(
+            pm.attribution?.plumbing_speedup_vs_fleet,
+          ),
           tokens_per_turn: positiveFiniteOrNull(tokPerTurn),
           verified_token_cap: positiveFiniteOrNull(pm.verified_token_cap),
           raw_token_volume: positiveFiniteOrNull(pm.raw_token_volume),

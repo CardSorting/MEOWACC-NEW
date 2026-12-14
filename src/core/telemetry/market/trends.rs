@@ -69,6 +69,24 @@ const TREND_DEFS: &[TrendDefinition] = &[
         default_x_scale: "linear",
         require_positive_x_for_frontier: false,
     },
+    TrendDefinition {
+        slug: "plumbing",
+        default_y: "qat_verified_ships_per_active_hour",
+        default_x: "orchestration_p50_ms",
+        x_lower_is_better: true,
+        y_higher_is_better: true,
+        default_x_scale: "log",
+        require_positive_x_for_frontier: true,
+    },
+    TrendDefinition {
+        slug: "throughput",
+        default_y: "qat_verified_ships_per_active_hour",
+        default_x: "provider_wait_p50_ms",
+        x_lower_is_better: true,
+        y_higher_is_better: true,
+        default_x_scale: "log",
+        require_positive_x_for_frontier: true,
+    },
 ];
 
 pub fn is_valid_harness_trend_slug(slug: &str) -> bool {
@@ -91,6 +109,30 @@ fn harness_metric_value(h: &MarketHarnessSummary, key: &str) -> Option<f64> {
         "turns" => (h.turns > 0).then_some(h.turns as f64),
         "unique_models_count" => Some(h.unique_models_count as f64),
         "failure_waste_tax_pct" => h.failure_waste_tax_pct,
+        "plumbing_score" => {
+            (h.attribution.plumbing_score > 0.0).then_some(h.attribution.plumbing_score)
+        }
+        "orchestration_p50_ms" => h
+            .attribution
+            .orchestration_p50_ms
+            .filter(|&v| v > 0)
+            .map(|v| v as f64),
+        "dispatch_p50_ms" => h
+            .attribution
+            .dispatch_p50_ms
+            .filter(|&v| v > 0)
+            .map(|v| v as f64),
+        "provider_wait_p50_ms" => h
+            .attribution
+            .provider_wait_p50_ms
+            .filter(|&v| v > 0)
+            .map(|v| v as f64),
+        "qat_verified_ships_per_active_hour" => (h.attribution.qat_verified_ships_per_active_hour
+            > 0.0)
+            .then_some(h.attribution.qat_verified_ships_per_active_hour),
+        "turns_per_active_hour" => (h.attribution.turns_per_active_hour > 0.0)
+            .then_some(h.attribution.turns_per_active_hour),
+        "plumbing_speedup_vs_fleet" => h.attribution.plumbing_speedup_vs_fleet,
         _ => None,
     }
     .filter(|v| v.is_finite())
@@ -110,6 +152,30 @@ fn pair_metric_value(p: &HarnessProviderModelPair, key: &str) -> Option<f64> {
         "turns" => (p.turns > 0).then_some(p.turns as f64),
         "unique_models_count" => Some(1.0),
         "failure_waste_tax_pct" => p.failure_waste_tax_pct,
+        "plumbing_score" => {
+            (p.attribution.plumbing_score > 0.0).then_some(p.attribution.plumbing_score)
+        }
+        "orchestration_p50_ms" => p
+            .attribution
+            .orchestration_p50_ms
+            .filter(|&v| v > 0)
+            .map(|v| v as f64),
+        "dispatch_p50_ms" => p
+            .attribution
+            .dispatch_p50_ms
+            .filter(|&v| v > 0)
+            .map(|v| v as f64),
+        "provider_wait_p50_ms" => p
+            .attribution
+            .provider_wait_p50_ms
+            .filter(|&v| v > 0)
+            .map(|v| v as f64),
+        "qat_verified_ships_per_active_hour" => (p.attribution.qat_verified_ships_per_active_hour
+            > 0.0)
+            .then_some(p.attribution.qat_verified_ships_per_active_hour),
+        "turns_per_active_hour" => (p.attribution.turns_per_active_hour > 0.0)
+            .then_some(p.attribution.turns_per_active_hour),
+        "plumbing_speedup_vs_fleet" => p.attribution.plumbing_speedup_vs_fleet,
         _ => None,
     }
     .filter(|v| v.is_finite())

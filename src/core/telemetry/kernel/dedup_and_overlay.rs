@@ -11,6 +11,8 @@ pub(crate) const RICH_ROUNDTRIP: u8 = 1 << 2;
 pub(crate) const RICH_SUBPROC: u8 = 1 << 3;
 pub(crate) const RICH_REASONING: u8 = 1 << 4;
 pub(crate) const RICH_PROVIDER_CREDIT: u8 = 1 << 5;
+pub(crate) const RICH_DIAGNOSTICS: u8 = 1 << 6;
+pub(crate) const RICH_WATERFALL: u8 = 1 << 7;
 
 pub(crate) fn event_richness_bits(ev: &TelemetryEvent) -> u8 {
     let mut bits = 0u8;
@@ -38,15 +40,65 @@ pub(crate) fn event_richness_bits(ev: &TelemetryEvent) -> u8 {
     if ev.provider_credit.has_any_signal() {
         bits |= RICH_PROVIDER_CREDIT;
     }
+    if ev.diagnostics.has_any_signal() {
+        bits |= RICH_DIAGNOSTICS;
+    }
+    if ev.effective_timing_precision().has_split()
+        || ev.execution.dispatch_ms.is_some()
+        || ev.execution.orchestration_ms.is_some()
+    {
+        bits |= RICH_WATERFALL;
+    }
     bits
 }
 
 pub(crate) fn merge_telemetry_event_overlay(base: &mut TelemetryEvent, incoming: TelemetryEvent) {
+    let base_prec = base.effective_timing_precision();
+    let inc_prec = incoming.effective_timing_precision();
     if base.dag.tool_summaries.is_empty() && !incoming.dag.tool_summaries.is_empty() {
         base.dag.tool_summaries = incoming.dag.tool_summaries;
     }
     if base.execution.ttft_ms.is_none() && incoming.execution.ttft_ms.is_some() {
         base.execution.ttft_ms = incoming.execution.ttft_ms;
+    }
+    if (!base_prec.has_split() && inc_prec.has_split())
+        || (base_prec != crate::domain::TimingPrecision::FullWaterfall
+            && inc_prec == crate::domain::TimingPrecision::FullWaterfall)
+    {
+        base.execution.timing_precision = inc_prec;
+        if incoming.execution.llm_wait_ms > 0 {
+            base.execution.llm_wait_ms = incoming.execution.llm_wait_ms;
+        }
+        if incoming.execution.tool_exec_ms > 0 {
+            base.execution.tool_exec_ms = incoming.execution.tool_exec_ms;
+        }
+        if incoming.execution.cas_ms > 0 {
+            base.execution.cas_ms = incoming.execution.cas_ms;
+        }
+        if incoming.execution.approval_wait_ms > 0 {
+            base.execution.approval_wait_ms = incoming.execution.approval_wait_ms;
+        }
+    }
+    if base.execution.dispatch_ms.is_none() && incoming.execution.dispatch_ms.is_some() {
+        base.execution.dispatch_ms = incoming.execution.dispatch_ms;
+    }
+    if base.execution.orchestration_ms.is_none() && incoming.execution.orchestration_ms.is_some() {
+        base.execution.orchestration_ms = incoming.execution.orchestration_ms;
+    }
+    if base.execution.local_overhead_ms.is_none() && incoming.execution.local_overhead_ms.is_some()
+    {
+        base.execution.local_overhead_ms = incoming.execution.local_overhead_ms;
+    }
+    if base.execution.provider_stream_ms.is_none()
+        && incoming.execution.provider_stream_ms.is_some()
+    {
+        base.execution.provider_stream_ms = incoming.execution.provider_stream_ms;
+    }
+    if base.execution.network_rtt_ms.is_none() && incoming.execution.network_rtt_ms.is_some() {
+        base.execution.network_rtt_ms = incoming.execution.network_rtt_ms;
+    }
+    if base.execution.streaming.is_none() && incoming.execution.streaming.is_some() {
+        base.execution.streaming = incoming.execution.streaming;
     }
     if base.ergonomics.direct_fast_path_hits == 0
         && base.ergonomics.fresh_cache_hits == 0
@@ -78,6 +130,9 @@ pub(crate) fn merge_telemetry_event_overlay(base: &mut TelemetryEvent, incoming:
     }
     if !base.provider_credit.has_any_signal() && incoming.provider_credit.has_any_signal() {
         base.provider_credit = incoming.provider_credit;
+    }
+    if !base.diagnostics.has_any_signal() && incoming.diagnostics.has_any_signal() {
+        base.diagnostics = incoming.diagnostics;
     }
 }
 

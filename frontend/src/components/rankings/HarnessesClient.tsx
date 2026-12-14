@@ -43,6 +43,10 @@ type HarnessSortKey =
   | 'verified_token_cap'
   | 'verified_ship_rate'
   | 'avg_kv_cache_hit_rate'
+  | 'plumbing_score'
+  | 'qat_ships_per_hr'
+  | 'orchestration_p50_ms'
+  | 'dispatch_p50_ms'
   | 'tokens_per_turn'
   | 'turns';
 
@@ -216,9 +220,27 @@ export function HarnessesClient() {
       if (a.observed_live !== b.observed_live) {
         return a.observed_live ? -1 : 1;
       }
-      const av = a[sortKey];
-      const bv = b[sortKey];
-      if (bv !== av) return bv - av;
+      if (sortKey === 'plumbing_score') {
+        const av = a.attribution?.plumbing_score ?? 0;
+        const bv = b.attribution?.plumbing_score ?? 0;
+        if (bv !== av) return bv - av;
+      } else if (sortKey === 'qat_ships_per_hr') {
+        const av = a.attribution?.qat_verified_ships_per_active_hour ?? 0;
+        const bv = b.attribution?.qat_verified_ships_per_active_hour ?? 0;
+        if (bv !== av) return bv - av;
+      } else if (sortKey === 'orchestration_p50_ms') {
+        const av = a.attribution?.orchestration_p50_ms ?? Number.POSITIVE_INFINITY;
+        const bv = b.attribution?.orchestration_p50_ms ?? Number.POSITIVE_INFINITY;
+        if (av !== bv) return av - bv;
+      } else if (sortKey === 'dispatch_p50_ms') {
+        const av = a.attribution?.dispatch_p50_ms ?? Number.POSITIVE_INFINITY;
+        const bv = b.attribution?.dispatch_p50_ms ?? Number.POSITIVE_INFINITY;
+        if (av !== bv) return av - bv;
+      } else {
+        const av = a[sortKey];
+        const bv = b[sortKey];
+        if (bv !== av) return bv - av;
+      }
       return a.display_name.localeCompare(b.display_name);
     });
   }, [allHarnesses, filterMode, query, sortKey]);
@@ -832,6 +854,10 @@ export function HarnessesClient() {
             >
               <option value="raw_token_volume">Sort: Raw Tokens</option>
               <option value="verified_token_cap">Sort: Verified Cap</option>
+              <option value="plumbing_score">Sort: Plumbing Score</option>
+              <option value="qat_ships_per_hr">Sort: QAT (Ships / hr)</option>
+              <option value="orchestration_p50_ms">Sort: Orchestration p50 (Fastest)</option>
+              <option value="dispatch_p50_ms">Sort: Dispatch p50 (Fastest)</option>
               <option value="verified_ship_rate">Sort: Verified Ship %</option>
               <option value="avg_kv_cache_hit_rate">Sort: KV-Cache %</option>
               <option value="tokens_per_turn">Sort: Avg Tok / Turn</option>
@@ -856,7 +882,15 @@ export function HarnessesClient() {
                   <th>Share %</th>
                   <th>Ship %</th>
                   <th>KV-Cache</th>
-                  <th>p50</th>
+                  <th title="Harness-controlled overhead (orchestration & dispatch) isolated from external provider latency">
+                    Plumbing (Orch)
+                  </th>
+                  <th title="External provider response wait vs. user-perceived end-to-end completion">
+                    Provider / E2E
+                  </th>
+                  <th title="Quality-Adjusted Throughput: runtime-verified shipped turns per active hour">
+                    QAT (Ships/hr)
+                  </th>
                   <th className="is-left">Primary Provider &amp; Model</th>
                   <th>Routing / MCP</th>
                 </tr>
@@ -945,11 +979,64 @@ export function HarnessesClient() {
                           </span>
                         </td>
                         <td>
-                          <span className="cmc-cell-primary">
-                            {h.observed_live && h.median_p50_ms > 0
-                              ? formatLatencyMs(h.median_p50_ms)
-                              : '—'}
-                          </span>
+                          <div className="cmc-cell-stack">
+                            <span className="cmc-cell-primary">
+                              {h.observed_live && h.attribution?.orchestration_p50_ms != null
+                                ? formatLatencyMs(h.attribution.orchestration_p50_ms)
+                                : h.observed_live
+                                  ? 'E2E only'
+                                  : '—'}
+                            </span>
+                            <span className="cmc-cell-sub">
+                              {h.observed_live && h.attribution?.dispatch_p50_ms != null
+                                ? `Disp ${formatLatencyMs(h.attribution.dispatch_p50_ms)}`
+                                : h.observed_live && h.attribution?.plumbing_speedup_vs_fleet != null
+                                  ? `${h.attribution.plumbing_speedup_vs_fleet.toFixed(1)}× vs fleet`
+                                  : h.observed_live && h.attribution
+                                    ? `${Math.round(h.attribution.timing_coverage_pct)}% split`
+                                    : '—'}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="cmc-cell-stack">
+                            <span className="cmc-cell-primary">
+                              {h.observed_live && h.attribution?.provider_wait_p50_ms != null
+                                ? formatLatencyMs(h.attribution.provider_wait_p50_ms)
+                                : h.observed_live && h.median_p50_ms > 0
+                                  ? formatLatencyMs(h.median_p50_ms)
+                                  : '—'}
+                            </span>
+                            <span className="cmc-cell-sub">
+                              {h.observed_live && h.median_p50_ms > 0
+                                ? `E2E ${formatLatencyMs(h.median_p50_ms)}`
+                                : '—'}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="cmc-cell-stack">
+                            <span
+                              className="cmc-cell-primary"
+                              style={{
+                                color:
+                                  h.observed_live &&
+                                  (h.attribution?.qat_verified_ships_per_active_hour ?? 0) > 0
+                                    ? '#5ce67e'
+                                    : undefined,
+                              }}
+                            >
+                              {h.observed_live &&
+                              (h.attribution?.qat_verified_ships_per_active_hour ?? 0) > 0
+                                ? `${h.attribution!.qat_verified_ships_per_active_hour.toFixed(1)}/hr`
+                                : '—'}
+                            </span>
+                            <span className="cmc-cell-sub">
+                              {h.observed_live && (h.attribution?.plumbing_score ?? 0) > 0
+                                ? `Plumb ${h.attribution!.plumbing_score.toFixed(0)}`
+                                : '—'}
+                            </span>
+                          </div>
                         </td>
                         <td className="is-left">
                           {topPair && topProv ? (
@@ -1024,7 +1111,7 @@ export function HarnessesClient() {
 
                       {isExpanded && (
                         <tr className="cmc-drawer-row">
-                          <td colSpan={10}>
+                          <td colSpan={12}>
                             <div className="cmc-harness-drawer">
                               <div className="cmc-harness-drawer__col">
                                 <div className="cmc-harness-drawer__head">

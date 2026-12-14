@@ -106,6 +106,36 @@ const GLOSSARY: Array<{ term: string; category: string; definition: string }> = 
     definition:
       'Efficiency Leaders sustain >=78% verified ship rates with disciplined token budgets; Spend Traps fall below 55% verified ship or exceed 30 friction events per 100 turns.',
   },
+  {
+    term: 'Harness Orchestration Time (Plumbing)',
+    category: 'Harness Telemetry',
+    definition:
+      'Harness-controlled overhead per turn (dispatch, scheduling, context assembly, tool execution, CAS checkpointing) — strictly isolated from upstream provider inference latency and human approval wait.',
+  },
+  {
+    term: 'Time to Dispatch',
+    category: 'Harness Telemetry',
+    definition:
+      'Scheduling and routing efficiency: elapsed milliseconds from turn intake (or prior tool completion) until the outbound provider request leaves the harness.',
+  },
+  {
+    term: 'Provider Response Latency (Water Heater)',
+    category: 'Harness Telemetry',
+    definition:
+      'External upstream inference behavior across rounds (queue, prefill, streaming delivery, and 429/5xx backoff). TTFT is strictly scoped here as a context-stratified provider diagnostic rather than a headline harness metric.',
+  },
+  {
+    term: 'Quality-Adjusted Throughput (QAT)',
+    category: 'Harness Telemetry',
+    definition:
+      'Useful, runtime-verified work completed per active execution hour (Verified Ships/hr, Verified Lines/min, vTOK/s). Excludes failed runs, CAS rollbacks, failed CI gates, and idle human approval wait.',
+  },
+  {
+    term: 'Controlled Plumbing Speedup (×)',
+    category: 'Harness Telemetry',
+    definition:
+      'Weighted geometric mean of orchestration speedup against peer harnesses matched on identical (provider, model, prompt context bucket) cohorts — proving architectural harness gains without conflating upstream model speed.',
+  },
 ];
 
 export function MethodologyClient() {
@@ -204,7 +234,14 @@ Velocity = ShipRate(35) + KVCache(20) + Speed(20) + DAGParallel(15) + Hygiene(10
 InversionDelta = Rank(RawTokenVolume) - Rank(VerifiedTokenCap)
 
 # 4. Exchange Trust Score (65-Provider Factory)
-ExchangeScore = TurnWeightedVelocity × 0.94 + min(ActiveModels / 5, 1) × 6.0`}</pre>
+ExchangeScore = TurnWeightedVelocity × 0.94 + min(ActiveModels / 5, 1) × 6.0
+
+# 5. Plumbing vs. Water Heater Attribution (Disjoint Turn Waterfall)
+Duration_E2E = Orchestration(Plumbing) + ProviderWait(External) + ApprovalWait(Human)
+ActiveTime   = Duration_E2E - ApprovalWait
+PlumbingScore = ShipRate(35) + KVCache(25) + PlumbingSpeed(25) + LowWaste(15)
+QAT_ShipsHr  = VerifiedShippedTurns / sum(ActiveHours)
+ControlledPlumbingSpeedup = exp(weighted_mean(ln(FleetOrch_p50 / HarnessOrch_p50)))`}</pre>
             <div className="cmc-plate__foot" style={{ marginTop: 8 }}>
               <span>
                 Live Verified Cap <strong>{formatCompactTokens(data.global.total_verified_token_cap)} vTOK</strong>

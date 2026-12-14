@@ -123,6 +123,35 @@ test("D1 migration 0009_creditwatch_ratings_agency.sql defines provider ratings,
   assert.match(sql, /CW-METH-2026\.1/);
 });
 
+test("D1 migration 0010_user_session_telemetry_insights.sql defines personal sessions, daily squares, error codes, and crash events", () => {
+  const sql = fs.readFileSync(
+    path.resolve("cloudflare/migrations/0010_user_session_telemetry_insights.sql"),
+    "utf8"
+  );
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS user_telemetry_sessions/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS user_daily_activity/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS user_error_code_diagnostics/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS session_crash_events/);
+  assert.match(sql, /idx_user_telemetry_sessions_crashes/);
+  assert.match(sql, /idx_user_daily_activity_account_day/);
+  assert.match(sql, /idx_user_error_codes_account_status/);
+  assert.match(sql, /idx_session_crash_events_account_stage/);
+});
+
+test("D1 migration 0011_harness_plumbing_telemetry.sql extends harness rollups and adds controlled cohort rollups", () => {
+  const sql = fs.readFileSync(
+    path.resolve("cloudflare/migrations/0011_harness_plumbing_telemetry.sql"),
+    "utf8"
+  );
+  assert.match(sql, /ADD COLUMN measured_waterfall_turns/);
+  assert.match(sql, /ADD COLUMN total_orchestration_ms/);
+  assert.match(sql, /ADD COLUMN total_dispatch_ms/);
+  assert.match(sql, /ADD COLUMN total_provider_wait_ms/);
+  assert.match(sql, /ADD COLUMN total_active_ms/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS telemetry_harness_cohort_rollups/);
+  assert.match(sql, /idx_harness_cohort_lookup/);
+});
+
 test("worker_d1_edge_read serves GLXB shards & schedule fallback directly from D1 with ETag 304", async () => {
   const { tryEdgeReadGlxbShardsFromD1, tryEdgeReadScheduleFromD1 } = await import(
     "../src/worker_d1_edge_read.ts"

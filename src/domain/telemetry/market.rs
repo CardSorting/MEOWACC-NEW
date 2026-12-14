@@ -404,6 +404,115 @@ pub struct ProviderExchangeEntry {
     pub catalog_model_ids: Vec<String>,
 }
 
+/// Prompt context-length stratification cell showing how provider prefill scales with
+/// context size while harness plumbing (dispatch & orchestration) stays isolated.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HarnessContextBucketSummary {
+    pub bucket: String,
+    pub label: String,
+    pub turns: u64,
+    pub measured_waterfall_turns: u64,
+    pub orchestration_p50_ms: Option<u64>,
+    pub dispatch_p50_ms: Option<u64>,
+    pub provider_wait_p50_ms: Option<u64>,
+    pub provider_ttft_p50_ms: Option<u64>,
+    pub e2e_p50_ms: u64,
+    pub kv_cache_hit_rate: f64,
+    pub qat_verified_ships_per_active_hour: f64,
+}
+
+/// Six-measurement Plumbing vs. Water Heater attribution separating harness-controlled
+/// orchestration & dispatch overhead from external provider inference latency,
+/// end-to-end UX completion, raw throughput, and quality-adjusted throughput (QAT).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HarnessLatencyAttribution {
+    // Measurement coverage & honesty
+    pub measured_waterfall_turns: u64,
+    pub partial_split_turns: u64,
+    pub e2e_only_turns: u64,
+    pub timing_coverage_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waterfall_residual_pct: Option<f64>,
+    pub attribution_confidence: String,
+
+    // 1. Harness orchestration time (your system's overhead — the plumbing)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestration_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestration_p95_ms: Option<u64>,
+    /// Pure harness control overhead excluding external repo commands (`tool_exec_ms`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_control_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_exec_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cas_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestration_share_pct: Option<f64>,
+
+    // 2. Time to dispatch (scheduling & routing efficiency)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_p95_ms: Option<u64>,
+
+    // 3. Provider response latency (external inference behavior — the water heater)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_wait_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_wait_p95_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_per_round_p50_ms: Option<u64>,
+    /// Scoped strictly as a provider prefill/queue diagnostic — never a headline harness score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_ttft_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_stream_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_output_tps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_wait_share_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backoff_wait_share_pct: Option<f64>,
+    pub avg_llm_rounds: f64,
+
+    // 4. End-to-end completion (actual user experience — what comes out of the faucet)
+    pub e2e_p50_ms: u64,
+    pub e2e_p90_ms: u64,
+    pub e2e_p95_ms: u64,
+    pub e2e_p99_ms: u64,
+    pub active_p50_ms: u64,
+    pub active_p95_ms: u64,
+    pub tail_jitter_ratio: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_wait_share_pct: Option<f64>,
+    pub total_active_ms: u64,
+
+    // 5. Throughput (work completed per unit active time)
+    pub turns_per_active_hour: f64,
+    pub tokens_per_active_sec: f64,
+    pub tools_per_active_min: f64,
+
+    // 6. Quality-adjusted throughput (useful, runtime-verified work per unit active time)
+    pub qat_verified_ships_per_active_hour: f64,
+    pub qat_verified_lines_per_active_min: f64,
+    pub qat_vtok_per_active_sec: f64,
+
+    // Controlled plumbing isolation (holding provider x model x context_bucket constant)
+    pub plumbing_score: f64,
+    pub matched_cohorts_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plumbing_speedup_vs_fleet: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_speedup_vs_fleet: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qat_multiplier_vs_fleet: Option<f64>,
+
+    // Context-length stratification (isolates upstream prefill scaling from harness plumbing)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_buckets: Vec<HarnessContextBucketSummary>,
+}
+
 /// Top canonical model observed within a specific AI coding harness.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HarnessTopModel {
@@ -434,6 +543,8 @@ pub struct HarnessProviderShare {
     pub avg_kv_cache_hit_rate: f64,
     pub median_p50_ms: u64,
     pub unique_models_count: usize,
+    #[serde(default)]
+    pub attribution: HarnessLatencyAttribution,
 }
 
 /// Granular `(Provider, Model)` pairing observed inside a specific AI coding harness.
@@ -472,6 +583,8 @@ pub struct HarnessProviderModelPair {
     #[serde(default)]
     pub billing_mode: String,
     pub verified_lines_changed: u64,
+    #[serde(default)]
+    pub attribution: HarnessLatencyAttribution,
 }
 
 /// AI Coding Harness ecosystem leaderboard entry (e.g. HEAV3NS-CODE, Claude Code, Cursor, Codex CLI).
@@ -552,6 +665,8 @@ pub struct MarketHarnessSummary {
     pub first_seen_at_ms: Option<u64>,
     #[serde(default)]
     pub last_seen_at_ms: Option<u64>,
+    #[serde(default)]
+    pub attribution: HarnessLatencyAttribution,
 }
 
 pub const MARKET_HARNESS_TRENDS_SCHEMA_V1: &str = "meowacc.market.harness_trends/v1";

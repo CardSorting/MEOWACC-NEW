@@ -69,6 +69,9 @@ export function AccountPageClient() {
         <div className="acct-top">
           <h1>Workspaces &amp; identity.</h1>
           <div className="acct-top__actions">
+            <Link href="/account/insights" className="acct-action-btn">
+              Usage &amp; Insights
+            </Link>
             <Link href="/account/tokens" className="acct-action-btn">
               API Tokens
             </Link>
@@ -146,6 +149,17 @@ export function AccountPageClient() {
               </div>
 
               <div className="acct-launchpad">
+                <Link href="/account/insights" className="acct-launch-item">
+                  <span className="acct-launch-item__title">My Usage &amp; Insights →</span>
+                  <span className="acct-launch-item__sub">
+                    Activity squares, time spent per session, token &amp; cache savings, crash map,
+                    and error-code fixes.
+                  </span>
+                  <span className="acct-launch-item__spec">
+                    PERSONAL ANALYTICS · MEOWACC.ACCOUNT.INSIGHTS/V1
+                  </span>
+                </Link>
+
                 <Link href="/ops" className="acct-launch-item">
                   <span className="acct-launch-item__title">Intelligence Ops →</span>
                   <span className="acct-launch-item__sub">
@@ -153,16 +167,6 @@ export function AccountPageClient() {
                   </span>
                   <span className="acct-launch-item__spec">
                     {activeWs ? activeWs.name : 'Workspace'} · {account.settings.default_accounting_period}
-                  </span>
-                </Link>
-
-                <Link href="/rankings" className="acct-launch-item">
-                  <span className="acct-launch-item__title">Velocity Rankings →</span>
-                  <span className="acct-launch-item__sub">
-                    24h/7d live tape, blended org routing frontier, and weekly drift alerts.
-                  </span>
-                  <span className="acct-launch-item__spec">
-                    DEFAULT LENS · {account.settings.default_rankings_lens.toUpperCase()}
                   </span>
                 </Link>
 

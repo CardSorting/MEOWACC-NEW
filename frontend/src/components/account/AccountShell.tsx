@@ -5,16 +5,24 @@ import Link from 'next/link';
 import type { AuthSessionState } from '@/auth/types';
 import { CommandPalette } from '@/components/ops/CommandPalette';
 
-export type AccountSection = 'workspaces' | 'billing' | 'tokens' | 'sessions' | 'settings';
+export type AccountSection =
+  | 'workspaces'
+  | 'insights'
+  | 'billing'
+  | 'tokens'
+  | 'sessions'
+  | 'settings';
 
 export function AccountShell({
   current,
   mode,
   session,
+  openErrorsBadge = 0,
 }: {
   current: AccountSection;
   mode: 'loading' | 'live' | 'offline';
   session: AuthSessionState;
+  openErrorsBadge?: number;
 }) {
   const activeWs =
     session.workspaces.find((w) => w.org_id === session.active_org_id) ??
@@ -35,7 +43,11 @@ export function AccountShell({
             </span>
             <span className="ws-context-meta">
               {activeWs ? `${activeWs.name} · ${activeWs.cost_center_code}` : 'Not signed in'} ·{' '}
-              {mode === 'live' ? 'LIVE SESSION' : mode === 'loading' ? 'CONNECTING' : 'SIGN IN REQUIRED'}
+              {mode === 'loading'
+                ? 'CONNECTING'
+                : mode === 'live' && session.authenticated
+                  ? 'LIVE SESSION'
+                  : 'SIGN IN REQUIRED'}
             </span>
           </div>
 
@@ -65,6 +77,17 @@ export function AccountShell({
         <nav className="ws-subnav" aria-label="Account sections">
           <Link href="/account" aria-current={current === 'workspaces' ? 'page' : undefined}>
             Workspaces
+          </Link>
+          <Link href="/account/insights" aria-current={current === 'insights' ? 'page' : undefined}>
+            Usage &amp; Insights
+            {openErrorsBadge > 0 && (
+              <span
+                className="ws-subnav__badge"
+                title={`${openErrorsBadge} error code${openErrorsBadge === 1 ? '' : 's'} to address`}
+              >
+                {openErrorsBadge}
+              </span>
+            )}
           </Link>
           <Link href="/account/billing" aria-current={current === 'billing' ? 'page' : undefined}>
             Billing &amp; Plans

@@ -1,5 +1,6 @@
 // [LAYER: CORE]
-//! AI Coding Harness leaderboard & bidirectional Harness x Provider x Model matrix.
+//! AI Coding Harness leaderboard, 6-measurement Plumbing vs. Water Heater attribution,
+//! HDR percentile histograms, and controlled same-provider cohort normalization.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -7,10 +8,14 @@ use crate::core::telemetry::kernel::TelemetryKernel;
 use crate::core::telemetry::market::{select_adaptive_chart_series, BucketAccum};
 use crate::domain::{
     canonical_model_display_name, canonical_model_slug, derive_model_ticker,
-    global_ranking_harness_factory, BillingKind, HarnessProviderModelPair, HarnessProviderShare,
-    HarnessTopModel, MarketHarnessSummary, MarketHarnessesResponse, RankingWindow, TelemetryEvent,
+    global_ranking_harness_factory, BillingKind, ContextLengthBucket, HarnessContextBucketSummary,
+    HarnessLatencyAttribution, HarnessProviderModelPair, HarnessProviderShare, HarnessTopModel,
+    MarketHarnessSummary, MarketHarnessesResponse, RankingWindow, TelemetryEvent, TimingPrecision,
     TurnOutcome,
 };
+use crate::plumbing::HdrHistogram;
+
+type CohortKey = (String, String, ContextLengthBucket);
 
 impl TelemetryKernel {
     /// Returns the dedicated `/api/market/v1/harnesses` ecosystem leaderboard powered by `RankingHarnessFactory`.
@@ -48,6 +53,416 @@ impl TelemetryKernel {
     }
 }
 
+/// Fixed-memory HDR accumulator for all 6 Plumbing vs. Provider measurements.
+#[derive(Default)]
+struct AttributionAccum {
+    turns: u64,
+    completed_turns: u64,
+    failed_or_undone: u64,
+    measured_waterfall_turns: u64,
+    partial_split_turns: u64,
+    e2e_only_turns: u64,
+
+    e2e_hist: HdrHistogram,
+    active_hist: HdrHistogram,
+    orchestration_hist: HdrHistogram,
+    harness_control_hist: HdrHistogram,
+    dispatch_hist: HdrHistogram,
+    tool_exec_hist: HdrHistogram,
+    cas_hist: HdrHistogram,
+    provider_wait_hist: HdrHistogram,
+    provider_per_round_hist: HdrHistogram,
+    provider_ttft_hist: HdrHistogram,
+    provider_stream_hist: HdrHistogram,
+
+    total_duration_ms: u64,
+    total_active_ms: u64,
+    split_active_ms: u64,
+    total_orchestration_ms: u64,
+    total_provider_wait_ms: u64,
+    total_backoff_wait_ms: u64,
+    total_approval_wait_ms: u64,
+    total_dark_time_residual_ms: u64,
+    dark_time_active_ms: u64,
+
+    total_llm_rounds: u64,
+    total_tools_run: u64,
+    total_stream_ms: u64,
+    total_stream_completion_tokens: u64,
+
+    total_prompt_tokens: u64,
+    total_cached_tokens: u64,
+    total_completion_tokens: u64,
+    verified_lines_changed: u64,
+}
+
+impl AttributionAccum {
+    fn record(&mut self, ev: &TelemetryEvent, shipped: bool, ev_lines: u64) {
+        let timing = ev.resolved_timing();
+        self.turns = self.turns.saturating_add(1);
+        if shipped {
+            self.completed_turns = self.completed_turns.saturating_add(1);
+            self.verified_lines_changed = self.verified_lines_changed.saturating_add(ev_lines);
+        } else {
+            self.failed_or_undone = self.failed_or_undone.saturating_add(1);
+        }
+
+        match timing.precision {
+            TimingPrecision::FullWaterfall => {
+                self.measured_waterfall_turns = self.measured_waterfall_turns.saturating_add(1);
+            }
+            TimingPrecision::PartialSplit => {
+                self.partial_split_turns = self.partial_split_turns.saturating_add(1);
+            }
+            TimingPrecision::E2eOnly | TimingPrecision::Unspecified => {
+                self.e2e_only_turns = self.e2e_only_turns.saturating_add(1);
+            }
+        }
+
+        if timing.duration_ms > 0 {
+            self.e2e_hist.record(timing.duration_ms);
+            self.total_duration_ms = self.total_duration_ms.saturating_add(timing.duration_ms);
+        }
+        if timing.active_ms > 0 {
+            self.active_hist.record(timing.active_ms);
+            self.total_active_ms = self.total_active_ms.saturating_add(timing.active_ms);
+        }
+        self.total_approval_wait_ms = self
+            .total_approval_wait_ms
+            .saturating_add(timing.approval_wait_ms);
+        self.total_backoff_wait_ms = self
+            .total_backoff_wait_ms
+            .saturating_add(timing.backoff_wait_ms);
+
+        if let Some(ttft) = timing.ttft_ms {
+            if ttft > 0 {
+                self.provider_ttft_hist.record(ttft);
+            }
+        }
+
+        if timing.precision.has_split() {
+            self.split_active_ms = self.split_active_ms.saturating_add(timing.active_ms);
+            if let Some(orch) = timing.orchestration_ms {
+                self.orchestration_hist.record(orch);
+                self.total_orchestration_ms = self.total_orchestration_ms.saturating_add(orch);
+            }
+            if let Some(ctrl) = timing.harness_control_ms {
+                self.harness_control_hist.record(ctrl);
+            }
+            if let Some(disp) = timing.dispatch_ms {
+                self.dispatch_hist.record(disp);
+            }
+            if let Some(te) = timing.tool_exec_ms {
+                self.tool_exec_hist.record(te);
+            }
+            if let Some(cm) = timing.cas_ms {
+                self.cas_hist.record(cm);
+            }
+            if let Some(pw) = timing.provider_wait_ms {
+                self.provider_wait_hist.record(pw);
+                self.total_provider_wait_ms = self.total_provider_wait_ms.saturating_add(pw);
+            }
+            if let Some(pr) = timing.provider_per_round_ms {
+                self.provider_per_round_hist.record(pr);
+            }
+            if let Some(stream_ms) = timing.provider_stream_ms {
+                if stream_ms > 0 {
+                    self.provider_stream_hist.record(stream_ms);
+                    self.total_stream_ms = self.total_stream_ms.saturating_add(stream_ms);
+                    self.total_stream_completion_tokens = self
+                        .total_stream_completion_tokens
+                        .saturating_add(ev.tokens.completion_tokens);
+                }
+            }
+            if let Some(res) = timing.dark_time_residual_ms {
+                self.total_dark_time_residual_ms =
+                    self.total_dark_time_residual_ms.saturating_add(res);
+                self.dark_time_active_ms =
+                    self.dark_time_active_ms.saturating_add(timing.active_ms);
+            }
+        }
+
+        self.total_llm_rounds = self
+            .total_llm_rounds
+            .saturating_add(ev.execution.llm_rounds as u64);
+        self.total_tools_run = self.total_tools_run.saturating_add(ev.dag.tools_run as u64);
+
+        let cached = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
+        self.total_prompt_tokens = self
+            .total_prompt_tokens
+            .saturating_add(ev.tokens.prompt_tokens);
+        self.total_cached_tokens = self.total_cached_tokens.saturating_add(cached);
+        self.total_completion_tokens = self
+            .total_completion_tokens
+            .saturating_add(ev.tokens.completion_tokens);
+    }
+
+    fn qat_ships_per_active_hour(&self) -> f64 {
+        if self.total_active_ms == 0 || self.completed_turns == 0 {
+            return 0.0;
+        }
+        let active_hours = (self.total_active_ms as f64) / 3_600_000.0;
+        round1((self.completed_turns as f64) / active_hours)
+    }
+
+    fn build(
+        &self,
+        verified_token_cap: u64,
+        cohort_norm: Option<&ControlledCohortResult>,
+        context_buckets: Vec<HarnessContextBucketSummary>,
+    ) -> HarnessLatencyAttribution {
+        let split_turns = self
+            .measured_waterfall_turns
+            .saturating_add(self.partial_split_turns);
+        let timing_coverage_pct = if self.turns > 0 {
+            round1((split_turns as f64 / self.turns as f64) * 100.0)
+        } else {
+            0.0
+        };
+        let attribution_confidence = if self.turns == 0 {
+            "none"
+        } else if self.measured_waterfall_turns >= 10 && timing_coverage_pct >= 80.0 {
+            "high"
+        } else if split_turns >= 5 && timing_coverage_pct >= 40.0 {
+            "moderate"
+        } else if split_turns > 0 {
+            "low"
+        } else {
+            "e2e_only"
+        }
+        .to_string();
+
+        let waterfall_residual_pct = if self.dark_time_active_ms > 0 {
+            Some(round1(
+                ((self.total_dark_time_residual_ms as f64 / self.dark_time_active_ms as f64)
+                    * 100.0)
+                    .clamp(0.0, 100.0),
+            ))
+        } else {
+            None
+        };
+
+        let orchestration_p50_ms =
+            (self.orchestration_hist.count() > 0).then(|| self.orchestration_hist.percentile(50.0));
+        let orchestration_p95_ms =
+            (self.orchestration_hist.count() > 0).then(|| self.orchestration_hist.percentile(95.0));
+        let harness_control_p50_ms = (self.harness_control_hist.count() > 0)
+            .then(|| self.harness_control_hist.percentile(50.0));
+        let tool_exec_p50_ms =
+            (self.tool_exec_hist.count() > 0).then(|| self.tool_exec_hist.percentile(50.0));
+        let cas_p50_ms = (self.cas_hist.count() > 0).then(|| self.cas_hist.percentile(50.0));
+        let orchestration_share_pct = if self.split_active_ms > 0 {
+            Some(round1(
+                ((self.total_orchestration_ms as f64 / self.split_active_ms as f64) * 100.0)
+                    .clamp(0.0, 100.0),
+            ))
+        } else {
+            None
+        };
+
+        let dispatch_p50_ms =
+            (self.dispatch_hist.count() > 0).then(|| self.dispatch_hist.percentile(50.0));
+        let dispatch_p95_ms =
+            (self.dispatch_hist.count() > 0).then(|| self.dispatch_hist.percentile(95.0));
+
+        let provider_wait_p50_ms =
+            (self.provider_wait_hist.count() > 0).then(|| self.provider_wait_hist.percentile(50.0));
+        let provider_wait_p95_ms =
+            (self.provider_wait_hist.count() > 0).then(|| self.provider_wait_hist.percentile(95.0));
+        let provider_per_round_p50_ms = (self.provider_per_round_hist.count() > 0)
+            .then(|| self.provider_per_round_hist.percentile(50.0));
+        let provider_ttft_p50_ms =
+            (self.provider_ttft_hist.count() > 0).then(|| self.provider_ttft_hist.percentile(50.0));
+        let provider_stream_p50_ms = (self.provider_stream_hist.count() > 0)
+            .then(|| self.provider_stream_hist.percentile(50.0));
+        let provider_output_tps =
+            if self.total_stream_ms > 0 && self.total_stream_completion_tokens > 0 {
+                Some(round1(
+                    (self.total_stream_completion_tokens as f64)
+                        / (self.total_stream_ms as f64 / 1000.0),
+                ))
+            } else {
+                None
+            };
+        let provider_wait_share_pct = if self.split_active_ms > 0 {
+            Some(round1(
+                ((self.total_provider_wait_ms as f64 / self.split_active_ms as f64) * 100.0)
+                    .clamp(0.0, 100.0),
+            ))
+        } else {
+            None
+        };
+        let backoff_wait_share_pct = if self.total_active_ms > 0 && self.total_backoff_wait_ms > 0 {
+            Some(round1(
+                ((self.total_backoff_wait_ms as f64 / self.total_active_ms as f64) * 100.0)
+                    .clamp(0.0, 100.0),
+            ))
+        } else if split_turns > 0 {
+            Some(0.0)
+        } else {
+            None
+        };
+        let avg_llm_rounds = if self.turns > 0 {
+            round2(self.total_llm_rounds as f64 / self.turns as f64)
+        } else {
+            0.0
+        };
+
+        let e2e_snap = self.e2e_hist.snapshot();
+        let active_snap = self.active_hist.snapshot();
+        let tail_jitter_ratio = if e2e_snap.p50_ms > 0 {
+            round2(e2e_snap.p95_ms as f64 / e2e_snap.p50_ms as f64)
+        } else {
+            1.0
+        };
+        let approval_wait_share_pct =
+            if self.total_duration_ms > 0 && (self.total_approval_wait_ms > 0 || split_turns > 0) {
+                Some(round1(
+                    ((self.total_approval_wait_ms as f64 / self.total_duration_ms as f64) * 100.0)
+                        .clamp(0.0, 100.0),
+                ))
+            } else {
+                None
+            };
+
+        let active_secs = (self.total_active_ms as f64) / 1000.0;
+        let active_mins = active_secs / 60.0;
+        let active_hours = active_secs / 3600.0;
+        let raw_tokens = self
+            .total_prompt_tokens
+            .saturating_add(self.total_completion_tokens);
+
+        let turns_per_active_hour = if active_hours > 0.0 {
+            round1(self.turns as f64 / active_hours)
+        } else {
+            0.0
+        };
+        let tokens_per_active_sec = if active_secs > 0.0 {
+            round1(raw_tokens as f64 / active_secs)
+        } else {
+            0.0
+        };
+        let tools_per_active_min = if active_mins > 0.0 {
+            round2(self.total_tools_run as f64 / active_mins)
+        } else {
+            0.0
+        };
+
+        let qat_verified_ships_per_active_hour = self.qat_ships_per_active_hour();
+        let qat_verified_lines_per_active_min = if active_mins > 0.0 {
+            round1(self.verified_lines_changed as f64 / active_mins)
+        } else {
+            0.0
+        };
+        let qat_vtok_per_active_sec = if active_secs > 0.0 {
+            round1(verified_token_cap as f64 / active_secs)
+        } else {
+            0.0
+        };
+
+        let ship_rate = if self.turns > 0 {
+            self.completed_turns as f64 / self.turns as f64
+        } else {
+            0.0
+        };
+        let cache_rate = if self.total_prompt_tokens > 0 {
+            self.total_cached_tokens as f64 / self.total_prompt_tokens as f64
+        } else {
+            0.0
+        };
+        let waste_rate = if self.turns > 0 {
+            (self.failed_or_undone as f64 / self.turns as f64).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+
+        // Plumbing score: strictly measures harness-controlled execution efficiency (zero penalty for provider speed).
+        let plumbing_speed_pts = match (orchestration_p50_ms, dispatch_p50_ms) {
+            (Some(orch), Some(disp)) => {
+                let orch_eff = 1.0 / (1.0 + (orch as f64) / 2_500.0);
+                let disp_eff = 1.0 / (1.0 + (disp as f64) / 500.0);
+                25.0 * (0.65 * orch_eff + 0.35 * disp_eff)
+            }
+            (Some(orch), None) => 25.0 / (1.0 + (orch as f64) / 2_500.0),
+            (None, Some(disp)) => 25.0 / (1.0 + (disp as f64) / 500.0),
+            (None, None) => 12.5, // neutral unmeasured prior for e2e_only harnesses
+        };
+        let plumbing_score = if self.turns > 0 {
+            round1(
+                (35.0 * ship_rate
+                    + 25.0 * cache_rate
+                    + plumbing_speed_pts
+                    + 15.0 * (1.0 - waste_rate))
+                    .clamp(0.0, 100.0),
+            )
+        } else {
+            0.0
+        };
+
+        HarnessLatencyAttribution {
+            measured_waterfall_turns: self.measured_waterfall_turns,
+            partial_split_turns: self.partial_split_turns,
+            e2e_only_turns: self.e2e_only_turns,
+            timing_coverage_pct,
+            waterfall_residual_pct,
+            attribution_confidence,
+            orchestration_p50_ms,
+            orchestration_p95_ms,
+            harness_control_p50_ms,
+            tool_exec_p50_ms,
+            cas_p50_ms,
+            orchestration_share_pct,
+            dispatch_p50_ms,
+            dispatch_p95_ms,
+            provider_wait_p50_ms,
+            provider_wait_p95_ms,
+            provider_per_round_p50_ms,
+            provider_ttft_p50_ms,
+            provider_stream_p50_ms,
+            provider_output_tps,
+            provider_wait_share_pct,
+            backoff_wait_share_pct,
+            avg_llm_rounds,
+            e2e_p50_ms: e2e_snap.p50_ms,
+            e2e_p90_ms: e2e_snap.p90_ms,
+            e2e_p95_ms: e2e_snap.p95_ms,
+            e2e_p99_ms: e2e_snap.p99_ms,
+            active_p50_ms: active_snap.p50_ms,
+            active_p95_ms: active_snap.p95_ms,
+            tail_jitter_ratio,
+            approval_wait_share_pct,
+            total_active_ms: self.total_active_ms,
+            turns_per_active_hour,
+            tokens_per_active_sec,
+            tools_per_active_min,
+            qat_verified_ships_per_active_hour,
+            qat_verified_lines_per_active_min,
+            qat_vtok_per_active_sec,
+            plumbing_score,
+            matched_cohorts_count: cohort_norm.map_or(0, |c| c.matched_cohorts_count),
+            plumbing_speedup_vs_fleet: cohort_norm.and_then(|c| c.plumbing_speedup_vs_fleet),
+            dispatch_speedup_vs_fleet: cohort_norm.and_then(|c| c.dispatch_speedup_vs_fleet),
+            qat_multiplier_vs_fleet: cohort_norm.and_then(|c| c.qat_multiplier_vs_fleet),
+            context_buckets,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ControlledCohortResult {
+    matched_cohorts_count: usize,
+    plumbing_speedup_vs_fleet: Option<f64>,
+    dispatch_speedup_vs_fleet: Option<f64>,
+    qat_multiplier_vs_fleet: Option<f64>,
+}
+
+struct CohortBaseline {
+    peer_count: usize,
+    median_orch_ms: Option<f64>,
+    median_dispatch_ms: Option<f64>,
+    median_qat_ships_per_hr: Option<f64>,
+}
+
 #[derive(Default)]
 struct HarnessProviderAccum {
     display_name: String,
@@ -59,7 +474,7 @@ struct HarnessProviderAccum {
     prompt_tokens: u64,
     cached_tokens: u64,
     completion_tokens: u64,
-    durations_ms: Vec<u64>,
+    attribution: AttributionAccum,
     model_slugs: BTreeSet<String>,
 }
 
@@ -83,7 +498,7 @@ struct HarnessPairAccum {
     metered_turns: u64,
     local_turns: u64,
     subscription_turns: u64,
-    durations_ms: Vec<u64>,
+    attribution: AttributionAccum,
 }
 
 #[derive(Default)]
@@ -101,7 +516,9 @@ struct HarnessAccum {
     local_turns: u64,
     subscription_turns: u64,
     telemetry_channels: BTreeSet<String>,
-    durations_ms: Vec<u64>,
+    attribution: AttributionAccum,
+    context_buckets: BTreeMap<ContextLengthBucket, AttributionAccum>,
+    cohorts: HashMap<CohortKey, AttributionAccum>,
     providers: HashMap<String, HarnessProviderAccum>,
     pairs: HashMap<(String, String), HarnessPairAccum>,
     day_buckets: BTreeMap<u64, BucketAccum>,
@@ -112,6 +529,33 @@ struct HarnessAccum {
     auto_classified_turns: u64,
     first_seen_at_ms: Option<u64>,
     last_seen_at_ms: Option<u64>,
+}
+
+fn round1(v: f64) -> f64 {
+    if !v.is_finite() {
+        return 0.0;
+    }
+    (v * 10.0).round() / 10.0
+}
+
+fn round2(v: f64) -> f64 {
+    if !v.is_finite() {
+        return 0.0;
+    }
+    (v * 100.0).round() / 100.0
+}
+
+fn median_f64(vals: &mut [f64]) -> Option<f64> {
+    if vals.is_empty() {
+        return None;
+    }
+    vals.sort_by(|a, b| a.total_cmp(b));
+    let mid = vals.len() / 2;
+    if vals.len() % 2 == 1 {
+        Some(vals[mid])
+    } else {
+        Some((vals[mid - 1] + vals[mid]) / 2.0)
+    }
 }
 
 pub(super) fn detect_event_telemetry_channel(ev: &TelemetryEvent) -> &'static str {
@@ -166,12 +610,194 @@ fn compute_cost_per_turn_usd(
     }
 }
 
-fn percentile_u64(sorted: &[u64], pct: f64) -> u64 {
-    if sorted.is_empty() {
-        return 0;
+/// Computes fleet-wide median baselines per `(provider, model_slug, context_bucket)` across
+/// distinct harnesses so every plumbing speedup multiplier holds upstream inference constant.
+fn build_cohort_baselines(
+    grouped: &HashMap<String, HarnessAccum>,
+) -> HashMap<CohortKey, CohortBaseline> {
+    let mut orch_samples: HashMap<CohortKey, Vec<f64>> = HashMap::new();
+    let mut disp_samples: HashMap<CohortKey, Vec<f64>> = HashMap::new();
+    let mut qat_samples: HashMap<CohortKey, Vec<f64>> = HashMap::new();
+    let mut peer_counts: HashMap<CohortKey, usize> = HashMap::new();
+
+    for acc in grouped.values() {
+        for (key, cell) in &acc.cohorts {
+            *peer_counts.entry(key.clone()).or_insert(0) += 1;
+            if cell.orchestration_hist.count() > 0 {
+                let p50 = (cell.orchestration_hist.percentile(50.0) as f64).max(1.0);
+                orch_samples.entry(key.clone()).or_default().push(p50);
+            }
+            if cell.dispatch_hist.count() > 0 {
+                let p50 = (cell.dispatch_hist.percentile(50.0) as f64).max(1.0);
+                disp_samples.entry(key.clone()).or_default().push(p50);
+            }
+            let qat = cell.qat_ships_per_active_hour();
+            if qat > 0.0 {
+                qat_samples.entry(key.clone()).or_default().push(qat);
+            }
+        }
     }
-    let idx = ((sorted.len().saturating_sub(1) as f64) * pct.clamp(0.0, 1.0)).round() as usize;
-    sorted[idx.min(sorted.len() - 1)]
+
+    let mut baselines = HashMap::new();
+    for (key, count) in peer_counts {
+        if count < 2 {
+            continue;
+        }
+        let median_orch_ms = orch_samples
+            .get_mut(&key)
+            .filter(|v| v.len() >= 2)
+            .and_then(|v| median_f64(v));
+        let median_dispatch_ms = disp_samples
+            .get_mut(&key)
+            .filter(|v| v.len() >= 2)
+            .and_then(|v| median_f64(v));
+        let median_qat_ships_per_hr = qat_samples
+            .get_mut(&key)
+            .filter(|v| v.len() >= 2)
+            .and_then(|v| median_f64(v));
+        if median_orch_ms.is_some()
+            || median_dispatch_ms.is_some()
+            || median_qat_ships_per_hr.is_some()
+        {
+            baselines.insert(
+                key,
+                CohortBaseline {
+                    peer_count: count,
+                    median_orch_ms,
+                    median_dispatch_ms,
+                    median_qat_ships_per_hr,
+                },
+            );
+        }
+    }
+    baselines
+}
+
+/// Weighted geometric mean of multiplicative speedup ratios across matched
+/// `(provider, model, context_bucket)` cells (scale-invariant & symmetric).
+fn compute_controlled_cohort_result(
+    cohorts: &HashMap<CohortKey, AttributionAccum>,
+    baselines: &HashMap<CohortKey, CohortBaseline>,
+) -> ControlledCohortResult {
+    let mut matched = 0usize;
+    let mut orch_log_sum = 0.0_f64;
+    let mut orch_w_sum = 0.0_f64;
+    let mut disp_log_sum = 0.0_f64;
+    let mut disp_w_sum = 0.0_f64;
+    let mut qat_log_sum = 0.0_f64;
+    let mut qat_w_sum = 0.0_f64;
+
+    for (key, cell) in cohorts {
+        let Some(base) = baselines.get(key) else {
+            continue;
+        };
+        if base.peer_count < 2 {
+            continue;
+        }
+        let weight = (1.0 + cell.turns as f64).ln().max(0.5);
+        let mut cell_matched = false;
+
+        if let Some(fleet_orch) = base.median_orch_ms {
+            if cell.orchestration_hist.count() > 0 {
+                let h_orch = (cell.orchestration_hist.percentile(50.0) as f64).max(1.0);
+                if fleet_orch > 0.0 {
+                    orch_log_sum += weight * (fleet_orch / h_orch).ln();
+                    orch_w_sum += weight;
+                    cell_matched = true;
+                }
+            }
+        }
+        if let Some(fleet_disp) = base.median_dispatch_ms {
+            if cell.dispatch_hist.count() > 0 {
+                let h_disp = (cell.dispatch_hist.percentile(50.0) as f64).max(1.0);
+                if fleet_disp > 0.0 {
+                    disp_log_sum += weight * (fleet_disp / h_disp).ln();
+                    disp_w_sum += weight;
+                    cell_matched = true;
+                }
+            }
+        }
+        if let Some(fleet_qat) = base.median_qat_ships_per_hr {
+            let h_qat = cell.qat_ships_per_active_hour();
+            if h_qat > 0.0 && fleet_qat > 0.0 {
+                qat_log_sum += weight * (h_qat / fleet_qat).ln();
+                qat_w_sum += weight;
+                cell_matched = true;
+            }
+        }
+        if cell_matched {
+            matched += 1;
+        }
+    }
+
+    ControlledCohortResult {
+        matched_cohorts_count: matched,
+        plumbing_speedup_vs_fleet: (orch_w_sum > 0.0)
+            .then(|| round2((orch_log_sum / orch_w_sum).exp().clamp(0.01, 500.0))),
+        dispatch_speedup_vs_fleet: (disp_w_sum > 0.0)
+            .then(|| round2((disp_log_sum / disp_w_sum).exp().clamp(0.01, 500.0))),
+        qat_multiplier_vs_fleet: (qat_w_sum > 0.0)
+            .then(|| round2((qat_log_sum / qat_w_sum).exp().clamp(0.01, 500.0))),
+    }
+}
+
+fn build_context_bucket_summaries(
+    buckets: &BTreeMap<ContextLengthBucket, AttributionAccum>,
+) -> Vec<HarnessContextBucketSummary> {
+    ContextLengthBucket::ALL
+        .iter()
+        .filter_map(|b| {
+            let acc = buckets.get(b)?;
+            if acc.turns == 0 {
+                return None;
+            }
+            let kv_cache_hit_rate = if acc.total_prompt_tokens > 0 {
+                acc.total_cached_tokens as f64 / acc.total_prompt_tokens as f64
+            } else {
+                0.0
+            };
+            Some(HarnessContextBucketSummary {
+                bucket: b.as_str().to_string(),
+                label: b.label().to_string(),
+                turns: acc.turns,
+                measured_waterfall_turns: acc
+                    .measured_waterfall_turns
+                    .saturating_add(acc.partial_split_turns),
+                orchestration_p50_ms: (acc.orchestration_hist.count() > 0)
+                    .then(|| acc.orchestration_hist.percentile(50.0)),
+                dispatch_p50_ms: (acc.dispatch_hist.count() > 0)
+                    .then(|| acc.dispatch_hist.percentile(50.0)),
+                provider_wait_p50_ms: (acc.provider_wait_hist.count() > 0)
+                    .then(|| acc.provider_wait_hist.percentile(50.0)),
+                provider_ttft_p50_ms: (acc.provider_ttft_hist.count() > 0)
+                    .then(|| acc.provider_ttft_hist.percentile(50.0)),
+                e2e_p50_ms: acc.e2e_hist.percentile(50.0),
+                kv_cache_hit_rate,
+                qat_verified_ships_per_active_hour: acc.qat_ships_per_active_hour(),
+            })
+        })
+        .collect()
+}
+
+fn compute_blended_speed_factor(attr: &HarnessLatencyAttribution, fallback_p50_ms: u64) -> f64 {
+    let e2e_ms = if attr.active_p50_ms > 0 {
+        attr.active_p50_ms
+    } else {
+        fallback_p50_ms
+    };
+    let e2e_factor = if e2e_ms == 0 {
+        0.5
+    } else {
+        (1.0 / (1.0 + (e2e_ms as f64) / 15_000.0)).clamp(0.05, 1.0)
+    };
+    if attr.timing_coverage_pct >= 25.0 {
+        if let Some(orch_ms) = attr.orchestration_p50_ms {
+            let orch_factor = (1.0 / (1.0 + (orch_ms as f64) / 2_500.0)).clamp(0.05, 1.0);
+            // Weight plumbing speed heavily (70%) when instrumented so slow providers don't mask fast harnesses.
+            return (0.70 * orch_factor + 0.30 * e2e_factor).clamp(0.05, 1.0);
+        }
+    }
+    e2e_factor
 }
 
 pub(super) fn build_market_harnesses(
@@ -258,15 +884,24 @@ pub(super) fn build_market_harnesses(
                 }
             }
         }
-        if ev.execution.duration_ms > 0 {
-            acc.durations_ms.push(ev.execution.duration_ms);
-        }
+
+        let ctx_bucket = ev.context_bucket();
+        acc.attribution.record(ev, shipped, ev_lines);
+        acc.context_buckets
+            .entry(ctx_bucket)
+            .or_default()
+            .record(ev, shipped, ev_lines);
 
         let norm_p = provider_factory.normalize_provider_id(&ev.provider);
         let resolved_m = provider_factory.resolve_model(&norm_p, &ev.model);
         let slug = canonical_model_slug(&resolved_m.model_id);
         let display_name = canonical_model_display_name(&resolved_m.model_display_name);
         let ticker = derive_model_ticker(&norm_p, &resolved_m.model_id);
+
+        acc.cohorts
+            .entry((norm_p.clone(), slug.clone(), ctx_bucket))
+            .or_default()
+            .record(ev, shipped, ev_lines);
 
         let prov_acc =
             acc.providers
@@ -289,9 +924,7 @@ pub(super) fn build_market_harnesses(
         prov_acc.completion_tokens = prov_acc
             .completion_tokens
             .saturating_add(ev.tokens.completion_tokens);
-        if ev.execution.duration_ms > 0 {
-            prov_acc.durations_ms.push(ev.execution.duration_ms);
-        }
+        prov_acc.attribution.record(ev, shipped, ev_lines);
         prov_acc.model_slugs.insert(slug.clone());
 
         let pair_acc = acc
@@ -342,9 +975,7 @@ pub(super) fn build_market_harnesses(
         pair_acc.completion_tokens = pair_acc
             .completion_tokens
             .saturating_add(ev.tokens.completion_tokens);
-        if ev.execution.duration_ms > 0 {
-            pair_acc.durations_ms.push(ev.execution.duration_ms);
-        }
+        pair_acc.attribution.record(ev, shipped, ev_lines);
 
         let day_bucket = (ev.timestamp_ms / (24 * 3_600_000)) * (24 * 3_600_000);
         let hour_bucket = (ev.timestamp_ms / 3_600_000) * 3_600_000;
@@ -362,6 +993,9 @@ pub(super) fn build_market_harnesses(
             None => ev.timestamp_ms,
         });
     }
+
+    // Pass 2: Build controlled fleet baselines per (provider, model_slug, context_bucket)
+    let cohort_baselines = build_cohort_baselines(&grouped);
 
     let mut total_raw_all: u64 = 0;
     let mut total_cap_all: u64 = 0;
@@ -386,6 +1020,7 @@ pub(super) fn build_market_harnesses(
             desc.config_path,
             desc.summary,
             grouped.remove(&desc.id),
+            &cohort_baselines,
         );
         total_raw_all = total_raw_all.saturating_add(entry.raw_token_volume);
         total_cap_all = total_cap_all.saturating_add(entry.verified_token_cap);
@@ -413,6 +1048,7 @@ pub(super) fn build_market_harnesses(
             meta.config_path,
             meta.summary,
             Some(acc),
+            &cohort_baselines,
         );
         total_raw_all = total_raw_all.saturating_add(entry.raw_token_volume);
         total_cap_all = total_cap_all.saturating_add(entry.verified_token_cap);
@@ -471,8 +1107,9 @@ fn materialize_harness_summary(
     config_path: String,
     summary: String,
     acc_opt: Option<HarnessAccum>,
+    cohort_baselines: &HashMap<CohortKey, CohortBaseline>,
 ) -> MarketHarnessSummary {
-    let Some(mut acc) = acc_opt else {
+    let Some(acc) = acc_opt else {
         return MarketHarnessSummary {
             id,
             display_name,
@@ -527,6 +1164,10 @@ fn materialize_harness_summary(
             auto_classified_pct: 0.0,
             first_seen_at_ms: None,
             last_seen_at_ms: None,
+            attribution: HarnessLatencyAttribution {
+                attribution_confidence: "none".to_string(),
+                ..Default::default()
+            },
         };
     };
 
@@ -546,9 +1187,12 @@ fn materialize_harness_summary(
         0.0
     };
 
-    acc.durations_ms.sort_unstable();
-    let median_p50_ms = percentile_u64(&acc.durations_ms, 0.50);
-    let p95_ms = percentile_u64(&acc.durations_ms, 0.95);
+    let cohort_norm = compute_controlled_cohort_result(&acc.cohorts, cohort_baselines);
+    let context_buckets = build_context_bucket_summaries(&acc.context_buckets);
+    let prelim_attr = acc.attribution.build(0, Some(&cohort_norm), Vec::new());
+
+    let median_p50_ms = prelim_attr.e2e_p50_ms;
+    let p95_ms = prelim_attr.e2e_p95_ms;
     let tokens_per_turn = if observed_live {
         raw_token_volume / acc.turns
     } else {
@@ -561,17 +1205,12 @@ fn materialize_harness_summary(
         None
     };
 
-    let speed_factor = if median_p50_ms == 0 {
-        0.5
-    } else {
-        (1.0 - ((median_p50_ms as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
-    };
+    let speed_factor = compute_blended_speed_factor(&prelim_attr, median_p50_ms);
     let velocity_score = if observed_live {
-        (((verified_ship_rate * 55.0 + avg_kv_cache_hit_rate * 25.0 + speed_factor * 20.0)
-            .clamp(0.0, 100.0))
-            * 10.0)
-            .round()
-            / 10.0
+        round1(
+            (verified_ship_rate * 55.0 + avg_kv_cache_hit_rate * 25.0 + speed_factor * 20.0)
+                .clamp(0.0, 100.0),
+        )
     } else {
         0.0
     };
@@ -579,10 +1218,14 @@ fn materialize_harness_summary(
     let verified_token_cap =
         ((raw_token_volume as f64) * verified_ship_rate * vel_mult).round() as u64;
 
+    let attribution =
+        acc.attribution
+            .build(verified_token_cap, Some(&cohort_norm), context_buckets);
+
     let mut provider_breakdown: Vec<HarnessProviderShare> = acc
         .providers
         .into_iter()
-        .map(|(prov_id, mut p)| {
+        .map(|(prov_id, p)| {
             let p_raw = p.prompt_tokens.saturating_add(p.completion_tokens);
             let p_ship = if p.turns > 0 {
                 p.completed_turns as f64 / p.turns as f64
@@ -594,15 +1237,12 @@ fn materialize_harness_summary(
             } else {
                 0.0
             };
-            p.durations_ms.sort_unstable();
-            let p_p50 = percentile_u64(&p.durations_ms, 0.50);
-            let p_speed = if p_p50 == 0 {
-                0.5
-            } else {
-                (1.0 - ((p_p50 as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
-            };
+            let p_prelim = p.attribution.build(0, None, Vec::new());
+            let p_p50 = p_prelim.e2e_p50_ms;
+            let p_speed = compute_blended_speed_factor(&p_prelim, p_p50);
             let p_vel = (p_ship * 55.0 + p_cache * 25.0 + p_speed * 20.0).clamp(0.0, 100.0);
             let p_cap = ((p_raw as f64) * p_ship * (0.5 + 0.5 * (p_vel / 100.0))).round() as u64;
+            let p_attr = p.attribution.build(p_cap, None, Vec::new());
             let p_share = if raw_token_volume > 0 {
                 ((p_raw as f64 / raw_token_volume as f64) * 1000.0).round() / 10.0
             } else {
@@ -623,6 +1263,7 @@ fn materialize_harness_summary(
                 avg_kv_cache_hit_rate: p_cache,
                 median_p50_ms: p_p50,
                 unique_models_count: p.model_slugs.len(),
+                attribution: p_attr,
             }
         })
         .collect();
@@ -643,7 +1284,7 @@ fn materialize_harness_summary(
     let mut provider_model_matrix: Vec<HarnessProviderModelPair> = acc
         .pairs
         .into_values()
-        .map(|mut pair| {
+        .map(|pair| {
             distinct_models.insert(pair.model_slug.clone());
             let m_raw = pair.prompt_tokens.saturating_add(pair.completion_tokens);
             let m_ship = if pair.turns > 0 {
@@ -656,19 +1297,13 @@ fn materialize_harness_summary(
             } else {
                 0.0
             };
-            pair.durations_ms.sort_unstable();
-            let m_p50 = percentile_u64(&pair.durations_ms, 0.50);
-            let m_p95 = percentile_u64(&pair.durations_ms, 0.95);
-            let m_speed = if m_p50 == 0 {
-                0.5
-            } else {
-                (1.0 - ((m_p50 as f64).min(60_000.0) / 60_000.0)).clamp(0.05, 1.0)
-            };
-            let m_vel = (((m_ship * 55.0 + m_cache * 25.0 + m_speed * 20.0).clamp(0.0, 100.0))
-                * 10.0)
-                .round()
-                / 10.0;
+            let m_prelim = pair.attribution.build(0, None, Vec::new());
+            let m_p50 = m_prelim.e2e_p50_ms;
+            let m_p95 = m_prelim.e2e_p95_ms;
+            let m_speed = compute_blended_speed_factor(&m_prelim, m_p50);
+            let m_vel = round1((m_ship * 55.0 + m_cache * 25.0 + m_speed * 20.0).clamp(0.0, 100.0));
             let m_cap = ((m_raw as f64) * m_ship * (0.5 + 0.5 * (m_vel / 100.0))).round() as u64;
+            let m_attr = pair.attribution.build(m_cap, None, Vec::new());
             let m_share = if raw_token_volume > 0 {
                 ((m_raw as f64 / raw_token_volume as f64) * 1000.0).round() / 10.0
             } else {
@@ -722,6 +1357,7 @@ fn materialize_harness_summary(
                 cost_per_turn_usd: m_cost_per_turn,
                 billing_mode: m_billing,
                 verified_lines_changed: pair.verified_lines_changed,
+                attribution: m_attr,
             }
         })
         .collect();
@@ -822,5 +1458,6 @@ fn materialize_harness_summary(
         },
         first_seen_at_ms: acc.first_seen_at_ms,
         last_seen_at_ms: acc.last_seen_at_ms,
+        attribution,
     }
 }

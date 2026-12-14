@@ -8,8 +8,7 @@ use chrono::Utc;
 use tokio::sync::broadcast;
 
 use crate::core::telemetry::kernel::dedup_and_overlay::{
-    event_richness_bits, merge_telemetry_event_overlay, DedupDecision, RICH_REASONING,
-    RICH_ROUNDTRIP, RICH_SUBPROC, RICH_TOOLS, RICH_TTFT,
+    event_richness_bits, merge_telemetry_event_overlay, DedupDecision,
 };
 use crate::core::telemetry::kernel::{
     TelemetryKernel, TELEMETRY_MANIFEST_R2_KEY, TELEMETRY_MANIFEST_SCHEMA_VERSION,
@@ -27,6 +26,16 @@ impl TelemetryKernel {
     }
 
     pub fn ingest_batch(&self, events: Vec<TelemetryEvent>) -> IngestBatchReport {
+        self.ingest_batch_detailed(events).0
+    }
+
+    /// Lock-striped pooled batch ingestion that ALSO returns the exact list of strictly-fresh,
+    /// privacy-validated, factory-canonicalized events accepted in this call (never duplicates).
+    /// Enables downstream per-account attribution with a strict exact-once guarantee.
+    pub fn ingest_batch_detailed(
+        &self,
+        events: Vec<TelemetryEvent>,
+    ) -> (IngestBatchReport, Vec<TelemetryEvent>) {
         let mut report = IngestBatchReport::default();
 
         // Phase 1: Pure CPU zero-lock privacy, schema validation & factory canonicalization.
@@ -53,7 +62,7 @@ impl TelemetryKernel {
             }
         }
         if validated.is_empty() {
-            return report;
+            return (report, Vec::new());
         }
 
         // Phase 2: Single lock acquisition for batch deduplication & richness enrichment detection.
@@ -87,7 +96,7 @@ impl TelemetryKernel {
             }
             // Upgrade matching unsealed hot-buffer events in place inside their exact stripe; if the original
             // bare event was already sealed into cold R2, persist the enriched frame as a durable overlay record.
-            for (ev, missing_bits) in enrichments {
+            for (ev, _missing_bits) in enrichments {
                 let bucket = time_bucket_for_ms(ev.timestamp_ms);
                 let shard_id = shard_index_for_id(&ev.partition_key(), self.config.shard_count);
                 let mut stripe = self.hot_partitions.stripe(shard_id).write();
@@ -95,38 +104,18 @@ impl TelemetryKernel {
                     .entry((bucket, shard_id))
                     .or_insert_with(|| self.event_buffer_pool.acquire());
                 if let Some(existing) = list.iter_mut().find(|e| e.event_id == ev.event_id) {
-                    if missing_bits & RICH_TOOLS != 0 {
-                        existing.dag.tool_summaries = ev.dag.tool_summaries;
-                    }
-                    if missing_bits & RICH_TTFT != 0 {
-                        existing.execution.ttft_ms = ev.execution.ttft_ms;
-                    }
-                    if missing_bits & RICH_ROUNDTRIP != 0 {
-                        existing.ergonomics.direct_fast_path_hits =
-                            ev.ergonomics.direct_fast_path_hits;
-                        existing.ergonomics.fresh_cache_hits = ev.ergonomics.fresh_cache_hits;
-                        existing.ergonomics.not_modified_304_hits =
-                            ev.ergonomics.not_modified_304_hits;
-                        existing.ergonomics.negative_cache_hits = ev.ergonomics.negative_cache_hits;
-                        existing.ergonomics.single_flight_coalesced =
-                            ev.ergonomics.single_flight_coalesced;
-                        existing.ergonomics.origin_loads = ev.ergonomics.origin_loads;
-                    }
-                    if missing_bits & RICH_SUBPROC != 0 {
-                        existing.ergonomics.subprocesses_avoided =
-                            ev.ergonomics.subprocesses_avoided;
-                    }
-                    if missing_bits & RICH_REASONING != 0 {
-                        existing.tokens.reasoning_tokens = ev.tokens.reasoning_tokens;
-                    }
+                    merge_telemetry_event_overlay(existing, ev);
                 } else {
                     list.push(ev);
                 }
             }
         }
         if fresh.is_empty() {
-            return report;
+            return (report, Vec::new());
         }
+
+        // Preserve exact accepted canonical events for zero-duplicate per-account attribution.
+        let accepted_events = fresh.clone();
 
         // Phase 3: Single lock acquisition for O(1) 6-pillar rollups + HDR histograms.
         {
@@ -216,13 +205,21 @@ impl TelemetryKernel {
         if report.sealed_shards > 0 {
             let _ = self.persist_manifest();
         }
-        report
+        (report, accepted_events)
     }
 
     /// Ingests a binary `GLXB` v1, v2, or v3 compressed telemetry batch directly over HTTP/RPC.
     pub fn ingest_glxb_bytes(&self, bytes: &[u8]) -> Result<IngestBatchReport, StudioError> {
+        Ok(self.ingest_glxb_bytes_detailed(bytes)?.0)
+    }
+
+    /// Binary `GLXB` ingestion returning both the report and the exact freshly-accepted events.
+    pub fn ingest_glxb_bytes_detailed(
+        &self,
+        bytes: &[u8],
+    ) -> Result<(IngestBatchReport, Vec<TelemetryEvent>), StudioError> {
         let events: Vec<TelemetryEvent> = decode_jsonb_shard(bytes)?;
-        Ok(self.ingest_batch(events))
+        Ok(self.ingest_batch_detailed(events))
     }
 
     fn seal_partition(

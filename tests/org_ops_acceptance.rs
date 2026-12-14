@@ -93,6 +93,7 @@ fn make_turn(
             tool_exec_ms: 600,
             cas_ms: 85,
             approval_wait_ms: 0,
+            ..Default::default()
         },
         dag: DagAndToolsMetrics {
             tools_run: 3,
@@ -136,6 +137,7 @@ fn make_turn(
             ci_gate_duration_ms: 300,
         },
         provider_credit: Default::default(),
+        diagnostics: Default::default(),
     }
 }
 

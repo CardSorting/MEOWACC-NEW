@@ -97,6 +97,7 @@ fn make_turn(
             tool_exec_ms: duration_ms / 4,
             cas_ms: 40,
             approval_wait_ms: 0,
+            ..Default::default()
         },
         dag: DagAndToolsMetrics {
             tools_run: 3,
@@ -138,6 +139,7 @@ fn make_turn(
             ..Default::default()
         },
         provider_credit: Default::default(),
+        diagnostics: Default::default(),
     }
 }
 

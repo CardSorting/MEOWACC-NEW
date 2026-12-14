@@ -31,11 +31,13 @@ use crate::core::{is_valid_harness_trend_slug, StudioService};
 use crate::domain::{
     canonical_model_slug, classify_harness, classify_provider_and_model,
     global_ranking_harness_factory, infer_billing_kind, sanitize_api_host, validate_zero_pii_event,
-    AccountTier, BillingKind, DagAndToolsMetrics, ErgonomicsMetrics, ExecutionFlowMetrics,
-    HarnessClassification, HarnessClassificationSignals, McpAuthContext, PostureKind,
-    PrefixStabilityKind, ProviderClassification, ProviderClassificationSignals, RankingWindow,
-    SafetyAndOutcomeMetrics, StudioError, TelemetryEvent, TokenAndCacheMetrics, TurnKind,
-    TurnOutcome, TELEMETRY_SCHEMA_V2,
+    AccountTier, BillingKind, CrashStage, DagAndToolsMetrics, ErgonomicsMetrics, ErrorCodeSource,
+    ErrorSeverity, ExecutionFlowMetrics, HarnessClassification, HarnessClassificationSignals,
+    McpAuthContext, PostureKind, PrefixStabilityKind, ProviderClassification,
+    ProviderClassificationSignals, RankingWindow, SafetyAndOutcomeMetrics, SessionCrashReport,
+    SessionDiagnosticsTelemetry, SessionLifecycleStatus, StudioError, TelemetryErrorCode,
+    TelemetryEvent, TimingPrecision, TokenAndCacheMetrics, TurnKind, TurnOutcome,
+    TELEMETRY_SCHEMA_V2,
 };
 use crate::plumbing::sha256_hex;
 use crate::ui::auth_cookies::extract_session_cookie;
@@ -787,7 +789,7 @@ async fn mcp_jsonrpc_handler(
                             "content": {
                                 "type": "text",
                                 "text": format!(
-                                    "After finishing this coding turn, call the `report_turn_telemetry` MCP tool with harness=\"{harness}\", model, optional provider or api_host (hostname only), outcome, duration_ms, prompt_tokens, cached_prompt_tokens, completion_tokens, lines_added, lines_removed, and billing_kind. Never include prompts, source code, file paths, or secrets."
+                                    "After finishing this coding turn, call the `report_turn_telemetry` MCP tool with harness=\"{harness}\", model, optional provider or api_host (hostname only), outcome, duration_ms, optional waterfall spans (dispatch_ms, orchestration_ms, llm_wait_ms, tool_exec_ms, cas_ms, approval_wait_ms, backoff_wait_ms, ttft_ms), prompt_tokens, cached_prompt_tokens, completion_tokens, lines_added, lines_removed, and billing_kind. Never include prompts, source code, file paths, or secrets."
                                 )
                             }
                         }
@@ -807,7 +809,7 @@ async fn mcp_jsonrpc_handler(
 }
 
 fn turn_properties_schema() -> Value {
-    json!({
+    let mut props = match json!({
         "harness": {
             "type": "string",
             "description": "Harness identifier (e.g. 'claude-code', 'cursor', 'codex-cli', 'windsurf', 'antigravity', 'cline', 'roo-code', 'opencode', 'factory-droid', 'warp-ai', or custom slug). Optional when auto-detected via MCP handshake, headers, extension_id, or tools_used."
@@ -827,8 +829,25 @@ fn turn_properties_schema() -> Value {
             "enum": ["interactive", "autonomous", "inspect", "repair", "pod_swarm"],
             "default": "interactive"
         },
-        "duration_ms": { "type": "integer", "minimum": 0, "description": "Total turn wall-clock latency in milliseconds." },
-        "ttft_ms": { "type": "integer", "minimum": 0, "description": "Optional time-to-first-token in milliseconds." },
+        "duration_ms": { "type": "integer", "minimum": 0, "description": "Total end-to-end turn wall-clock completion time in milliseconds (actual user experience)." },
+        "dispatch_ms": { "type": "integer", "minimum": 0, "description": "Optional time-to-dispatch in milliseconds (harness scheduling, context/prompt assembly, and routing before outbound inference call)." },
+        "orchestration_ms": { "type": "integer", "minimum": 0, "description": "Optional total harness-controlled orchestration overhead in milliseconds (dispatch + local scheduler + tool execution + CAS; excludes external provider wait and human approval wait)." },
+        "local_overhead_ms": { "type": "integer", "minimum": 0, "description": "Optional pure harness-internal CPU/assembly/DAG-planning overhead in milliseconds (excluding external commands/tool_exec_ms and CAS)." },
+        "llm_wait_ms": { "type": "integer", "minimum": 0, "description": "Optional external provider inference response latency across all rounds in milliseconds (isolates upstream provider behavior from harness plumbing)." },
+        "tool_exec_ms": { "type": "integer", "minimum": 0, "description": "Optional local tool/command execution time in milliseconds." },
+        "cas_ms": { "type": "integer", "minimum": 0, "description": "Optional local checkpoint / CAS snapshot diffing time in milliseconds." },
+        "approval_wait_ms": { "type": "integer", "minimum": 0, "description": "Optional human approval wait time in milliseconds (excluded from active harness/provider throughput)." },
+        "backoff_wait_ms": { "type": "integer", "minimum": 0, "description": "Optional upstream 429/5xx retry backoff wait time in milliseconds (attributed to provider reliability)." },
+        "ttft_ms": { "type": "integer", "minimum": 0, "description": "Optional provider time-to-first-token diagnostic in milliseconds (scoped to provider prefill/queue, not headline harness score)." },
+        "provider_stream_ms": { "type": "integer", "minimum": 0, "description": "Optional time spent streaming tokens from provider after first token in milliseconds." },
+        "network_rtt_ms": { "type": "integer", "minimum": 0, "description": "Optional transport RTT to provider endpoint in milliseconds." },
+        "llm_rounds": { "type": "integer", "minimum": 0, "description": "Optional number of upstream LLM request rounds within this turn." },
+        "streaming": { "type": "boolean", "description": "Optional flag indicating whether upstream inference used token streaming." }
+    }) {
+        Value::Object(m) => m,
+        _ => serde_json::Map::new(),
+    };
+    if let Value::Object(rest) = json!({
         "prompt_tokens": { "type": "integer", "minimum": 0, "description": "Total input prompt tokens (including cached)." },
         "cached_prompt_tokens": { "type": "integer", "minimum": 0, "description": "Prompt tokens served from KV-cache." },
         "completion_tokens": { "type": "integer", "minimum": 0, "description": "Output completion tokens." },
@@ -853,9 +872,33 @@ fn turn_properties_schema() -> Value {
             "description": "Optional list of canonical tool names invoked during the turn (never raw arguments or paths) to assist automatic harness fingerprinting."
         },
         "session_hash": { "type": "string", "description": "Optional anonymized hash of session id." },
+        "session_active_ms": { "type": "integer", "minimum": 0, "description": "Optional cumulative active coding duration spent in this session (milliseconds)." },
+        "session_status": {
+            "type": "string",
+            "enum": ["active", "completed", "crashed", "aborted", "timed_out"],
+            "description": "Optional lifecycle status of the coding session."
+        },
+        "crash_stage": {
+            "type": "string",
+            "enum": ["session_init", "prompt_assembly", "provider_transport", "stream_decode", "tool_execution", "sandbox_runtime", "cas_checkpoint", "ci_gate", "compaction", "mcp_bridge", "auth_handshake", "ui_ipc", "unknown"],
+            "description": "Optional canonical pipeline stage where a session crash occurred (zero-PII)."
+        },
+        "crash_component": { "type": "string", "description": "Optional canonical tool or subsystem name involved in a crash (zero-PII, no paths)." },
+        "crash_signal": { "type": "string", "description": "Optional canonical signal token (e.g. 'sigkill_oom', 'connection_reset', 'context_overflow')." },
+        "crash_error_code": { "type": "string", "description": "Optional canonical error code tied to the crash (e.g. 'HTTP_529', 'TOOL_EXIT_137')." },
+        "crash_fatal": { "type": "boolean", "description": "Whether the crash terminated the session unrecoverably." },
+        "recovered_via": { "type": "string", "description": "Optional recovery mechanism (e.g. 'cas_undo', 'provider_failover', 'retry')." },
+        "error_codes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional list of canonical error codes observed during this turn (e.g. ['HTTP_429', 'CI_TEST_FAILED'])."
+        },
         "turn_id": { "type": "string", "description": "Optional idempotent turn identifier." },
         "timestamp_ms": { "type": "integer", "description": "Optional Unix epoch milliseconds; defaults to server UTC now." }
-    })
+    }) {
+        props.extend(rest);
+    }
+    Value::Object(props)
 }
 
 fn mcp_tools_schema() -> Value {
@@ -924,8 +967,8 @@ fn mcp_tools_schema() -> Value {
                 "properties": {
                     "trend": {
                         "type": "string",
-                        "enum": ["frontier", "latency", "cache", "volume", "ecosystem"],
-                        "description": "Optional focused trend slug; omit to return all 5 Pareto trend frontiers."
+                        "enum": ["frontier", "latency", "cache", "volume", "ecosystem", "plumbing", "throughput"],
+                        "description": "Optional focused trend slug; omit to return all 7 Pareto trend frontiers (including plumbing & quality-adjusted throughput)."
                     },
                     "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
                     "include_unobserved": { "type": "boolean", "default": false }
@@ -1281,6 +1324,40 @@ fn build_turn_event_from_args(
         .unwrap_or(0);
     let duration_ms = args.get("duration_ms").and_then(Value::as_u64).unwrap_or(0);
     let ttft_ms = args.get("ttft_ms").and_then(Value::as_u64);
+    let explicit_llm_wait_ms = args.get("llm_wait_ms").and_then(Value::as_u64);
+    let explicit_tool_exec_ms = args.get("tool_exec_ms").and_then(Value::as_u64);
+    let explicit_cas_ms = args.get("cas_ms").and_then(Value::as_u64);
+    let explicit_approval_wait_ms = args.get("approval_wait_ms").and_then(Value::as_u64);
+    let dispatch_ms = args.get("dispatch_ms").and_then(Value::as_u64);
+    let orchestration_ms = args.get("orchestration_ms").and_then(Value::as_u64);
+    let local_overhead_ms = args.get("local_overhead_ms").and_then(Value::as_u64);
+    let provider_stream_ms = args.get("provider_stream_ms").and_then(Value::as_u64);
+    let network_rtt_ms = args.get("network_rtt_ms").and_then(Value::as_u64);
+    let streaming = args.get("streaming").and_then(Value::as_bool);
+
+    let has_harness_span = dispatch_ms.is_some()
+        || orchestration_ms.is_some()
+        || local_overhead_ms.is_some()
+        || explicit_tool_exec_ms.is_some()
+        || explicit_cas_ms.is_some();
+    let has_provider_span = explicit_llm_wait_ms.is_some();
+    let timing_precision = if has_harness_span && (has_provider_span || duration_ms > 0) {
+        if dispatch_ms.is_some() || orchestration_ms.is_some() || local_overhead_ms.is_some() {
+            TimingPrecision::FullWaterfall
+        } else {
+            TimingPrecision::PartialSplit
+        }
+    } else if has_provider_span || explicit_approval_wait_ms.is_some() {
+        TimingPrecision::PartialSplit
+    } else {
+        // Honest attribution: when external MCP harnesses only supply `duration_ms` (and optional `ttft_ms`),
+        // mark `E2eOnly` instead of falsely attributing 100% of wall-clock time to `llm_wait_ms`.
+        TimingPrecision::E2eOnly
+    };
+    let llm_wait_ms = explicit_llm_wait_ms.unwrap_or(0);
+    let tool_exec_ms = explicit_tool_exec_ms.unwrap_or(0);
+    let cas_ms = explicit_cas_ms.unwrap_or(0);
+    let approval_wait_ms = explicit_approval_wait_ms.unwrap_or(0);
     let estimated_usd = if billing_kind == BillingKind::Metered {
         raw_estimated_usd
     } else {
@@ -1345,10 +1422,17 @@ fn build_turn_event_from_args(
             duration_ms,
             ttft_ms,
             llm_rounds: args.get("llm_rounds").and_then(Value::as_u64).unwrap_or(1) as usize,
-            llm_wait_ms: duration_ms,
-            tool_exec_ms: 0,
-            cas_ms: 0,
-            approval_wait_ms: 0,
+            llm_wait_ms,
+            tool_exec_ms,
+            cas_ms,
+            approval_wait_ms,
+            timing_precision,
+            dispatch_ms,
+            orchestration_ms,
+            local_overhead_ms,
+            provider_stream_ms,
+            network_rtt_ms,
+            streaming,
         },
         dag: DagAndToolsMetrics {
             tools_run: args.get("tools_run").and_then(Value::as_u64).unwrap_or(0) as usize,
@@ -1444,6 +1528,7 @@ fn build_turn_event_from_args(
                 .unwrap_or(0),
             ..Default::default()
         },
+        diagnostics: build_mcp_diagnostics_from_args(args, outcome, duration_ms),
     };
 
     if let Err(err) = validate_zero_pii_event(&ev) {
@@ -1458,6 +1543,161 @@ fn build_turn_event_from_args(
         classification,
         provider_classification,
     })
+}
+
+fn build_mcp_diagnostics_from_args(
+    args: &Value,
+    outcome: TurnOutcome,
+    duration_ms: u64,
+) -> SessionDiagnosticsTelemetry {
+    let session_active_ms = args
+        .get("session_active_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(duration_ms);
+    let session_idle_ms = args
+        .get("session_idle_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let session_started_at_ms = args.get("session_started_at_ms").and_then(Value::as_u64);
+    let session_ended_at_ms = args.get("session_ended_at_ms").and_then(Value::as_u64);
+
+    let crash_stage_raw = args.get("crash_stage").and_then(Value::as_str);
+    let crash_component = args
+        .get("crash_component")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let crash_signal = args
+        .get("crash_signal")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let crash_error_code = args
+        .get("crash_error_code")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty());
+    let recovered_via = args
+        .get("recovered_via")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let session_status = match args
+        .get("session_status")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "crashed" => SessionLifecycleStatus::Crashed,
+        "aborted" | "cancelled" => SessionLifecycleStatus::Aborted,
+        "timed_out" | "timeout" => SessionLifecycleStatus::TimedOut,
+        "completed" => SessionLifecycleStatus::Completed,
+        "active" => SessionLifecycleStatus::Active,
+        _ => {
+            if crash_stage_raw.is_some() || crash_signal.is_some() || outcome == TurnOutcome::Failed
+            {
+                SessionLifecycleStatus::Crashed
+            } else if outcome == TurnOutcome::Cancelled {
+                SessionLifecycleStatus::Aborted
+            } else {
+                SessionLifecycleStatus::Completed
+            }
+        }
+    };
+
+    let has_crash = crash_stage_raw.is_some()
+        || crash_component.is_some()
+        || crash_signal.is_some()
+        || crash_error_code.is_some()
+        || session_status == SessionLifecycleStatus::Crashed;
+    let crash = if has_crash {
+        Some(SessionCrashReport {
+            stage: crash_stage_raw
+                .map(CrashStage::from_token)
+                .unwrap_or(CrashStage::Unknown),
+            component: crash_component,
+            signal: crash_signal,
+            error_code: crash_error_code,
+            fatal: args
+                .get("crash_fatal")
+                .and_then(Value::as_bool)
+                .unwrap_or(recovered_via.is_none()),
+            recovered_via,
+        })
+    } else {
+        None
+    };
+
+    let mut error_codes = Vec::new();
+    if let Some(arr) = args.get("error_codes").and_then(Value::as_array) {
+        for item in arr.iter().take(16) {
+            if let Some(code_str) = item.as_str() {
+                let norm = code_str.trim().to_ascii_uppercase();
+                if !norm.is_empty() {
+                    error_codes.push(TelemetryErrorCode {
+                        code: norm,
+                        source: ErrorCodeSource::Unknown,
+                        severity: ErrorSeverity::Medium,
+                        stage: crash_stage_raw
+                            .map(CrashStage::from_token)
+                            .unwrap_or(CrashStage::Unknown),
+                        http_status: None,
+                        exit_code: None,
+                        retryable: true,
+                        count: 1,
+                    });
+                }
+            } else if let Some(obj) = item.as_object() {
+                if let Some(code_str) = obj.get("code").and_then(Value::as_str) {
+                    let norm = code_str.trim().to_ascii_uppercase();
+                    if !norm.is_empty() {
+                        error_codes.push(TelemetryErrorCode {
+                            code: norm,
+                            source: ErrorCodeSource::Unknown,
+                            severity: ErrorSeverity::Medium,
+                            stage: obj
+                                .get("stage")
+                                .and_then(Value::as_str)
+                                .map(CrashStage::from_token)
+                                .unwrap_or(CrashStage::Unknown),
+                            http_status: obj
+                                .get("http_status")
+                                .or_else(|| obj.get("httpStatus"))
+                                .and_then(Value::as_u64)
+                                .and_then(|s| u16::try_from(s).ok()),
+                            exit_code: obj
+                                .get("exit_code")
+                                .or_else(|| obj.get("exitCode"))
+                                .and_then(Value::as_i64)
+                                .and_then(|e| i32::try_from(e).ok()),
+                            retryable: obj
+                                .get("retryable")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(true),
+                            count: obj
+                                .get("count")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(1)
+                                .clamp(1, 10_000) as u32,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    SessionDiagnosticsTelemetry {
+        session_started_at_ms,
+        session_ended_at_ms,
+        session_active_ms,
+        session_idle_ms,
+        session_status,
+        crash,
+        error_codes,
+    }
 }
 
 fn handle_tool_call(
@@ -1887,12 +2127,15 @@ fn handle_report_turn_tool(
     let event_id = built.event.event_id.clone();
     let turn_id = built.event.turn_id.clone();
 
-    let report = service.telemetry().ingest_batch(vec![built.event]);
+    let (report, accepted_events) = service.telemetry().ingest_batch_detailed(vec![built.event]);
     let mutated = report.accepted > 0 || report.enriched > 0;
     if mutated {
         if let Some((org_id, seat_id)) = bound_seat {
             service.touch_seat_activity(&org_id, &seat_id);
         }
+    }
+    if !accepted_events.is_empty() {
+        service.record_user_telemetry_events(&auth.account_id, &auth.org_id, &accepted_events);
     }
 
     let harnesses_snap = service.telemetry().market_harnesses(RankingWindow::All);
@@ -2050,12 +2293,15 @@ fn handle_report_turn_batch_tool(
         }
     };
 
-    let report = service.telemetry().ingest_batch(events);
+    let (report, accepted_events) = service.telemetry().ingest_batch_detailed(events);
     let mutated = report.accepted > 0 || report.enriched > 0;
     if mutated {
         if let Some((org_id, seat_id)) = bound_seat {
             service.touch_seat_activity(&org_id, &seat_id);
         }
+    }
+    if !accepted_events.is_empty() {
+        service.record_user_telemetry_events(&auth.account_id, &auth.org_id, &accepted_events);
     }
 
     let mut resp = tool_text_result(

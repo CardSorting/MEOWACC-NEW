@@ -18,13 +18,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, CatalogEntry,
-    CreditPublication, CreditRating, CreditWatchCase, CreditWatchCaseStatus, CreditWatchDirection,
-    CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1PersistenceStats, DecisionAuthority,
-    EvidenceItem, EvidenceSufficiency, ExternalEvidenceRecord, IReleaseLedger, OrgAccount,
-    OrgAuditEntry, OrgBillingRecord, PillarId, ProviderRatingState, PublicationKind,
-    PublicationParagraph, RatingActionRecord, RatingActionType, RatingOutlook, RatingStatus,
-    ReleaseAuditEvent, ReleaseBoxFuture, ReleaseManifestRecord, ScopedApiToken, StoredOrgAccount,
-    StoredUserAccount, StudioError, TeamSeat, TelemetryShardDescriptor, UserAccount, UserSession,
+    CrashStage, CreditPublication, CreditRating, CreditWatchCase, CreditWatchCaseStatus,
+    CreditWatchDirection, CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1PersistenceStats,
+    DecisionAuthority, ErrorCodeSource, ErrorResolutionStatus, ErrorSeverity, EvidenceItem,
+    EvidenceSufficiency, ExternalEvidenceRecord, IReleaseLedger, OrgAccount, OrgAuditEntry,
+    OrgBillingRecord, PillarId, ProviderRatingState, PublicationKind, PublicationParagraph,
+    RatingActionRecord, RatingActionType, RatingOutlook, RatingStatus, ReleaseAuditEvent,
+    ReleaseBoxFuture, ReleaseManifestRecord, ScopedApiToken, SessionCrashEventRecord,
+    SessionLifecycleStatus, StoredOrgAccount, StoredUserAccount, StudioError, TeamSeat,
+    TelemetryShardDescriptor, UserAccount, UserDailyActivityRecord, UserErrorCodeRecord,
+    UserSession, UserTelemetrySessionRecord,
 };
 use crate::infrastructure::cloudflare_d1::CloudflareD1Client;
 use crate::infrastructure::ledger_d1_mirror::{
@@ -85,6 +88,14 @@ struct LedgerSnapshot {
     creditwatch_publications: HashMap<String, CreditPublication>,
     #[serde(default)]
     creditwatch_external_evidence: HashMap<String, ExternalEvidenceRecord>,
+    #[serde(default)]
+    user_telemetry_sessions: HashMap<String, UserTelemetrySessionRecord>,
+    #[serde(default)]
+    user_daily_activity: HashMap<String, UserDailyActivityRecord>,
+    #[serde(default)]
+    user_error_codes: HashMap<String, UserErrorCodeRecord>,
+    #[serde(default)]
+    session_crash_events: Vec<SessionCrashEventRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +191,38 @@ enum LedgerWalEntry {
         resolution_note: String,
         resolved_at_ms: u64,
     },
+    UpsertUserTelemetrySession {
+        session: Box<UserTelemetrySessionRecord>,
+    },
+    UpsertUserDailyActivity {
+        day: UserDailyActivityRecord,
+    },
+    UpsertUserErrorCode {
+        record: UserErrorCodeRecord,
+    },
+    UpdateUserErrorCodeStatus {
+        account_id: String,
+        org_id: String,
+        code: String,
+        status: ErrorResolutionStatus,
+        resolution_note: Option<String>,
+        resolved_at_ms: Option<u64>,
+    },
+    RecordSessionCrashEvent {
+        crash: SessionCrashEventRecord,
+    },
+}
+
+fn user_session_key(account_id: &str, session_id: &str) -> String {
+    format!("{account_id}::{session_id}")
+}
+
+fn user_daily_key(account_id: &str, org_id: &str, day_utc: &str) -> String {
+    format!("{account_id}::{org_id}::{day_utc}")
+}
+
+fn user_error_key(account_id: &str, org_id: &str, code: &str) -> String {
+    format!("{account_id}::{org_id}::{}", code.to_ascii_uppercase())
 }
 
 fn glxb_catalog_key(rec: &D1GlxbShardCatalogRecord) -> String {
@@ -337,6 +380,43 @@ fn apply_wal_entry(snap: &mut LedgerSnapshot, entry: LedgerWalEntry) {
                 ev.active = false;
                 ev.resolved_at_ms = Some(resolved_at_ms);
                 ev.resolution_note = Some(resolution_note);
+            }
+        }
+        LedgerWalEntry::UpsertUserTelemetrySession { session } => {
+            let key = user_session_key(&session.account_id, &session.session_id);
+            snap.user_telemetry_sessions.insert(key, *session);
+        }
+        LedgerWalEntry::UpsertUserDailyActivity { day } => {
+            let key = user_daily_key(&day.account_id, &day.org_id, &day.day_utc);
+            snap.user_daily_activity.insert(key, day);
+        }
+        LedgerWalEntry::UpsertUserErrorCode { record } => {
+            let key = user_error_key(&record.account_id, &record.org_id, &record.code);
+            snap.user_error_codes.insert(key, record);
+        }
+        LedgerWalEntry::UpdateUserErrorCodeStatus {
+            account_id,
+            org_id,
+            code,
+            status,
+            resolution_note,
+            resolved_at_ms,
+        } => {
+            let key = user_error_key(&account_id, &org_id, &code);
+            if let Some(rec) = snap.user_error_codes.get_mut(&key) {
+                rec.resolution_status = status;
+                rec.resolution_note = resolution_note;
+                rec.resolved_at_ms = resolved_at_ms;
+            }
+        }
+        LedgerWalEntry::RecordSessionCrashEvent { crash } => {
+            snap.session_crash_events
+                .retain(|c| c.crash_event_id != crash.crash_event_id);
+            snap.session_crash_events.push(crash);
+            snap.session_crash_events
+                .sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
+            if snap.session_crash_events.len() > 5000 {
+                snap.session_crash_events.truncate(5000);
             }
         }
     }
@@ -628,6 +708,10 @@ impl D1Ledger {
             cw_cases_res,
             cw_pubs_res,
             cw_ext_res,
+            user_sessions_res,
+            user_daily_res,
+            user_errors_res,
+            crash_events_res,
         ) = tokio::join!(
             d1.query(
                 "SELECT r2_key, bucket, shard_id, seq, format_version, encoding, key_interned, record_count, byte_size, raw_byte_size, min_timestamp_ms, max_timestamp_ms, crc32, sha256, created_at FROM telemetry_shards",
@@ -659,6 +743,22 @@ impl D1Ledger {
             ),
             d1.query(
                 "SELECT evidence_id, provider_id, pillar, category, severity, headline, detail, source_reference, submitted_by, observed_at_ms, recorded_at_ms, active, resolved_at_ms, resolution_note FROM creditwatch_external_evidence ORDER BY recorded_at_ms DESC LIMIT 1000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT account_id, org_id, session_id, harness, primary_provider, primary_model, os_family, arch, started_at_ms, last_event_at_ms, ended_at_ms, active_duration_ms, wall_duration_ms, llm_wait_ms, tool_exec_ms, approval_wait_ms, turn_count, completed_turns, failed_turns, verified_shipped_turns, prompt_tokens, cached_prompt_tokens, completion_tokens, reasoning_tokens, metered_prompt_tokens, metered_cached_prompt_tokens, metered_tokens, non_metered_tokens, estimated_usd, lines_added, lines_removed, files_changed, status, crashed, crash_stage, crash_component, crash_signal, crash_error_code, crash_at_ms, crash_fatal, recovered_via, error_codes_json, recorded_days_utc_json, crashed_days_utc_json FROM user_telemetry_sessions ORDER BY last_event_at_ms DESC LIMIT 5000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT account_id, org_id, day_utc, sessions_count, crashed_sessions_count, turns_count, verified_ships_count, active_time_ms, total_tokens, prompt_tokens, cached_prompt_tokens, completion_tokens, reasoning_tokens, estimated_usd, error_events_count, lines_changed, top_model, top_harness, seen_session_ids_json, crashed_session_ids_json FROM user_daily_activity ORDER BY day_utc DESC LIMIT 10000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT account_id, org_id, code, source, severity, stage, http_status, exit_code, retryable, occurrences, affected_sessions, crashed_sessions, first_seen_ms, last_seen_ms, last_session_id, last_provider, last_model, last_harness, resolution_status, resolution_note, resolved_at_ms, affected_session_ids_json FROM user_error_code_diagnostics ORDER BY last_seen_ms DESC LIMIT 5000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT crash_event_id, account_id, org_id, session_id, occurred_at_ms, stage, component, signal, error_code, fatal, recovered_via, provider, model, harness FROM session_crash_events ORDER BY occurred_at_ms DESC LIMIT 5000",
                 vec![],
             ),
         );
@@ -1237,6 +1337,410 @@ impl D1Ledger {
                     hydrated += 1;
                 }
             }
+        }
+
+        // Hydrate Personal Session Telemetry, Daily Contribution Squares, Error-Code Triage,
+        // and Crash Events on cold Container boot (gracefully ignored before migration 0010).
+        if let Ok(rows) = user_sessions_res {
+            for row in rows {
+                if let (Some(account_id), Some(org_id), Some(session_id)) = (
+                    row.get("account_id").and_then(|v| v.as_str()),
+                    row.get("org_id").and_then(|v| v.as_str()),
+                    row.get("session_id").and_then(|v| v.as_str()),
+                ) {
+                    let rec = UserTelemetrySessionRecord {
+                        account_id: account_id.to_string(),
+                        org_id: org_id.to_string(),
+                        session_id: session_id.to_string(),
+                        harness: row
+                            .get("harness")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("meowacc")
+                            .to_string(),
+                        primary_provider: row
+                            .get("primary_provider")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("unknown")
+                            .to_string(),
+                        primary_model: row
+                            .get("primary_model")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("unknown")
+                            .to_string(),
+                        os_family: row
+                            .get("os_family")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        arch: row
+                            .get("arch")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        started_at_ms: row
+                            .get("started_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        last_event_at_ms: row
+                            .get("last_event_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        ended_at_ms: row.get("ended_at_ms").and_then(|v| v.as_u64()),
+                        active_duration_ms: row
+                            .get("active_duration_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        wall_duration_ms: row
+                            .get("wall_duration_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        llm_wait_ms: row.get("llm_wait_ms").and_then(|v| v.as_u64()).unwrap_or(0),
+                        tool_exec_ms: row
+                            .get("tool_exec_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        approval_wait_ms: row
+                            .get("approval_wait_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        turn_count: row.get("turn_count").and_then(|v| v.as_u64()).unwrap_or(0),
+                        completed_turns: row
+                            .get("completed_turns")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        failed_turns: row
+                            .get("failed_turns")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        verified_shipped_turns: row
+                            .get("verified_shipped_turns")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        prompt_tokens: row
+                            .get("prompt_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        cached_prompt_tokens: row
+                            .get("cached_prompt_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        completion_tokens: row
+                            .get("completion_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        reasoning_tokens: row
+                            .get("reasoning_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        metered_prompt_tokens: row
+                            .get("metered_prompt_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        metered_cached_prompt_tokens: row
+                            .get("metered_cached_prompt_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        metered_tokens: row
+                            .get("metered_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        non_metered_tokens: row
+                            .get("non_metered_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        estimated_usd: row
+                            .get("estimated_usd")
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(0.0),
+                        lines_added: row.get("lines_added").and_then(|v| v.as_u64()).unwrap_or(0),
+                        lines_removed: row
+                            .get("lines_removed")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        files_changed: row
+                            .get("files_changed")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        status: parse_sql_enum::<SessionLifecycleStatus>(&row, "status")
+                            .unwrap_or(SessionLifecycleStatus::Active),
+                        crashed: row.get("crashed").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
+                        crash_stage: parse_sql_enum::<CrashStage>(&row, "crash_stage"),
+                        crash_component: row
+                            .get("crash_component")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        crash_signal: row
+                            .get("crash_signal")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        crash_error_code: row
+                            .get("crash_error_code")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        crash_at_ms: row.get("crash_at_ms").and_then(|v| v.as_u64()),
+                        crash_fatal: row.get("crash_fatal").and_then(|v| v.as_u64()).unwrap_or(0)
+                            != 0,
+                        recovered_via: row
+                            .get("recovered_via")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        error_codes: parse_sql_json::<Vec<String>>(&row, "error_codes_json")
+                            .unwrap_or_default(),
+                        recorded_days_utc: parse_sql_json::<Vec<String>>(
+                            &row,
+                            "recorded_days_utc_json",
+                        )
+                        .unwrap_or_default(),
+                        crashed_days_utc: parse_sql_json::<Vec<String>>(
+                            &row,
+                            "crashed_days_utc_json",
+                        )
+                        .unwrap_or_default(),
+                    };
+                    let key = user_session_key(&rec.account_id, &rec.session_id);
+                    guard.user_telemetry_sessions.insert(key, rec);
+                    hydrated += 1;
+                }
+            }
+        }
+
+        if let Ok(rows) = user_daily_res {
+            for row in rows {
+                if let (Some(account_id), Some(org_id), Some(day_utc)) = (
+                    row.get("account_id").and_then(|v| v.as_str()),
+                    row.get("org_id").and_then(|v| v.as_str()),
+                    row.get("day_utc").and_then(|v| v.as_str()),
+                ) {
+                    let rec = UserDailyActivityRecord {
+                        account_id: account_id.to_string(),
+                        org_id: org_id.to_string(),
+                        day_utc: day_utc.to_string(),
+                        sessions_count: row
+                            .get("sessions_count")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        crashed_sessions_count: row
+                            .get("crashed_sessions_count")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        turns_count: row.get("turns_count").and_then(|v| v.as_u64()).unwrap_or(0),
+                        verified_ships_count: row
+                            .get("verified_ships_count")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        active_time_ms: row
+                            .get("active_time_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        total_tokens: row
+                            .get("total_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        prompt_tokens: row
+                            .get("prompt_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        cached_prompt_tokens: row
+                            .get("cached_prompt_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        completion_tokens: row
+                            .get("completion_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        reasoning_tokens: row
+                            .get("reasoning_tokens")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        estimated_usd: row
+                            .get("estimated_usd")
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(0.0),
+                        error_events_count: row
+                            .get("error_events_count")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        lines_changed: row
+                            .get("lines_changed")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        top_model: row
+                            .get("top_model")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        top_harness: row
+                            .get("top_harness")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        seen_session_ids: parse_sql_json::<Vec<String>>(
+                            &row,
+                            "seen_session_ids_json",
+                        )
+                        .unwrap_or_default(),
+                        crashed_session_ids: parse_sql_json::<Vec<String>>(
+                            &row,
+                            "crashed_session_ids_json",
+                        )
+                        .unwrap_or_default(),
+                    };
+                    let key = user_daily_key(&rec.account_id, &rec.org_id, &rec.day_utc);
+                    guard.user_daily_activity.insert(key, rec);
+                    hydrated += 1;
+                }
+            }
+        }
+
+        if let Ok(rows) = user_errors_res {
+            for row in rows {
+                if let (Some(account_id), Some(org_id), Some(code)) = (
+                    row.get("account_id").and_then(|v| v.as_str()),
+                    row.get("org_id").and_then(|v| v.as_str()),
+                    row.get("code").and_then(|v| v.as_str()),
+                ) {
+                    let rec = UserErrorCodeRecord {
+                        account_id: account_id.to_string(),
+                        org_id: org_id.to_string(),
+                        code: code.to_string(),
+                        source: parse_sql_enum::<ErrorCodeSource>(&row, "source")
+                            .unwrap_or(ErrorCodeSource::Unknown),
+                        severity: parse_sql_enum::<ErrorSeverity>(&row, "severity")
+                            .unwrap_or(ErrorSeverity::Medium),
+                        stage: parse_sql_enum::<CrashStage>(&row, "stage")
+                            .unwrap_or(CrashStage::Unknown),
+                        http_status: row
+                            .get("http_status")
+                            .and_then(|v| v.as_u64())
+                            .and_then(|n| u16::try_from(n).ok()),
+                        exit_code: row
+                            .get("exit_code")
+                            .and_then(|v| v.as_i64())
+                            .and_then(|n| i32::try_from(n).ok()),
+                        retryable: row.get("retryable").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
+                        occurrences: row.get("occurrences").and_then(|v| v.as_u64()).unwrap_or(0),
+                        affected_sessions: row
+                            .get("affected_sessions")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        crashed_sessions: row
+                            .get("crashed_sessions")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        first_seen_ms: row
+                            .get("first_seen_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        last_seen_ms: row
+                            .get("last_seen_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        last_session_id: row
+                            .get("last_session_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        last_provider: row
+                            .get("last_provider")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        last_model: row
+                            .get("last_model")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        last_harness: row
+                            .get("last_harness")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        resolution_status: parse_sql_enum::<ErrorResolutionStatus>(
+                            &row,
+                            "resolution_status",
+                        )
+                        .unwrap_or(ErrorResolutionStatus::NeedsAttention),
+                        resolution_note: row
+                            .get("resolution_note")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
+                        affected_session_ids: parse_sql_json::<Vec<String>>(
+                            &row,
+                            "affected_session_ids_json",
+                        )
+                        .unwrap_or_default(),
+                    };
+                    let key = user_error_key(&rec.account_id, &rec.org_id, &rec.code);
+                    guard.user_error_codes.insert(key, rec);
+                    hydrated += 1;
+                }
+            }
+        }
+
+        if let Ok(rows) = crash_events_res {
+            for row in rows {
+                if let (Some(crash_event_id), Some(account_id), Some(org_id), Some(session_id)) = (
+                    row.get("crash_event_id").and_then(|v| v.as_str()),
+                    row.get("account_id").and_then(|v| v.as_str()),
+                    row.get("org_id").and_then(|v| v.as_str()),
+                    row.get("session_id").and_then(|v| v.as_str()),
+                ) {
+                    let rec = SessionCrashEventRecord {
+                        crash_event_id: crash_event_id.to_string(),
+                        account_id: account_id.to_string(),
+                        org_id: org_id.to_string(),
+                        session_id: session_id.to_string(),
+                        occurred_at_ms: row
+                            .get("occurred_at_ms")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0),
+                        stage: parse_sql_enum::<CrashStage>(&row, "stage")
+                            .unwrap_or(CrashStage::Unknown),
+                        component: row
+                            .get("component")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        signal: row
+                            .get("signal")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        error_code: row
+                            .get("error_code")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        fatal: row.get("fatal").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
+                        recovered_via: row
+                            .get("recovered_via")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string),
+                        provider: row
+                            .get("provider")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        model: row
+                            .get("model")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        harness: row
+                            .get("harness")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    };
+                    guard
+                        .session_crash_events
+                        .retain(|c| c.crash_event_id != rec.crash_event_id);
+                    guard.session_crash_events.push(rec);
+                    hydrated += 1;
+                }
+            }
+            guard
+                .session_crash_events
+                .sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
+            guard.session_crash_events.truncate(5000);
         }
 
         Ok(hydrated)
@@ -2258,6 +2762,242 @@ impl IReleaseLedger for D1Ledger {
         items
     }
 
+    fn upsert_user_telemetry_session(
+        &self,
+        session: UserTelemetrySessionRecord,
+    ) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        let key = user_session_key(&session.account_id, &session.session_id);
+        guard.user_telemetry_sessions.insert(key, session.clone());
+        // Cap in-memory sessions per ledger defensively if an account generates huge volume.
+        if guard.user_telemetry_sessions.len() > 25_000 {
+            if let Some(oldest_key) = guard
+                .user_telemetry_sessions
+                .iter()
+                .min_by_key(|(_, s)| s.last_event_at_ms)
+                .map(|(k, _)| k.clone())
+            {
+                guard.user_telemetry_sessions.remove(&oldest_key);
+            }
+        }
+        let stmts = vec![sql_upsert_user_telemetry_session(&session)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::UpsertUserTelemetrySession {
+                session: Box::new(session),
+            },
+            stmts,
+        )
+    }
+
+    fn get_user_telemetry_session(
+        &self,
+        account_id: &str,
+        session_id: &str,
+    ) -> Option<UserTelemetrySessionRecord> {
+        let guard = self.state.read();
+        let key = user_session_key(account_id, session_id);
+        guard.user_telemetry_sessions.get(&key).cloned()
+    }
+
+    fn list_user_telemetry_sessions(
+        &self,
+        account_id: Option<&str>,
+        org_id: Option<&str>,
+        limit: usize,
+    ) -> Vec<UserTelemetrySessionRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<UserTelemetrySessionRecord> = guard
+            .user_telemetry_sessions
+            .values()
+            .filter(|s| {
+                account_id.is_none_or(|aid| s.account_id == aid)
+                    && org_id.is_none_or(|oid| s.org_id == oid)
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.last_event_at_ms.cmp(&a.last_event_at_ms));
+        items.truncate(limit.clamp(1, 2000));
+        items
+    }
+
+    fn upsert_user_daily_activity(&self, day: UserDailyActivityRecord) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        let key = user_daily_key(&day.account_id, &day.org_id, &day.day_utc);
+        guard.user_daily_activity.insert(key, day.clone());
+        let stmts = vec![sql_upsert_user_daily_activity(&day)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::UpsertUserDailyActivity { day },
+            stmts,
+        )
+    }
+
+    fn get_user_daily_activity(
+        &self,
+        account_id: &str,
+        org_id: &str,
+        day_utc: &str,
+    ) -> Option<UserDailyActivityRecord> {
+        let guard = self.state.read();
+        let key = user_daily_key(account_id, org_id, day_utc);
+        guard.user_daily_activity.get(&key).cloned()
+    }
+
+    fn list_user_daily_activity(
+        &self,
+        account_id: Option<&str>,
+        org_id: Option<&str>,
+    ) -> Vec<UserDailyActivityRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<UserDailyActivityRecord> = guard
+            .user_daily_activity
+            .values()
+            .filter(|d| {
+                account_id.is_none_or(|aid| d.account_id == aid)
+                    && org_id.is_none_or(|oid| d.org_id == oid)
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| a.day_utc.cmp(&b.day_utc));
+        items
+    }
+
+    fn upsert_user_error_code(&self, record: UserErrorCodeRecord) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        let key = user_error_key(&record.account_id, &record.org_id, &record.code);
+        guard.user_error_codes.insert(key, record.clone());
+        let stmts = vec![sql_upsert_user_error_code(&record)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::UpsertUserErrorCode { record },
+            stmts,
+        )
+    }
+
+    fn get_user_error_code(
+        &self,
+        account_id: &str,
+        org_id: &str,
+        code: &str,
+    ) -> Option<UserErrorCodeRecord> {
+        let guard = self.state.read();
+        let key = user_error_key(account_id, org_id, code);
+        guard.user_error_codes.get(&key).cloned()
+    }
+
+    fn update_user_error_code_status(
+        &self,
+        account_id: &str,
+        org_id: &str,
+        code: &str,
+        status: ErrorResolutionStatus,
+        resolution_note: Option<String>,
+        resolved_at_ms: Option<u64>,
+    ) -> Result<Option<UserErrorCodeRecord>, StudioError> {
+        let mut guard = self.state.write();
+        let key = user_error_key(account_id, org_id, code);
+        let updated = match guard.user_error_codes.get_mut(&key) {
+            Some(rec) => {
+                rec.resolution_status = status;
+                rec.resolution_note = resolution_note.clone();
+                rec.resolved_at_ms = resolved_at_ms;
+                rec.clone()
+            }
+            None => return Ok(None),
+        };
+        let stmts = vec![sql_update_user_error_code_status(
+            account_id,
+            org_id,
+            &updated.code,
+            status,
+            resolution_note.as_deref(),
+            resolved_at_ms,
+        )];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::UpdateUserErrorCodeStatus {
+                account_id: account_id.to_string(),
+                org_id: org_id.to_string(),
+                code: updated.code.clone(),
+                status,
+                resolution_note,
+                resolved_at_ms,
+            },
+            stmts,
+        )?;
+        Ok(Some(updated))
+    }
+
+    fn list_user_error_codes(
+        &self,
+        account_id: Option<&str>,
+        org_id: Option<&str>,
+    ) -> Vec<UserErrorCodeRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<UserErrorCodeRecord> = guard
+            .user_error_codes
+            .values()
+            .filter(|e| {
+                account_id.is_none_or(|aid| e.account_id == aid)
+                    && org_id.is_none_or(|oid| e.org_id == oid)
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| {
+            b.severity
+                .rank()
+                .cmp(&a.severity.rank())
+                .then(b.occurrences.cmp(&a.occurrences))
+                .then(b.last_seen_ms.cmp(&a.last_seen_ms))
+        });
+        items
+    }
+
+    fn record_session_crash_event(
+        &self,
+        crash: SessionCrashEventRecord,
+    ) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .session_crash_events
+            .retain(|c| c.crash_event_id != crash.crash_event_id);
+        guard.session_crash_events.push(crash.clone());
+        guard
+            .session_crash_events
+            .sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
+        if guard.session_crash_events.len() > 5000 {
+            guard.session_crash_events.truncate(5000);
+        }
+        let stmts = vec![sql_record_session_crash_event(&crash)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::RecordSessionCrashEvent { crash },
+            stmts,
+        )
+    }
+
+    fn list_session_crash_events(
+        &self,
+        account_id: Option<&str>,
+        org_id: Option<&str>,
+        limit: usize,
+    ) -> Vec<SessionCrashEventRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<SessionCrashEventRecord> = guard
+            .session_crash_events
+            .iter()
+            .filter(|c| {
+                account_id.is_none_or(|aid| c.account_id == aid)
+                    && org_id.is_none_or(|oid| c.org_id == oid)
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
+        items.truncate(limit.clamp(1, 2000));
+        items
+    }
+
     fn ping(&self) -> Result<(), StudioError> {
         let _guard = self.state.read();
         Ok(())
@@ -2478,6 +3218,201 @@ fn sql_resolve_creditwatch_external_evidence(
             serde_json::json!(evidence_id),
             serde_json::json!(resolved_at_ms),
             serde_json::json!(resolution_note),
+        ],
+    )
+}
+
+fn sql_upsert_user_telemetry_session(
+    s: &UserTelemetrySessionRecord,
+) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO user_telemetry_sessions (
+            account_id, org_id, session_id, harness, primary_provider, primary_model,
+            os_family, arch, started_at_ms, last_event_at_ms, ended_at_ms,
+            active_duration_ms, wall_duration_ms, llm_wait_ms, tool_exec_ms, approval_wait_ms,
+            turn_count, completed_turns, failed_turns, verified_shipped_turns,
+            prompt_tokens, cached_prompt_tokens, completion_tokens, reasoning_tokens,
+            metered_prompt_tokens, metered_cached_prompt_tokens, metered_tokens, non_metered_tokens,
+            estimated_usd, lines_added, lines_removed, files_changed,
+            status, crashed, crash_stage, crash_component, crash_signal, crash_error_code,
+            crash_at_ms, crash_fatal, recovered_via, error_codes_json,
+            recorded_days_utc_json, crashed_days_utc_json
+        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44)"
+            .to_string(),
+        vec![
+            serde_json::json!(s.account_id),
+            serde_json::json!(s.org_id),
+            serde_json::json!(s.session_id),
+            serde_json::json!(s.harness),
+            serde_json::json!(s.primary_provider),
+            serde_json::json!(s.primary_model),
+            serde_json::json!(s.os_family),
+            serde_json::json!(s.arch),
+            serde_json::json!(s.started_at_ms),
+            serde_json::json!(s.last_event_at_ms),
+            serde_json::json!(s.ended_at_ms),
+            serde_json::json!(s.active_duration_ms),
+            serde_json::json!(s.wall_duration_ms),
+            serde_json::json!(s.llm_wait_ms),
+            serde_json::json!(s.tool_exec_ms),
+            serde_json::json!(s.approval_wait_ms),
+            serde_json::json!(s.turn_count),
+            serde_json::json!(s.completed_turns),
+            serde_json::json!(s.failed_turns),
+            serde_json::json!(s.verified_shipped_turns),
+            serde_json::json!(s.prompt_tokens),
+            serde_json::json!(s.cached_prompt_tokens),
+            serde_json::json!(s.completion_tokens),
+            serde_json::json!(s.reasoning_tokens),
+            serde_json::json!(s.metered_prompt_tokens),
+            serde_json::json!(s.metered_cached_prompt_tokens),
+            serde_json::json!(s.metered_tokens),
+            serde_json::json!(s.non_metered_tokens),
+            serde_json::json!(s.estimated_usd),
+            serde_json::json!(s.lines_added),
+            serde_json::json!(s.lines_removed),
+            serde_json::json!(s.files_changed),
+            serde_json::json!(s.status.as_str()),
+            serde_json::json!(i32::from(s.crashed)),
+            serde_json::json!(s.crash_stage.map(|st| st.as_str())),
+            serde_json::json!(s.crash_component),
+            serde_json::json!(s.crash_signal),
+            serde_json::json!(s.crash_error_code),
+            serde_json::json!(s.crash_at_ms),
+            serde_json::json!(i32::from(s.crash_fatal)),
+            serde_json::json!(s.recovered_via),
+            serde_json::json!(serde_json::to_string(&s.error_codes).unwrap_or_else(|_| "[]".to_string())),
+            serde_json::json!(serde_json::to_string(&s.recorded_days_utc).unwrap_or_else(|_| "[]".to_string())),
+            serde_json::json!(serde_json::to_string(&s.crashed_days_utc).unwrap_or_else(|_| "[]".to_string())),
+        ],
+    )
+}
+
+fn sql_upsert_user_daily_activity(d: &UserDailyActivityRecord) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO user_daily_activity (
+            account_id, org_id, day_utc, sessions_count, crashed_sessions_count,
+            turns_count, verified_ships_count, active_time_ms, total_tokens,
+            prompt_tokens, cached_prompt_tokens, completion_tokens, reasoning_tokens,
+            estimated_usd, error_events_count, lines_changed, top_model, top_harness,
+            seen_session_ids_json, crashed_session_ids_json
+        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)"
+            .to_string(),
+        vec![
+            serde_json::json!(d.account_id),
+            serde_json::json!(d.org_id),
+            serde_json::json!(d.day_utc),
+            serde_json::json!(d.sessions_count),
+            serde_json::json!(d.crashed_sessions_count),
+            serde_json::json!(d.turns_count),
+            serde_json::json!(d.verified_ships_count),
+            serde_json::json!(d.active_time_ms),
+            serde_json::json!(d.total_tokens),
+            serde_json::json!(d.prompt_tokens),
+            serde_json::json!(d.cached_prompt_tokens),
+            serde_json::json!(d.completion_tokens),
+            serde_json::json!(d.reasoning_tokens),
+            serde_json::json!(d.estimated_usd),
+            serde_json::json!(d.error_events_count),
+            serde_json::json!(d.lines_changed),
+            serde_json::json!(d.top_model),
+            serde_json::json!(d.top_harness),
+            serde_json::json!(
+                serde_json::to_string(&d.seen_session_ids).unwrap_or_else(|_| "[]".to_string())
+            ),
+            serde_json::json!(
+                serde_json::to_string(&d.crashed_session_ids).unwrap_or_else(|_| "[]".to_string())
+            ),
+        ],
+    )
+}
+
+fn sql_upsert_user_error_code(e: &UserErrorCodeRecord) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO user_error_code_diagnostics (
+            account_id, org_id, code, source, severity, stage, http_status, exit_code,
+            retryable, occurrences, affected_sessions, crashed_sessions,
+            first_seen_ms, last_seen_ms, last_session_id, last_provider, last_model,
+            last_harness, resolution_status, resolution_note, resolved_at_ms,
+            affected_session_ids_json
+        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)"
+            .to_string(),
+        vec![
+            serde_json::json!(e.account_id),
+            serde_json::json!(e.org_id),
+            serde_json::json!(e.code),
+            serde_json::json!(e.source.as_str()),
+            serde_json::json!(e.severity.as_str()),
+            serde_json::json!(e.stage.as_str()),
+            serde_json::json!(e.http_status),
+            serde_json::json!(e.exit_code),
+            serde_json::json!(i32::from(e.retryable)),
+            serde_json::json!(e.occurrences),
+            serde_json::json!(e.affected_sessions),
+            serde_json::json!(e.crashed_sessions),
+            serde_json::json!(e.first_seen_ms),
+            serde_json::json!(e.last_seen_ms),
+            serde_json::json!(e.last_session_id),
+            serde_json::json!(e.last_provider),
+            serde_json::json!(e.last_model),
+            serde_json::json!(e.last_harness),
+            serde_json::json!(e.resolution_status.as_str()),
+            serde_json::json!(e.resolution_note),
+            serde_json::json!(e.resolved_at_ms),
+            serde_json::json!(
+                serde_json::to_string(&e.affected_session_ids).unwrap_or_else(|_| "[]".to_string())
+            ),
+        ],
+    )
+}
+
+fn sql_update_user_error_code_status(
+    account_id: &str,
+    org_id: &str,
+    code: &str,
+    status: ErrorResolutionStatus,
+    resolution_note: Option<&str>,
+    resolved_at_ms: Option<u64>,
+) -> (String, Vec<serde_json::Value>) {
+    (
+        "UPDATE user_error_code_diagnostics
+         SET resolution_status = ?4, resolution_note = ?5, resolved_at_ms = ?6
+         WHERE account_id = ?1 AND org_id = ?2 AND code = ?3"
+            .to_string(),
+        vec![
+            serde_json::json!(account_id),
+            serde_json::json!(org_id),
+            serde_json::json!(code),
+            serde_json::json!(status.as_str()),
+            serde_json::json!(resolution_note),
+            serde_json::json!(resolved_at_ms),
+        ],
+    )
+}
+
+fn sql_record_session_crash_event(c: &SessionCrashEventRecord) -> (String, Vec<serde_json::Value>) {
+    (
+        "INSERT OR REPLACE INTO session_crash_events (
+            crash_event_id, account_id, org_id, session_id, occurred_at_ms,
+            stage, component, signal, error_code, fatal, recovered_via,
+            provider, model, harness
+        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"
+            .to_string(),
+        vec![
+            serde_json::json!(c.crash_event_id),
+            serde_json::json!(c.account_id),
+            serde_json::json!(c.org_id),
+            serde_json::json!(c.session_id),
+            serde_json::json!(c.occurred_at_ms),
+            serde_json::json!(c.stage.as_str()),
+            serde_json::json!(c.component),
+            serde_json::json!(c.signal),
+            serde_json::json!(c.error_code),
+            serde_json::json!(i32::from(c.fatal)),
+            serde_json::json!(c.recovered_via),
+            serde_json::json!(c.provider),
+            serde_json::json!(c.model),
+            serde_json::json!(c.harness),
         ],
     )
 }

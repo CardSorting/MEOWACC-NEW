@@ -1,21 +1,22 @@
+// [LAYER: UI]
 import type { Metadata } from 'next';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
 import { ReleaseProvider } from '@/components/code/ReleaseContext';
 import { CodeHero } from '@/components/code/CodeHero';
+import { Film } from '@/components/code/Film';
 import { ProductTheater } from '@/components/code/ProductTheater';
 import { Checkpoints } from '@/components/code/Checkpoints';
 import { Pods } from '@/components/code/Pods';
 import { Inspect } from '@/components/code/Inspect';
 import { ColorCuts } from '@/components/code/ColorCuts';
 import { NativeStack } from '@/components/code/NativeStack';
-import { Film } from '@/components/code/Film';
 import { CloseAndInstall } from '@/components/code/CloseAndInstall';
 import './code.css';
 
-const CODE_TITLE = 'HEAV3NS-CODE — a native workspace for LUMI';
+const CODE_TITLE = 'MEOWACC — Your Accelerated Nekomimi Coding Cockpit';
 const CODE_DESCRIPTION =
-  'MA-001 from MEOW/ACC. Tell LUMI what you want, watch every step, approve before anything ships. Native macOS app, signed and notarized for Apple Silicon and Intel.';
+  'MA-001 from MEOW/ACC. Watch the anime launch film, tell MEOWACC what you want, watch every diff stream live, approve before anything ships, and rewind any turn. Native macOS app & Rust DAG runtime, signed and notarized for Apple Silicon and Intel.';
 
 export const metadata: Metadata = {
   title: CODE_TITLE,
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
         url: '/og/code.png',
         width: 1200,
         height: 630,
-        alt: 'HEAV3NS-CODE — a native workspace for LUMI',
+        alt: 'MEOWACC — Your accelerated nekomimi coding cockpit',
       },
     ],
   },
@@ -47,7 +48,8 @@ export const metadata: Metadata = {
 const appJsonLd = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
-  name: 'HEAV3NS-CODE',
+  name: 'MEOWACC',
+  alternateName: 'MEOW/ACC Code',
   operatingSystem: 'macOS 14.0+',
   applicationCategory: 'DeveloperApplication',
   url: 'https://meowacc.com/code',
@@ -59,7 +61,7 @@ const appJsonLd = {
   },
 };
 
-export default function Heav3nsCodePage() {
+export default function MeowaccCodePage() {
   return (
     <div className="release-code">
       <script
@@ -70,18 +72,18 @@ export default function Heav3nsCodePage() {
       <ReleaseProvider>
         <main id="main">
           <CodeHero />
+          <Film />
           <ProductTheater />
           <Checkpoints />
           <Pods />
           <Inspect />
           <ColorCuts />
           <NativeStack />
-          <Film />
           <CloseAndInstall />
         </main>
       </ReleaseProvider>
       <div className="release-code__credit">
-        <span>MA-001</span> · Published by MEOW/ACC, the publishing studio of HEAV3NS
+        <span>MA-001</span> · MEOWACC · Published by MEOW/ACC
       </div>
       <StudioFooter />
     </div>

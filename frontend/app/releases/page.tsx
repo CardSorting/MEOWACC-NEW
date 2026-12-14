@@ -12,30 +12,30 @@ import '../home.css';
 export const metadata: Metadata = {
   title: 'Releases — MEOW/ACC Publishing Studio of HEAV3NS',
   description:
-    'MEOW/ACC publishes what the HEAV3NS lab builds. Release 001: HEAV3NS-CODE, a native macOS workspace for LUMI.',
+    'MEOW/ACC publishes what the studio builds. Release 001: MEOWACC, your accelerated nekomimi coding cockpit for macOS.',
   alternates: { canonical: '/releases' },
   openGraph: {
     type: 'website',
     siteName: 'MEOW/ACC',
     url: '/releases',
-    title: 'Releases — MEOW/ACC Publishing Studio of HEAV3NS',
+    title: 'Releases — MEOW/ACC Publishing Studio',
     description:
-      'MEOW/ACC publishes what the HEAV3NS lab builds. Release 001: HEAV3NS-CODE, a native macOS workspace for LUMI.',
+      'MEOW/ACC publishes what the studio builds. Release 001: MEOWACC, your accelerated nekomimi coding cockpit for macOS.',
     images: [
       {
-        url: '/og/home.png',
+        url: '/og/code.png',
         width: 1200,
         height: 630,
-        alt: 'MEOW/ACC — MA-001 HEAV3NS-CODE preview',
+        alt: 'MEOW/ACC — MA-001 MEOWACC preview',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Releases — MEOW/ACC Publishing Studio of HEAV3NS',
+    title: 'Releases — MEOW/ACC Publishing Studio',
     description:
-      'MEOW/ACC publishes what the HEAV3NS lab builds. Release 001: HEAV3NS-CODE, a native macOS workspace for LUMI.',
-    images: ['/og/home.png'],
+      'MEOW/ACC publishes what the studio builds. Release 001: MEOWACC, your accelerated nekomimi coding cockpit for macOS.',
+    images: ['/og/code.png'],
   },
 };
 
@@ -80,8 +80,8 @@ export default function ReleasesPage() {
                   <a href="#pricing" className="btn btn--ghost-ink">Pricing &amp; FAQ</a>
                 </div>
                 <figure className="poster__shot">
-                  <img src="/releases/heav3ns-code/03-approval.webp" width={1586} height={992}
-                    alt="HEAV3NS-CODE asking for approval before running git diff --stat, with Deny and Allow Once buttons" />
+                  <img src="/releases/meowacc/03-approval.webp" width={1586} height={992}
+                    alt="MEOWACC Guardian asking for approval before running verification checks, with Deny and Allow Once buttons" />
                 </figure>
                 <div className="poster__foot">
                   <span>{release.platform} · Apple Silicon &amp; Intel · Signed &amp; notarized</span>

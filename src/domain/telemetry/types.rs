@@ -4,6 +4,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::domain::telemetry::session_insights::{
+    FleetSessionDiagnosticsSummary, SessionDiagnosticsTelemetry,
+};
 use crate::plumbing::LatencyPercentiles;
 
 pub const TELEMETRY_SCHEMA_V2: &str = "heav3ns.telemetry/v2";
@@ -100,6 +103,107 @@ impl Default for PostureKind {
     }
 }
 
+/// Honest instrumentation fidelity of a turn's latency waterfall.
+/// Prevents uninstrumented E2E-only telemetry from fabricating `0ms` orchestration overhead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimingPrecision {
+    /// Legacy or omitted: resolved structurally from component spans & runtime provenance.
+    #[default]
+    Unspecified,
+    /// Full harness waterfall instrumented (dispatch, orchestration/local/tools/CAS, provider wait, human approval).
+    FullWaterfall,
+    /// Partial component split available (e.g., provider `llm_wait_ms` + `tool_exec_ms`/`cas_ms`, without explicit `dispatch_ms`).
+    PartialSplit,
+    /// Only end-to-end wall-clock `duration_ms` (and optionally `ttft_ms`) was captured.
+    E2eOnly,
+}
+
+impl TimingPrecision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unspecified => "unspecified",
+            Self::FullWaterfall => "full_waterfall",
+            Self::PartialSplit => "partial_split",
+            Self::E2eOnly => "e2e_only",
+        }
+    }
+
+    pub fn has_split(self) -> bool {
+        matches!(self, Self::FullWaterfall | Self::PartialSplit)
+    }
+}
+
+fn is_unspecified_timing_precision(tp: &TimingPrecision) -> bool {
+    *tp == TimingPrecision::Unspecified
+}
+
+/// Deterministic prompt context-length stratification bucket for isolating prefill costs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextLengthBucket {
+    Lt8k,
+    K8To32k,
+    K32To128k,
+    Gte128k,
+}
+
+impl ContextLengthBucket {
+    pub const ALL: [Self; 4] = [Self::Lt8k, Self::K8To32k, Self::K32To128k, Self::Gte128k];
+
+    pub fn from_prompt_tokens(prompt_tokens: u64) -> Self {
+        if prompt_tokens < 8_000 {
+            Self::Lt8k
+        } else if prompt_tokens < 32_000 {
+            Self::K8To32k
+        } else if prompt_tokens < 128_000 {
+            Self::K32To128k
+        } else {
+            Self::Gte128k
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lt8k => "lt_8k",
+            Self::K8To32k => "8k_32k",
+            Self::K32To128k => "32k_128k",
+            Self::Gte128k => "gte_128k",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lt8k => "<8K",
+            Self::K8To32k => "8K–32K",
+            Self::K32To128k => "32K–128K",
+            Self::Gte128k => "128K+",
+        }
+    }
+}
+
+/// Pure, single-source-of-truth latency decomposition separating harness plumbing,
+/// external provider inference wait, and human approval wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedTurnTiming {
+    pub precision: TimingPrecision,
+    pub duration_ms: u64,
+    pub active_ms: u64,
+    pub approval_wait_ms: u64,
+    pub backoff_wait_ms: u64,
+    pub orchestration_ms: Option<u64>,
+    pub harness_control_ms: Option<u64>,
+    pub dispatch_ms: Option<u64>,
+    pub tool_exec_ms: Option<u64>,
+    pub cas_ms: Option<u64>,
+    pub provider_wait_ms: Option<u64>,
+    pub provider_clean_wait_ms: Option<u64>,
+    pub provider_per_round_ms: Option<u64>,
+    pub provider_stream_ms: Option<u64>,
+    pub ttft_ms: Option<u64>,
+    pub dark_time_residual_ms: Option<u64>,
+}
+
 /// Pillar 1: Execution Flow & Latency Waterfall attribution.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -120,6 +224,68 @@ pub struct ExecutionFlowMetrics {
     pub cas_ms: u64,
     #[serde(default)]
     pub approval_wait_ms: u64,
+    #[serde(default, skip_serializing_if = "is_unspecified_timing_precision")]
+    pub timing_precision: TimingPrecision,
+    /// Time from turn intake (or prior tool batch completion) until outbound provider request dispatch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_ms: Option<u64>,
+    /// Explicit harness-controlled orchestration total (dispatch + local scheduler/assembly + tool exec + CAS).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestration_ms: Option<u64>,
+    /// Pure harness-internal CPU/prompt-assembly/DAG-planning/compaction overhead excluding tool_exec & CAS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_overhead_ms: Option<u64>,
+    /// Time spent receiving streamed output tokens from the provider after first token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_stream_ms: Option<u64>,
+    /// Optional network RTT to the inference provider endpoint (isolates network distance from inference prefill).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_rtt_ms: Option<u64>,
+    /// Whether upstream inference used streaming token delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streaming: Option<bool>,
+}
+
+impl Default for ExecutionFlowMetrics {
+    fn default() -> Self {
+        Self {
+            outcome: TurnOutcome::Completed,
+            turn_kind: TurnKind::Interactive,
+            duration_ms: 0,
+            ttft_ms: None,
+            llm_rounds: 0,
+            llm_wait_ms: 0,
+            tool_exec_ms: 0,
+            cas_ms: 0,
+            approval_wait_ms: 0,
+            timing_precision: TimingPrecision::Unspecified,
+            dispatch_ms: None,
+            orchestration_ms: None,
+            local_overhead_ms: None,
+            provider_stream_ms: None,
+            network_rtt_ms: None,
+            streaming: None,
+        }
+    }
+}
+
+impl ExecutionFlowMetrics {
+    /// Active wall-clock execution time excluding idle human approval think time.
+    pub fn active_duration_ms(&self) -> u64 {
+        self.duration_ms
+            .saturating_sub(self.approval_wait_ms.min(self.duration_ms))
+    }
+
+    /// True if any explicit harness-side span beyond raw E2E `duration_ms` was captured.
+    pub fn has_explicit_waterfall_spans(&self) -> bool {
+        self.dispatch_ms.is_some()
+            || self.orchestration_ms.is_some()
+            || self.local_overhead_ms.is_some()
+            || self.provider_stream_ms.is_some()
+            || self.tool_exec_ms > 0
+            || self.cas_ms > 0
+            || self.approval_wait_ms > 0
+    }
 }
 
 /// Per-tool canonical execution summary (never raw arguments, paths, or output text).
@@ -365,13 +531,173 @@ pub struct TelemetryEvent {
     pub safety: SafetyAndOutcomeMetrics,
     #[serde(default, skip_serializing_if = "is_empty_provider_credit")]
     pub provider_credit: ProviderCreditTelemetry,
+    #[serde(default, skip_serializing_if = "is_empty_diagnostics")]
+    pub diagnostics: SessionDiagnosticsTelemetry,
 }
 
 fn is_empty_provider_credit(pc: &ProviderCreditTelemetry) -> bool {
     !pc.has_any_signal()
 }
 
+fn is_empty_diagnostics(diag: &SessionDiagnosticsTelemetry) -> bool {
+    !diag.has_any_signal()
+}
+
 impl TelemetryEvent {
+    /// Deterministic prompt context-length bucket for stratifying prefill costs.
+    pub fn context_bucket(&self) -> ContextLengthBucket {
+        ContextLengthBucket::from_prompt_tokens(self.tokens.prompt_tokens)
+    }
+
+    /// Resolves honest timing fidelity, retroactively healing legacy MCP turns where
+    /// `llm_wait_ms` was previously defaulted to `duration_ms` with zero harness spans.
+    pub fn effective_timing_precision(&self) -> TimingPrecision {
+        if self.execution.timing_precision != TimingPrecision::Unspecified {
+            return self.execution.timing_precision;
+        }
+        let has_dispatch_or_orch = self.execution.dispatch_ms.is_some()
+            || self.execution.orchestration_ms.is_some()
+            || self.execution.local_overhead_ms.is_some();
+        let has_local_spans = self.execution.tool_exec_ms > 0
+            || self.execution.cas_ms > 0
+            || self.execution.approval_wait_ms > 0;
+        let is_legacy_mcp =
+            self.runtime_version.starts_with("mcp/") || self.event_id.starts_with("mcp-");
+
+        if has_dispatch_or_orch {
+            if self.execution.llm_wait_ms > 0 || self.execution.duration_ms > 0 {
+                TimingPrecision::FullWaterfall
+            } else {
+                TimingPrecision::PartialSplit
+            }
+        } else if has_local_spans {
+            TimingPrecision::PartialSplit
+        } else if is_legacy_mcp {
+            // Historical MCP turns hardcoded `llm_wait_ms = duration_ms` with 0ms local spans.
+            TimingPrecision::E2eOnly
+        } else if self.execution.llm_wait_ms > 0 && self.execution.duration_ms > 0 {
+            TimingPrecision::PartialSplit
+        } else {
+            TimingPrecision::E2eOnly
+        }
+    }
+
+    /// Computes the canonical Plumbing vs. Provider vs. Human-Wait latency decomposition.
+    pub fn resolved_timing(&self) -> ResolvedTurnTiming {
+        let precision = self.effective_timing_precision();
+        let duration_ms = self.execution.duration_ms;
+        let approval_wait_ms = self.execution.approval_wait_ms.min(duration_ms);
+        let active_ms = duration_ms.saturating_sub(approval_wait_ms);
+        let backoff_wait_ms = self.provider_credit.backoff_wait_ms.min(active_ms);
+        let ttft_ms = self.execution.ttft_ms;
+
+        if !precision.has_split() {
+            return ResolvedTurnTiming {
+                precision,
+                duration_ms,
+                active_ms,
+                approval_wait_ms,
+                backoff_wait_ms,
+                orchestration_ms: None,
+                harness_control_ms: None,
+                dispatch_ms: None,
+                tool_exec_ms: None,
+                cas_ms: None,
+                provider_wait_ms: None,
+                provider_clean_wait_ms: None,
+                provider_per_round_ms: None,
+                provider_stream_ms: None,
+                ttft_ms,
+                dark_time_residual_ms: None,
+            };
+        }
+
+        let provider_raw_ms = self.execution.llm_wait_ms.min(active_ms);
+        let provider_total_ms = provider_raw_ms.max(backoff_wait_ms).min(active_ms);
+        let provider_clean_ms = provider_total_ms.saturating_sub(backoff_wait_ms);
+
+        let tool_exec_ms = self.execution.tool_exec_ms.min(active_ms);
+        let cas_ms = self.execution.cas_ms.min(active_ms);
+        let dispatch_ms = self.execution.dispatch_ms.map(|d| d.min(active_ms));
+        let local_overhead_ms = self.execution.local_overhead_ms.map(|l| l.min(active_ms));
+
+        let residual_harness_ms = active_ms.saturating_sub(provider_total_ms);
+        let explicit_components_sum = dispatch_ms
+            .unwrap_or(0)
+            .saturating_add(local_overhead_ms.unwrap_or(0))
+            .saturating_add(tool_exec_ms)
+            .saturating_add(cas_ms)
+            .min(active_ms);
+
+        let orchestration_ms = if let Some(explicit_orch) = self.execution.orchestration_ms {
+            explicit_orch.min(active_ms)
+        } else if precision == TimingPrecision::FullWaterfall
+            && (dispatch_ms.is_some() || local_overhead_ms.is_some())
+        {
+            explicit_components_sum
+                .max(residual_harness_ms)
+                .min(active_ms)
+        } else {
+            residual_harness_ms
+                .max(tool_exec_ms.saturating_add(cas_ms))
+                .min(active_ms)
+        };
+
+        let harness_control_ms =
+            orchestration_ms.saturating_sub(tool_exec_ms.min(orchestration_ms));
+
+        let provider_per_round_ms = if self.execution.llm_rounds > 0 && provider_total_ms > 0 {
+            Some(provider_total_ms / (self.execution.llm_rounds as u64))
+        } else {
+            None
+        };
+
+        let provider_stream_ms = self.execution.provider_stream_ms.or_else(|| {
+            if self.execution.llm_rounds <= 1 {
+                ttft_ms
+                    .filter(|&t| provider_clean_ms >= t && provider_clean_ms > 0)
+                    .map(|t| provider_clean_ms.saturating_sub(t))
+            } else {
+                None
+            }
+        });
+
+        let dark_time_residual_ms = if precision == TimingPrecision::FullWaterfall && active_ms > 0
+        {
+            let accounted = if let Some(explicit_orch) = self.execution.orchestration_ms {
+                explicit_orch
+                    .min(active_ms)
+                    .saturating_add(provider_total_ms)
+            } else if dispatch_ms.is_some() && local_overhead_ms.is_some() {
+                explicit_components_sum.saturating_add(provider_total_ms)
+            } else {
+                orchestration_ms.saturating_add(provider_total_ms)
+            };
+            Some(active_ms.abs_diff(accounted))
+        } else {
+            None
+        };
+
+        ResolvedTurnTiming {
+            precision,
+            duration_ms,
+            active_ms,
+            approval_wait_ms,
+            backoff_wait_ms,
+            orchestration_ms: Some(orchestration_ms),
+            harness_control_ms: Some(harness_control_ms),
+            dispatch_ms,
+            tool_exec_ms: Some(tool_exec_ms),
+            cas_ms: Some(cas_ms),
+            provider_wait_ms: Some(provider_total_ms),
+            provider_clean_wait_ms: Some(provider_clean_ms),
+            provider_per_round_ms,
+            provider_stream_ms,
+            ttft_ms,
+            dark_time_residual_ms,
+        }
+    }
+
     /// Deterministic case-normalized partition key balancing time locality with model/provider clustering.
     pub fn partition_key(&self) -> String {
         format!(
@@ -858,4 +1184,6 @@ pub struct TelemetrySummary {
     pub ci_gate_pass_rate: Option<f64>,
     pub top_tools: Vec<ToolRollupEntry>,
     pub storage: StorageCodecTelemetry,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_diagnostics: Option<FleetSessionDiagnosticsSummary>,
 }

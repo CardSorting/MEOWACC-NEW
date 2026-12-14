@@ -8,6 +8,7 @@ pub mod harnesses;
 pub mod market;
 pub mod privacy;
 pub mod providers;
+pub mod session_insights;
 pub mod types;
 
 pub use self::codec::{
@@ -31,6 +32,10 @@ pub use self::harnesses::{
     ProviderClassificationSource, RankingHarnessDescriptor, RankingHarnessFactory, ResolvedHarness,
 };
 pub use self::market::*;
-pub use self::privacy::{is_placeholder_provider_or_model, validate_zero_pii_event};
+pub use self::privacy::{
+    is_placeholder_provider_or_model, validate_canonical_error_code, validate_session_diagnostics,
+    validate_zero_pii_event,
+};
 pub use self::providers::*;
+pub use self::session_insights::*;
 pub use self::types::*;

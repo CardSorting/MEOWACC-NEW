@@ -10,10 +10,14 @@
 pub mod kernel;
 mod market;
 mod rankings;
+pub mod session_insights;
 pub mod sharded_export;
 
 pub use self::kernel::{TelemetryKernel, TelemetryKernelConfig};
 pub use self::market::is_valid_harness_trend_slug;
+pub use self::session_insights::{
+    extract_canonical_error_codes, infer_crash_stage_from_event, resolve_crash_report,
+};
 pub use self::sharded_export::{
     CuratedShardDescriptor, CuratedShardedBundleManifest, TelemetryShardIngestSummary,
     CURATED_SHARDED_JSONB_SCHEMA_V1,

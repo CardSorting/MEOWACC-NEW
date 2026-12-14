@@ -15,7 +15,11 @@ use crate::domain::creditwatch::{
 };
 use crate::domain::errors::StudioError;
 use crate::domain::orgs::{OrgAccount, OrgAuditEntry, TeamSeat};
-use crate::domain::telemetry::{CuratedPublicationRecord, TelemetryShardDescriptor};
+use crate::domain::telemetry::{
+    CuratedPublicationRecord, ErrorResolutionStatus, SessionCrashEventRecord,
+    TelemetryShardDescriptor, UserDailyActivityRecord, UserErrorCodeRecord,
+    UserTelemetrySessionRecord,
+};
 use crate::domain::types::{
     CatalogEntry, RateLimitDecision, ReleaseAuditEvent, ReleaseManifestRecord,
 };
@@ -239,6 +243,90 @@ pub trait IReleaseLedger: Send + Sync {
         &self,
         _provider_id: Option<&str>,
     ) -> Vec<ExternalEvidenceRecord> {
+        Vec::new()
+    }
+
+    // Personal session telemetry, crash forensics, error-code triage & contribution squares (`meowacc.account.insights/v1`)
+    fn upsert_user_telemetry_session(
+        &self,
+        _session: UserTelemetrySessionRecord,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_user_telemetry_session(
+        &self,
+        _account_id: &str,
+        _session_id: &str,
+    ) -> Option<UserTelemetrySessionRecord> {
+        None
+    }
+    fn list_user_telemetry_sessions(
+        &self,
+        _account_id: Option<&str>,
+        _org_id: Option<&str>,
+        _limit: usize,
+    ) -> Vec<UserTelemetrySessionRecord> {
+        Vec::new()
+    }
+    fn upsert_user_daily_activity(&self, _day: UserDailyActivityRecord) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_user_daily_activity(
+        &self,
+        _account_id: &str,
+        _org_id: &str,
+        _day_utc: &str,
+    ) -> Option<UserDailyActivityRecord> {
+        None
+    }
+    fn list_user_daily_activity(
+        &self,
+        _account_id: Option<&str>,
+        _org_id: Option<&str>,
+    ) -> Vec<UserDailyActivityRecord> {
+        Vec::new()
+    }
+    fn upsert_user_error_code(&self, _record: UserErrorCodeRecord) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_user_error_code(
+        &self,
+        _account_id: &str,
+        _org_id: &str,
+        _code: &str,
+    ) -> Option<UserErrorCodeRecord> {
+        None
+    }
+    fn update_user_error_code_status(
+        &self,
+        _account_id: &str,
+        _org_id: &str,
+        _code: &str,
+        _status: ErrorResolutionStatus,
+        _resolution_note: Option<String>,
+        _resolved_at_ms: Option<u64>,
+    ) -> Result<Option<UserErrorCodeRecord>, StudioError> {
+        Ok(None)
+    }
+    fn list_user_error_codes(
+        &self,
+        _account_id: Option<&str>,
+        _org_id: Option<&str>,
+    ) -> Vec<UserErrorCodeRecord> {
+        Vec::new()
+    }
+    fn record_session_crash_event(
+        &self,
+        _crash: SessionCrashEventRecord,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn list_session_crash_events(
+        &self,
+        _account_id: Option<&str>,
+        _org_id: Option<&str>,
+        _limit: usize,
+    ) -> Vec<SessionCrashEventRecord> {
         Vec::new()
     }
 

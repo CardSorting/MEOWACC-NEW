@@ -312,11 +312,14 @@ export function StudioHeader({
                     </div>
 
                     <div className="studio-account__links">
+                      <Link href="/account/insights" role="menuitem" className="studio-account__item">
+                        My usage &amp; insights
+                      </Link>
                       <Link href="/account" role="menuitem" className="studio-account__item">
                         Account &amp; workspaces
                       </Link>
                       <Link href="/analytics" role="menuitem" className="studio-account__item">
-                        Telemetry analytics
+                        Fleet telemetry analytics
                       </Link>
                       <Link href="/ops" role="menuitem" className="studio-account__item">
                         Org ops &amp; accounting
@@ -442,11 +445,18 @@ export function StudioHeader({
                 </div>
                 <div className="studio-drawer__auth-row">
                   <Link
+                    href="/account/insights"
+                    className="studio-drawer__btn studio-drawer__btn--primary"
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    My Usage &amp; Insights
+                  </Link>
+                  <Link
                     href="/account"
                     className="studio-drawer__btn studio-drawer__btn--secondary"
                     onClick={() => setMobileOpen(false)}
                   >
-                    Account &amp; workspaces
+                    Account
                   </Link>
                   <button
                     type="button"

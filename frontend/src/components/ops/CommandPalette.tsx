@@ -181,6 +181,14 @@ export function CommandPalette({
         href: '/rankings/desk',
       },
       {
+        id: 'account-insights',
+        group: 'Account & Security',
+        title: 'My Usage, Activity Squares & Error Codes',
+        subtitle: '/account/insights · Session time spent, tokens, crash locations & plain-English fixes',
+        keywords: 'insights usage activity squares heatmap sessions time spent crashes error codes tokens personal analytics',
+        href: '/account/insights',
+      },
+      {
         id: 'account-workspaces',
         group: 'Account & Security',
         title: 'Workspaces & Identity',

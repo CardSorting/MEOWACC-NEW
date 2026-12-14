@@ -179,6 +179,14 @@ export function RankingsShell({
         href: item.href,
       })),
       {
+        id: 'account-insights',
+        group: 'Platform & Ops',
+        title: 'My Personal Usage & Insights',
+        subtitle: '/account/insights · Activity squares, session duration, crash stages & error-code fixes',
+        keywords: 'personal insights usage activity squares heatmap sessions crashes error codes tokens time spent',
+        href: '/account/insights',
+      },
+      {
         id: 'ops-budgets',
         group: 'Platform & Ops',
         title: 'Org FinOps Budgets & Chargebacks',
@@ -245,6 +253,14 @@ export function RankingsShell({
           </div>
 
           <div className="rk-context-right">
+            <Link
+              href="/account/insights"
+              className="rk-cmd-trigger"
+              style={{ textDecoration: 'none' }}
+              title="Open your personal coding activity squares, session durations, crashes & error codes"
+            >
+              <span>My Insights →</span>
+            </Link>
             <button
               type="button"
               className="rk-cmd-trigger"

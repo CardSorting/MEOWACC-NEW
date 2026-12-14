@@ -354,6 +354,10 @@ async fn ingest_telemetry_handler(
         || content_type.contains("glxb");
 
     let bearer_or_key = extract_desk_key(&headers);
+    let authenticated_owner = bearer_or_key
+        .as_deref()
+        .and_then(|raw| service.authenticate_token(raw, false).ok())
+        .map(|p| (p.account_id, p.active_org_id));
 
     if is_glxb {
         let bound_seat = match service.validate_telemetry_ingest_auth(bearer_or_key.as_deref(), &[])
@@ -361,11 +365,16 @@ async fn ingest_telemetry_handler(
             Ok(seat) => seat,
             Err(e) => return map_error(e),
         };
-        return match service.telemetry().ingest_glxb_bytes(&body) {
-            Ok(report) => {
+        return match service.telemetry().ingest_glxb_bytes_detailed(&body) {
+            Ok((report, accepted_events)) => {
                 if report.accepted > 0 || report.enriched > 0 {
                     if let Some((org_id, seat_id)) = bound_seat {
                         service.touch_seat_activity(&org_id, &seat_id);
+                    }
+                }
+                if !accepted_events.is_empty() {
+                    if let Some((acct_id, org_id)) = authenticated_owner {
+                        service.record_user_telemetry_events(&acct_id, &org_id, &accepted_events);
                     }
                 }
                 let status = if report.accepted == 0
@@ -409,10 +418,15 @@ async fn ingest_telemetry_handler(
         Err(e) => return map_error(e),
     };
 
-    let report = service.telemetry().ingest_batch(events);
+    let (report, accepted_events) = service.telemetry().ingest_batch_detailed(events);
     if report.accepted > 0 || report.enriched > 0 {
         if let Some((org_id, seat_id)) = bound_seat {
             service.touch_seat_activity(&org_id, &seat_id);
+        }
+    }
+    if !accepted_events.is_empty() {
+        if let Some((acct_id, org_id)) = authenticated_owner {
+            service.record_user_telemetry_events(&acct_id, &org_id, &accepted_events);
         }
     }
     let status = if report.accepted == 0

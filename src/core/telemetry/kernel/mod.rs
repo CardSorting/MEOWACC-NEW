@@ -22,7 +22,8 @@ use tokio::sync::broadcast;
 pub(crate) use self::dedup_and_overlay::{event_richness_bits, DedupDecision, DeduplicationRing};
 pub(crate) use self::rollups::{LiveTelemetryRollups, ModelAccum};
 use crate::domain::{
-    decode_jsonb_shard, CuratedPublicationRecord, CuratedScheduleMetadata, DataProvenance,
+    decode_jsonb_shard, explain_error_code, CuratedPublicationRecord, CuratedScheduleMetadata,
+    DataProvenance, FleetCrashStageRollup, FleetErrorCodeRollup, FleetSessionDiagnosticsSummary,
     FreshnessStatus, Heav3nsSyncDiagnostics, IObjectStore, IReleaseLedger, RankingProviderFactory,
     StorageCodecTelemetry, StudioError, TelemetryEvent, TelemetryPoolStats, TelemetrySummary,
     ToolRollupEntry, DEFAULT_RANKINGS_CADENCE_SECS, DEFAULT_RANKINGS_CRON,
@@ -423,6 +424,45 @@ impl TelemetryKernel {
 
         let rt_total = r.roundtrip_hits.saturating_add(r.roundtrip_origin_loads);
 
+        let mut crash_stages: Vec<FleetCrashStageRollup> = r
+            .per_crash_stage
+            .iter()
+            .map(|(&stage, acc)| FleetCrashStageRollup {
+                stage,
+                plain_label: stage.plain_label().to_string(),
+                crashes: acc.crashes,
+                fatal_crashes: acc.fatal_crashes,
+            })
+            .collect();
+        crash_stages.sort_by(|a, b| b.crashes.cmp(&a.crashes));
+
+        let mut top_error_codes: Vec<FleetErrorCodeRollup> = r
+            .per_error_code
+            .iter()
+            .map(|(code, acc)| FleetErrorCodeRollup {
+                code: code.clone(),
+                plain_title: explain_error_code(code).plain_title.to_string(),
+                source: acc.source,
+                severity: acc.severity,
+                occurrences: acc.occurrences,
+            })
+            .collect();
+        top_error_codes.sort_by(|a, b| {
+            b.occurrences
+                .cmp(&a.occurrences)
+                .then(b.severity.rank().cmp(&a.severity.rank()))
+        });
+        top_error_codes.truncate(16);
+
+        let session_diagnostics = Some(FleetSessionDiagnosticsSummary {
+            tracked_sessions: r.seen_sessions.len() as u64,
+            crashed_sessions: r.crashed_sessions.len() as u64,
+            total_session_active_ms: r.total_session_active_ms,
+            total_error_code_hits: r.total_error_code_hits,
+            crash_stages,
+            top_error_codes,
+        });
+
         TelemetrySummary {
             schema: TELEMETRY_SCHEMA_V2.to_string(),
             total_turns: r.total_turns,
@@ -464,6 +504,7 @@ impl TelemetryKernel {
                 r2_cache_evictions: cache.evictions,
                 d1_persistence: Some(self.ledger.persistence_stats()),
             },
+            session_diagnostics,
         }
     }
 

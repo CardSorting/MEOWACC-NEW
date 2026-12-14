@@ -461,6 +461,301 @@ export function HarnessDetailClient({ harnessId }: { harnessId: string }) {
 
             {harness?.observed_live ? (
               <>
+                {/* 6-Measurement Plumbing vs. Water Heater Attribution Panel */}
+                {harness.attribution && (
+                  <section className="cmc-plate" style={{ marginBottom: 0 }}>
+                    <div className="cmc-plate__head">
+                      <div>
+                        <h2 className="cmc-plate__title">
+                          Plumbing vs. Water Heater — 6-Measurement Attribution
+                        </h2>
+                        <div className="cmc-cell-sub">
+                          Separates harness-controlled overhead (dispatch &amp; orchestration) from
+                          external model provider latency, end-to-end UX, and quality-adjusted throughput
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span className="cmc-tag cmc-tag--venues">
+                          Plumbing Score {harness.attribution.plumbing_score.toFixed(1)}/100
+                        </span>
+                        <span className="cmc-tag">
+                          {harness.attribution.timing_coverage_pct.toFixed(0)}% Waterfall Split (
+                          {harness.attribution.attribution_confidence})
+                        </span>
+                        {harness.attribution.waterfall_residual_pct != null && (
+                          <span className="cmc-tag">
+                            Dark-Time Residual {harness.attribution.waterfall_residual_pct.toFixed(1)}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 6 PM Measurements Grid */}
+                    <div
+                      className="cmc-drawer__kv-grid"
+                      style={{
+                        marginTop: 12,
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                      }}
+                    >
+                      <div className="cmc-drawer__kv">
+                        <span>1. Harness Orchestration (Plumbing)</span>
+                        <strong>
+                          {harness.attribution.orchestration_p50_ms != null
+                            ? `${formatLatencyMs(harness.attribution.orchestration_p50_ms)} p50`
+                            : 'E2E-only (unsplit)'}
+                        </strong>
+                        <span className="cmc-cell-sub">
+                          {harness.attribution.orchestration_share_pct != null
+                            ? `${harness.attribution.orchestration_share_pct.toFixed(1)}% of active turn`
+                            : 'Send orchestration_ms via MCP'}
+                          {harness.attribution.harness_control_p50_ms != null
+                            ? ` · Ctrl ${formatLatencyMs(harness.attribution.harness_control_p50_ms)}`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="cmc-drawer__kv">
+                        <span>2. Time to Dispatch (Routing)</span>
+                        <strong>
+                          {harness.attribution.dispatch_p50_ms != null
+                            ? `${formatLatencyMs(harness.attribution.dispatch_p50_ms)} p50`
+                            : 'Not instrumented'}
+                        </strong>
+                        <span className="cmc-cell-sub">
+                          {harness.attribution.dispatch_p95_ms != null
+                            ? `p95 ${formatLatencyMs(harness.attribution.dispatch_p95_ms)}`
+                            : 'Scheduling & prompt assembly'}
+                        </span>
+                      </div>
+                      <div className="cmc-drawer__kv">
+                        <span>3. Provider Response (External)</span>
+                        <strong>
+                          {harness.attribution.provider_wait_p50_ms != null
+                            ? `${formatLatencyMs(harness.attribution.provider_wait_p50_ms)} p50`
+                            : '—'}
+                        </strong>
+                        <span className="cmc-cell-sub">
+                          {harness.attribution.provider_ttft_p50_ms != null
+                            ? `TTFT diag ${formatLatencyMs(harness.attribution.provider_ttft_p50_ms)}`
+                            : 'Upstream inference wait'}
+                          {harness.attribution.provider_output_tps != null
+                            ? ` · ${harness.attribution.provider_output_tps.toFixed(0)} tok/s`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="cmc-drawer__kv">
+                        <span>4. End-to-End Completion (UX)</span>
+                        <strong>
+                          {harness.attribution.e2e_p50_ms > 0
+                            ? `${formatLatencyMs(harness.attribution.e2e_p50_ms)} / ${formatLatencyMs(harness.attribution.e2e_p95_ms)}`
+                            : '—'}
+                        </strong>
+                        <span className="cmc-cell-sub">
+                          Active p50 {formatLatencyMs(harness.attribution.active_p50_ms)} · Jitter{' '}
+                          {harness.attribution.tail_jitter_ratio.toFixed(2)}×
+                        </span>
+                      </div>
+                      <div className="cmc-drawer__kv">
+                        <span>5. Raw Throughput</span>
+                        <strong>
+                          {harness.attribution.turns_per_active_hour > 0
+                            ? `${harness.attribution.turns_per_active_hour.toFixed(1)} turns/hr`
+                            : '—'}
+                        </strong>
+                        <span className="cmc-cell-sub">
+                          {harness.attribution.tokens_per_active_sec > 0
+                            ? `${Math.round(harness.attribution.tokens_per_active_sec).toLocaleString()} tok/s`
+                            : 'Active execution rate'}
+                          {harness.attribution.tools_per_active_min > 0
+                            ? ` · ${harness.attribution.tools_per_active_min.toFixed(1)} tools/m`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="cmc-drawer__kv">
+                        <span>6. Quality-Adjusted Throughput</span>
+                        <strong style={{ color: '#5ce67e' }}>
+                          {harness.attribution.qat_verified_ships_per_active_hour > 0
+                            ? `${harness.attribution.qat_verified_ships_per_active_hour.toFixed(1)} ships/hr`
+                            : '—'}
+                        </strong>
+                        <span className="cmc-cell-sub">
+                          {harness.attribution.qat_verified_lines_per_active_min > 0
+                            ? `${harness.attribution.qat_verified_lines_per_active_min.toFixed(1)} verified lines/m`
+                            : 'Verified useful work / active time'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Stacked 4-Segment Waterfall Bar */}
+                    {harness.attribution.orchestration_share_pct != null &&
+                      harness.attribution.provider_wait_share_pct != null && (
+                        <div style={{ marginTop: 14 }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              fontSize: '0.74rem',
+                              marginBottom: 6,
+                              color: '#c4d2ff',
+                            }}
+                          >
+                            <span>Disjoint Turn Wall-Clock Attribution</span>
+                            <span>
+                              Plumbing {harness.attribution.orchestration_share_pct.toFixed(1)}% ·
+                              Provider {harness.attribution.provider_wait_share_pct.toFixed(1)}%
+                              {(harness.attribution.backoff_wait_share_pct ?? 0) > 0
+                                ? ` (Backoff ${harness.attribution.backoff_wait_share_pct!.toFixed(1)}%)`
+                                : ''}
+                              {(harness.attribution.approval_wait_share_pct ?? 0) > 0
+                                ? ` · Human Approval ${harness.attribution.approval_wait_share_pct!.toFixed(1)}%`
+                                : ''}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              height: 10,
+                              borderRadius: 999,
+                              overflow: 'hidden',
+                              background: 'rgba(169, 185, 255, 0.12)',
+                            }}
+                            aria-label="Turn latency waterfall composition"
+                          >
+                            <div
+                              style={{
+                                width: `${Math.min(100, harness.attribution.orchestration_share_pct)}%`,
+                                background: '#38bdf8',
+                              }}
+                              title={`Harness Plumbing (Orchestration): ${harness.attribution.orchestration_share_pct.toFixed(1)}%`}
+                            />
+                            <div
+                              style={{
+                                width: `${Math.min(100, harness.attribution.provider_wait_share_pct)}%`,
+                                background: '#a855f7',
+                              }}
+                              title={`External Provider Wait: ${harness.attribution.provider_wait_share_pct.toFixed(1)}%`}
+                            />
+                            {(harness.attribution.approval_wait_share_pct ?? 0) > 0 && (
+                              <div
+                                style={{
+                                  width: `${Math.min(100, harness.attribution.approval_wait_share_pct ?? 0)}%`,
+                                  background: '#f59e0b',
+                                }}
+                                title={`Human Approval Wait: ${(harness.attribution.approval_wait_share_pct ?? 0).toFixed(1)}%`}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Controlled Same-Provider Cohort Speedup Banner */}
+                    {harness.attribution.matched_cohorts_count > 0 && (
+                      <div
+                        style={{
+                          marginTop: 12,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          background: 'rgba(56, 189, 248, 0.08)',
+                          border: '1px solid rgba(56, 189, 248, 0.25)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                          fontSize: '0.78rem',
+                        }}
+                      >
+                        <span>
+                          <strong>Controlled Same-Provider Normalization</strong> across{' '}
+                          {harness.attribution.matched_cohorts_count} matched{' '}
+                          <code>(provider × model × context_bucket)</code> cohorts:
+                        </span>
+                        <span style={{ display: 'flex', gap: 10, fontWeight: 700 }}>
+                          {harness.attribution.plumbing_speedup_vs_fleet != null && (
+                            <span style={{ color: '#38bdf8' }}>
+                              Plumbing {harness.attribution.plumbing_speedup_vs_fleet.toFixed(2)}× vs
+                              fleet
+                            </span>
+                          )}
+                          {harness.attribution.dispatch_speedup_vs_fleet != null && (
+                            <span style={{ color: '#818cf8' }}>
+                              Dispatch {harness.attribution.dispatch_speedup_vs_fleet.toFixed(2)}×
+                            </span>
+                          )}
+                          {harness.attribution.qat_multiplier_vs_fleet != null && (
+                            <span style={{ color: '#5ce67e' }}>
+                              QAT {harness.attribution.qat_multiplier_vs_fleet.toFixed(2)}×
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Context-Length Stratification (Prefill Isolation) */}
+                    {harness.attribution.context_buckets &&
+                      harness.attribution.context_buckets.length > 0 && (
+                        <div style={{ marginTop: 14 }}>
+                          <div className="cmc-cell-sub" style={{ marginBottom: 6, fontWeight: 700 }}>
+                            Prompt Context Stratification (Isolating Upstream Prefill Costs from
+                            Harness Plumbing)
+                          </div>
+                          <div className="cmc-table-scroll">
+                            <table className="cmc-table" style={{ minWidth: 620 }}>
+                              <thead>
+                                <tr>
+                                  <th className="is-left">Context Bucket</th>
+                                  <th>Turns</th>
+                                  <th>Plumbing p50</th>
+                                  <th>Dispatch p50</th>
+                                  <th>Provider Wait p50</th>
+                                  <th>Provider TTFT</th>
+                                  <th>KV-Cache</th>
+                                  <th>QAT Ships/hr</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {harness.attribution.context_buckets.map((cb) => (
+                                  <tr key={cb.bucket} className="cmc-row">
+                                    <td className="is-left">
+                                      <span className="cmc-tag">{cb.label}</span>
+                                    </td>
+                                    <td>{cb.turns.toLocaleString()}</td>
+                                    <td>
+                                      {cb.orchestration_p50_ms != null
+                                        ? formatLatencyMs(cb.orchestration_p50_ms)
+                                        : '—'}
+                                    </td>
+                                    <td>
+                                      {cb.dispatch_p50_ms != null
+                                        ? formatLatencyMs(cb.dispatch_p50_ms)
+                                        : '—'}
+                                    </td>
+                                    <td>
+                                      {cb.provider_wait_p50_ms != null
+                                        ? formatLatencyMs(cb.provider_wait_p50_ms)
+                                        : '—'}
+                                    </td>
+                                    <td>
+                                      {cb.provider_ttft_p50_ms != null
+                                        ? formatLatencyMs(cb.provider_ttft_p50_ms)
+                                        : '—'}
+                                    </td>
+                                    <td>{Math.round(cb.kv_cache_hit_rate * 100)}%</td>
+                                    <td style={{ color: '#5ce67e', fontWeight: 700 }}>
+                                      {cb.qat_verified_ships_per_active_hour > 0
+                                        ? `${cb.qat_verified_ships_per_active_hour.toFixed(1)}/hr`
+                                        : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                  </section>
+                )}
+
                 {/* Provider Routing Share Donut + Top (Provider, Model) Bars */}
                 <section className="cmc-charts-grid" style={{ marginBottom: 0 }}>
                   <div className="cmc-plate">
@@ -512,7 +807,10 @@ export function HarnessDetailClient({ harnessId }: { harnessId: string }) {
                           <th>Verified Cap</th>
                           <th>Ship %</th>
                           <th>KV-Cache</th>
-                          <th>p50</th>
+                          <th>Plumbing p50</th>
+                          <th>Provider p50</th>
+                          <th>E2E p50</th>
+                          <th>QAT Ships/hr</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -583,7 +881,28 @@ export function HarnessDetailClient({ harnessId }: { harnessId: string }) {
                             </td>
                             <td>
                               <span className="cmc-cell-primary">
+                                {pm.attribution?.orchestration_p50_ms != null
+                                  ? formatLatencyMs(pm.attribution.orchestration_p50_ms)
+                                  : '—'}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="cmc-cell-primary">
+                                {pm.attribution?.provider_wait_p50_ms != null
+                                  ? formatLatencyMs(pm.attribution.provider_wait_p50_ms)
+                                  : '—'}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="cmc-cell-primary">
                                 {formatLatencyMs(pm.median_p50_ms)}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="cmc-cell-primary" style={{ color: '#5ce67e' }}>
+                                {(pm.attribution?.qat_verified_ships_per_active_hour ?? 0) > 0
+                                  ? `${pm.attribution!.qat_verified_ships_per_active_hour.toFixed(1)}/hr`
+                                  : '—'}
                               </span>
                             </td>
                           </tr>
@@ -621,7 +940,10 @@ export function HarnessDetailClient({ harnessId }: { harnessId: string }) {
                           <th>Share %</th>
                           <th>Ship %</th>
                           <th>KV-Cache</th>
-                          <th>p50</th>
+                          <th>Plumbing p50</th>
+                          <th>Provider p50</th>
+                          <th>E2E p50</th>
+                          <th>QAT Ships/hr</th>
                         </tr>
                       </thead>
                       <tbody>

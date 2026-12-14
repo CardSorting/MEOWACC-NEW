@@ -177,8 +177,10 @@ test("buildHarnessChartDatums extracts both harnesses and harness x model pairs 
   assert.ok((pairRows[0].metrics.verified_ship_rate_pct ?? 0) > 90);
 });
 
-test("trendsI18n covers all 6 locales, 5 trend specs, corner cues, and Intl metric formatting", () => {
-  assert.equal(HARNESS_TREND_SLUGS.length, 5);
+test("trendsI18n covers all 6 locales, 7 trend specs, corner cues, and Intl metric formatting", () => {
+  assert.equal(HARNESS_TREND_SLUGS.length, 7);
+  assert.ok(HARNESS_TREND_SLUGS.includes("plumbing"));
+  assert.ok(HARNESS_TREND_SLUGS.includes("throughput"));
   for (const { code } of TRENDS_LOCALE_OPTIONS) {
     const dict = getTrendsDict(code);
     for (const slug of HARNESS_TREND_SLUGS) {
@@ -190,6 +192,8 @@ test("trendsI18n covers all 6 locales, 5 trend specs, corner cues, and Intl metr
     assert.ok(formatMetricValue(0.125, "usd", code).length > 0);
     assert.ok(formatMetricValue(84.5, "percent", code).includes("%"));
     assert.ok(formatMetricValue(4300, "ms", code).endsWith("s"));
+    assert.ok(formatMetricValue(48.5, "rate", code).endsWith("/hr"));
+    assert.ok(formatMetricValue(30, "multiplier", code).endsWith("×"));
     assert.equal(formatMetricValue(Number.NaN, "usd", code), "—");
   }
 });

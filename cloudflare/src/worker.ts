@@ -541,6 +541,7 @@ export default {
           resp.ok &&
           request.method === "POST" &&
           (url.pathname === "/api/telemetry/ingest" ||
+            url.pathname === "/api/account/insights/sessions/ingest" ||
             url.pathname === "/api/rankings/publish" ||
             url.pathname === "/api/rankings/sync-heav3ns")
         ) {

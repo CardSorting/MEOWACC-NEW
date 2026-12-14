@@ -11,14 +11,14 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::core::creditwatch::CreditWatchService;
-use crate::core::telemetry_kernel::{TelemetryKernel, TelemetryKernelConfig};
+use crate::core::telemetry_kernel::{DeduplicationRing, TelemetryKernel, TelemetryKernelConfig};
 use crate::domain::{
     Arch, CatalogEntry, DataTier, DeviceBindingManifest, HealthSnapshot, IObjectStore,
     IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, RateLimitDecision,
     ReleaseAuditEvent, ReleaseManifestRecord, ReleaseStatus, StudioError, VerificationRequest,
     VerificationResult,
 };
-use crate::plumbing::{constant_time_eq, sha256_hex};
+use crate::plumbing::{constant_time_eq, sha256_hex, SharedState, StripedLocks};
 
 const DEFAULT_MANIFEST_TTL_SECS: u64 = 60;
 
@@ -43,6 +43,8 @@ pub struct StudioService {
     manifest_ttl: Duration,
     pro_desk_key: Option<String>,
     pending_devices: Arc<Mutex<HashMap<String, PendingDeviceAuth>>>,
+    account_insights_locks: Arc<StripedLocks<32>>,
+    account_insights_dedup: SharedState<DeduplicationRing>,
 }
 
 impl StudioService {
@@ -90,6 +92,8 @@ impl StudioService {
             manifest_ttl: Duration::from_secs(DEFAULT_MANIFEST_TTL_SECS),
             pro_desk_key,
             pending_devices: Arc::new(Mutex::new(HashMap::new())),
+            account_insights_locks: Arc::new(StripedLocks::new()),
+            account_insights_dedup: SharedState::new(DeduplicationRing::new(65_536)),
         };
         let _ = svc.seed_default_catalog();
         svc
@@ -97,6 +101,14 @@ impl StudioService {
 
     pub(crate) fn pending_devices(&self) -> &Arc<Mutex<HashMap<String, PendingDeviceAuth>>> {
         &self.pending_devices
+    }
+
+    pub(crate) fn account_insights_locks(&self) -> &StripedLocks<32> {
+        &self.account_insights_locks
+    }
+
+    pub(crate) fn account_insights_dedup(&self) -> &SharedState<DeduplicationRing> {
+        &self.account_insights_dedup
     }
 
     pub fn telemetry(&self) -> &TelemetryKernel {

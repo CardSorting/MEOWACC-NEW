@@ -74,3 +74,26 @@ Rather than bundling every analysis into a single monolithic `/rankings` scroll 
 2. **`TelemetryKernel::publish_curated_snapshot`** seals hot partitions into compressed `GLXB` v3 R2 shards, compacts fragmented shards, computes a deterministic SHA-256 revision digest, and writes the immutable `CuratedPublicationRecord` to both D1 (`0006_curated_rankings_schedule.sql`) and R2 (`telemetry/curated/latest.json`).
 3. **Cold-Start Resilience**: On container cold boot with an empty local ledger, `TelemetryKernel` automatically hydrates sealed shards and the latest curated revision from R2 (`auto_restore_from_r2: true`).
 4. **Honest Provenance**: Every response carries `X-MEOWACC-Schema`, `X-MEOWACC-Revision`, `X-MEOWACC-Provenance` (`live_scheduled` | `live_streaming` | `awaiting_telemetry`), and `X-MEOWACC-Tier`. Synthetic Lab Cohorts are strictly opt-in and never presented as live production traffic.
+
+---
+
+## 6. Plumbing vs. Water Heater — Harness Telemetry Separation Standard
+
+Reducing distributed LLM inference to a single headline **TTFT** conflates two independent systems: **external provider inference** (hardware, queueing, context prefill, streaming cadence, network RTT, 429/5xx backoff) and **harness orchestration** (context assembly, prefix discipline, routing/dispatch, DAG tool concurrency, CAS checkpointing).
+
+Every MEOW/ACC harness rollup (`MarketHarnessSummary.attribution`, `HarnessProviderShare.attribution`, and `HarnessProviderModelPair.attribution`) separates turn timing into **three disjoint domains** (`Harness Plumbing` + `External Provider` + `Human Approval Wait`) and reports six canonical measurements:
+
+| Measurement | What It Tells You | Canonical Fields / Units |
+|---|---|---|
+| **Harness orchestration time** | Your system's overhead (the plumbing) | `orchestration_p50_ms`, `orchestration_p95_ms`, `harness_control_p50_ms`, `orchestration_share_pct` |
+| **Time to dispatch** | Scheduling and routing efficiency | `dispatch_p50_ms`, `dispatch_p95_ms` |
+| **Provider response latency** | External inference behavior (the water heater) | `provider_wait_p50_ms`, `provider_per_round_p50_ms`, `provider_ttft_p50_ms` (provider diagnostic only), `provider_output_tps`, `backoff_wait_share_pct` |
+| **End-to-end completion** | Actual user experience | `e2e_p50_ms`, `e2e_p90_ms`, `e2e_p95_ms`, `e2e_p99_ms`, `active_p50_ms`, `tail_jitter_ratio` |
+| **Throughput** | Work completed per unit active time | `turns_per_active_hour`, `tokens_per_active_sec`, `tools_per_active_min` |
+| **Quality-adjusted throughput (QAT)** | Useful, runtime-verified work per unit active time | `qat_verified_ships_per_active_hour`, `qat_verified_lines_per_active_min`, `qat_vtok_per_active_sec` |
+
+### Honesty & Controlled Benchmarking Invariants
+1. **Explicit `TimingPrecision` (`full_waterfall` | `partial_split` | `e2e_only`):** External MCP harnesses that submit only `duration_ms` are tagged `e2e_only` and never fabricated into `0ms` orchestration or `100%` provider wait. Legacy MCP records are retroactively classified as `e2e_only`.
+2. **Dark-Time Residual Accounting (`waterfall_residual_pct`):** On `full_waterfall` turns, MEOW/ACC tracks `|active_ms - (orchestration_ms + provider_wait_ms)| / active_ms` so uninstrumented dark time is flagged immediately (SLI `< 15%`).
+3. **Controlled Same-Provider Normalization:** `plumbing_speedup_vs_fleet`, `dispatch_speedup_vs_fleet`, and `qat_multiplier_vs_fleet` are computed as the **weighted geometric mean** across matched `(provider, model, context_bucket)` cohorts (`<8K`, `8K–32K`, `32K–128K`, `128K+`) — proving architectural plumbing speedups (e.g., 30×) without attributing provider latency differences to the harness.
+4. **Dedicated Pareto Frontiers:** `/harnesses/trends/plumbing` (`QAT Ships/hr` vs `Orchestration p50`) and `/harnesses/trends/throughput` (`QAT Ships/hr` vs `Provider Wait p50`) expose plumbing dominance directly on the Pareto frontier.

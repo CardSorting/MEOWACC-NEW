@@ -197,6 +197,11 @@ const EN_DICT: TrendsDictionary = {
       shortLabel: 'Velocity',
       description: 'Composite 0–100 engineering velocity blending verified ship rate, KV-cache reuse, and turn speed.',
     },
+    plumbing_score: {
+      label: 'Plumbing Score',
+      shortLabel: 'Plumbing',
+      description: '0–100 score isolating harness-controlled overhead (dispatch, orchestration, KV-cache hygiene, ship rate) with zero penalty for upstream provider latency.',
+    },
     verified_ship_rate_pct: {
       label: 'Verified Ship Rate',
       shortLabel: 'Ship %',
@@ -212,6 +217,21 @@ const EN_DICT: TrendsDictionary = {
       shortLabel: 'Cost / turn',
       description: 'Mean metered cloud API spend for one observed turn (logarithmic scale reveals 10× cost spreads).',
     },
+    orchestration_p50_ms: {
+      label: 'Harness Orchestration (p50)',
+      shortLabel: 'Orch p50',
+      description: 'Harness-controlled overhead per turn (dispatch, scheduling, tool execution, CAS checkpointing) — excludes external provider wait and human approval wait.',
+    },
+    dispatch_p50_ms: {
+      label: 'Time to Dispatch (p50)',
+      shortLabel: 'Dispatch p50',
+      description: 'Scheduling and routing efficiency: elapsed time from turn intake until the outbound request leaves the harness.',
+    },
+    provider_wait_p50_ms: {
+      label: 'Provider Response Latency (p50)',
+      shortLabel: 'Provider p50',
+      description: 'External inference behavior: time spent waiting on the upstream model provider (queue, prefill, streaming, backoff) — isolated from harness plumbing.',
+    },
     median_p50_ms: {
       label: 'Median Latency (p50)',
       shortLabel: 'p50 latency',
@@ -221,6 +241,21 @@ const EN_DICT: TrendsDictionary = {
       label: 'Tail Latency (p95)',
       shortLabel: 'p95 latency',
       description: '95th-percentile slow-turn latency exposing stalls, long tool loops, and provider rate queues.',
+    },
+    qat_verified_ships_per_active_hour: {
+      label: 'Quality-Adjusted Throughput (Ships / hr)',
+      shortLabel: 'QAT Ships/hr',
+      description: 'Useful, runtime-verified work completed per active hour (excludes failed turns, CAS rollbacks, failed CI gates, and idle human approval wait).',
+    },
+    turns_per_active_hour: {
+      label: 'Raw Throughput (Turns / hr)',
+      shortLabel: 'Turns/hr',
+      description: 'Total turns completed per active execution hour before discounting failed or rolled-back turns.',
+    },
+    plumbing_speedup_vs_fleet: {
+      label: 'Controlled Plumbing Speedup (×)',
+      shortLabel: 'Plumbing ×',
+      description: 'Geometric-mean orchestration speedup relative to peer harnesses matched on the exact same provider, model, and prompt context bucket.',
     },
     tokens_per_turn: {
       label: 'Tokens per Turn',
@@ -298,6 +333,24 @@ const EN_DICT: TrendsDictionary = {
         'Contrasts Velocity Score against model diversity and Failure Waste Tax across CLI agents, AI IDEs, IDE extensions, and native desktop runtimes.',
       whatItProves:
         'Shows whether switching models across providers preserves ship rate or introduces harness-specific tool-calling friction.',
+    },
+    plumbing: {
+      title: 'Plumbing vs. Water Heater Frontier',
+      shortTitle: 'Plumbing Frontier',
+      tagline: 'Which harnesses minimize local orchestration overhead while maximizing quality-adjusted verified throughput?',
+      pedagogyLead:
+        'Separates harness-controlled plumbing (orchestration & dispatch latency) from upstream provider wait, plotting Quality-Adjusted Throughput (Verified Ships/hr) against Harness Orchestration p50.',
+      whatItProves:
+        'Proves true architectural harness improvements without confusing provider inference speed for harness efficiency—and exposes harnesses hiding slow local plumbing behind fast providers.',
+    },
+    throughput: {
+      title: 'Quality-Adjusted Throughput vs. Provider Wait',
+      shortTitle: 'QAT vs. Provider',
+      tagline: 'How much verified engineering work ships per active hour across varying external provider latencies?',
+      pedagogyLead:
+        'Contrasts Quality-Adjusted Throughput (Verified Ships per active hour) against External Provider Response Latency p50—isolating upstream inference behavior from useful user output.',
+      whatItProves:
+        'Demonstrates why raw TTFT is misleading: harnesses that execute tools in parallel, preserve KV-cache, and avoid retries ship far more verified work even on slower upstream providers.',
     },
   },
 };
@@ -413,6 +466,24 @@ const ES_DICT: TrendsDictionary = {
       whatItProves:
         'Muestra si alternar modelos entre proveedores mantiene la fiabilidad de llamadas a herramientas.',
     },
+    plumbing: {
+      title: 'Frontera de Orquestación (Plomería vs. Proveedor)',
+      shortTitle: 'Frontera de Orquestación',
+      tagline: '¿Qué harnesses minimizan su sobrecarga local mientras maximizan el rendimiento verificado por hora?',
+      pedagogyLead:
+        'Separa la orquestación y despacho del harness frente a la latencia externa del proveedor, graficando Entregas Verificadas/h contra Orquestación p50.',
+      whatItProves:
+        'Demuestra mejoras arquitectónicas reales del harness sin confundirlas con la velocidad de inferencia del proveedor.',
+    },
+    throughput: {
+      title: 'Rendimiento Ajustado por Calidad vs. Espera del Proveedor',
+      shortTitle: 'QAT vs. Proveedor',
+      tagline: '¿Cuánto trabajo verificado se completa por hora activa pese a la latencia del proveedor?',
+      pedagogyLead:
+        'Compara Entregas Verificadas por hora activa frente a la latencia de respuesta externa del proveedor.',
+      whatItProves:
+        'Muestra por qué el TTFT aislado engaña: la paralelización de herramientas y el caché KV multiplican el trabajo útil.',
+    },
   },
 };
 
@@ -516,6 +587,20 @@ const JA_DICT: TrendsDictionary = {
       pedagogyLead: '対応モデル数・失敗浪費率とベロシティ指標の関係を分析します。',
       whatItProves: 'プロバイダ切替時のツール呼び出し互換性と安定性を明らかにします。',
     },
+    plumbing: {
+      title: '配管オーバーヘッド × 品質調整スループット',
+      shortTitle: 'オーケストレーション効率',
+      tagline: '外部プロバイダ待機を分離し、ハーネス自体の制御遅延と検証済みスループットを比較します。',
+      pedagogyLead: '品質調整スループット（検証済みShip数/時間）とハーネス・オーケストレーション中央値（p50）を対比します。',
+      whatItProves: 'モデルの推論速度ではなく、ハーネス構造そのものの高速化を厳密に証明します。',
+    },
+    throughput: {
+      title: '品質調整スループット × プロバイダ応答遅延',
+      shortTitle: 'QAT × プロバイダ遅延',
+      tagline: '外部推論の応答遅延が変動しても、どれだけ多くの検証済み成果を出荷できるか？',
+      pedagogyLead: 'アクティブ時間あたりの検証済みShip数と外部プロバイダ応答遅延（p50）を比較します。',
+      whatItProves: '単一TTFTでは見えないDAG並列化とキャッシュ規律の実生産性への寄与を示します。',
+    },
   },
 };
 
@@ -618,6 +703,20 @@ const ZH_DICT: TrendsDictionary = {
       tagline: '支持多模型的 Harness 能否在不推高失败损耗的前提下维持高速率？',
       pedagogyLead: '对照综合速率、活跃模型数量与失败损耗税。',
       whatItProves: '检验跨供应商切换模型时工具调用与上下文编排的稳健性。',
+    },
+    plumbing: {
+      title: '编排管道开销与质量调整吞吐量前沿',
+      shortTitle: '编排管道前沿',
+      tagline: '剥离上游供应商推理延迟后，哪些 Harness 拥有最低的本地编排开销和最高的有效交付吞吐量？',
+      pedagogyLead: '将质量调整吞吐量（每活跃小时验证交付数）与 Harness 编排中位耗时（p50）对比。',
+      whatItProves: '精准量化 Harness 自身架构优化（调度、并行工具、CAS），而不与模型推理速度混为一谈。',
+    },
+    throughput: {
+      title: '质量调整吞吐量与供应商响应延迟',
+      shortTitle: 'QAT 与供应商延迟',
+      tagline: '在不同外部供应商推理延迟下，每活跃小时能交付多少真正通过验证的工作？',
+      pedagogyLead: '对比每活跃小时验证交付数与外部供应商响应延迟（p50）。',
+      whatItProves: '揭示单一 TTFT 的局限：并行工具与稳定 KV 缓存能在上游较慢时依然大幅提升有效产出。',
     },
   },
 };
@@ -814,6 +913,18 @@ export function formatMetricValue(
           notation: value >= 10_000 ? 'compact' : 'standard',
           maximumFractionDigits: value >= 10_000 ? 1 : 0,
         }).format(Math.round(value));
+      }
+      case 'rate': {
+        const nf = new Intl.NumberFormat(bcp47, {
+          maximumFractionDigits: value >= 100 || compact ? 0 : 1,
+        });
+        return `${nf.format(value)}/hr`;
+      }
+      case 'multiplier': {
+        const nf = new Intl.NumberFormat(bcp47, {
+          maximumFractionDigits: value >= 10 ? 1 : 2,
+        });
+        return `${nf.format(value)}×`;
       }
     }
   } catch {

@@ -1,13 +1,18 @@
 // [LAYER: CORE]
 //! O(1) live 6-pillar telemetry rollups & fixed-memory HDR latency histograms.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::core::telemetry::kernel::dedup_and_overlay::{
-    RICH_REASONING, RICH_ROUNDTRIP, RICH_SUBPROC, RICH_TOOLS, RICH_TTFT,
+    RICH_DIAGNOSTICS, RICH_REASONING, RICH_ROUNDTRIP, RICH_SUBPROC, RICH_TOOLS, RICH_TTFT,
+    RICH_WATERFALL,
+};
+use crate::core::telemetry::session_insights::{
+    extract_canonical_error_codes, resolve_crash_report,
 };
 use crate::domain::{
-    BillingKind, PostureKind, PrefixStabilityKind, TelemetryEvent, TurnKind, TurnOutcome,
+    BillingKind, CrashStage, ErrorCodeSource, ErrorSeverity, PostureKind, PrefixStabilityKind,
+    TelemetryEvent, TurnKind, TurnOutcome,
 };
 use crate::plumbing::HdrHistogram;
 
@@ -63,6 +68,19 @@ pub(crate) struct ModelAccum {
 }
 
 #[derive(Debug, Default)]
+pub(crate) struct CrashStageAccum {
+    pub(crate) crashes: u64,
+    pub(crate) fatal_crashes: u64,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ErrorCodeAccum {
+    pub(crate) source: ErrorCodeSource,
+    pub(crate) severity: ErrorSeverity,
+    pub(crate) occurrences: u64,
+}
+
+#[derive(Debug, Default)]
 pub(crate) struct LiveTelemetryRollups {
     pub(crate) total_turns: u64,
     pub(crate) completed_turns: u64,
@@ -74,6 +92,11 @@ pub(crate) struct LiveTelemetryRollups {
     pub(crate) llm_wait_latency: HdrHistogram,
     pub(crate) tool_exec_latency: HdrHistogram,
     pub(crate) cas_latency: HdrHistogram,
+    pub(crate) dispatch_latency: HdrHistogram,
+    pub(crate) orchestration_latency: HdrHistogram,
+    pub(crate) active_turn_latency: HdrHistogram,
+    pub(crate) measured_waterfall_turns: u64,
+    pub(crate) total_active_ms: u64,
     pub(crate) total_prompt_tokens: u64,
     pub(crate) total_cached_prompt_tokens: u64,
     pub(crate) total_completion_tokens: u64,
@@ -108,6 +131,12 @@ pub(crate) struct LiveTelemetryRollups {
     pub(crate) per_model: HashMap<(String, String), ModelAccum>,
     pub(crate) per_tool: HashMap<String, ToolAccum>,
     pub(crate) per_category: BTreeMap<TurnKind, CategoryAccum>,
+    pub(crate) seen_sessions: HashSet<String>,
+    pub(crate) crashed_sessions: HashSet<String>,
+    pub(crate) total_session_active_ms: u64,
+    pub(crate) total_error_code_hits: u64,
+    pub(crate) per_crash_stage: BTreeMap<CrashStage, CrashStageAccum>,
+    pub(crate) per_error_code: HashMap<String, ErrorCodeAccum>,
 }
 
 impl LiveTelemetryRollups {
@@ -121,13 +150,31 @@ impl LiveTelemetryRollups {
             TurnOutcome::Deferred => {}
         }
 
-        self.turn_latency.record(ev.execution.duration_ms);
-        if let Some(ttft) = ev.execution.ttft_ms {
+        let timing = ev.resolved_timing();
+        self.turn_latency.record(timing.duration_ms);
+        self.active_turn_latency.record(timing.active_ms);
+        self.total_active_ms = self.total_active_ms.saturating_add(timing.active_ms);
+        if let Some(ttft) = timing.ttft_ms {
             self.ttft_latency.record(ttft);
         }
-        self.llm_wait_latency.record(ev.execution.llm_wait_ms);
-        self.tool_exec_latency.record(ev.execution.tool_exec_ms);
-        self.cas_latency.record(ev.execution.cas_ms);
+        if timing.precision.has_split() {
+            self.measured_waterfall_turns = self.measured_waterfall_turns.saturating_add(1);
+            if let Some(pw) = timing.provider_wait_ms {
+                self.llm_wait_latency.record(pw);
+            }
+            if let Some(te) = timing.tool_exec_ms {
+                self.tool_exec_latency.record(te);
+            }
+            if let Some(cm) = timing.cas_ms {
+                self.cas_latency.record(cm);
+            }
+            if let Some(orch) = timing.orchestration_ms {
+                self.orchestration_latency.record(orch);
+            }
+            if let Some(disp) = timing.dispatch_ms {
+                self.dispatch_latency.record(disp);
+            }
+        }
 
         self.total_prompt_tokens = self
             .total_prompt_tokens
@@ -347,6 +394,55 @@ impl LiveTelemetryRollups {
             BillingKind::Subscription => m.subscription_turns += 1,
             BillingKind::Unknown => m.unknown_billing_turns += 1,
         }
+
+        // Pillar 8: Fleet-level session active duration, crash stages, and error-code counts
+        let sess_key = if ev.session_hash.trim().is_empty() {
+            ev.turn_id.as_str()
+        } else {
+            ev.session_hash.trim()
+        };
+        if self.seen_sessions.len() < 100_000 {
+            self.seen_sessions.insert(sess_key.to_string());
+        }
+        let active_ms = if ev.diagnostics.session_active_ms > 0 {
+            ev.diagnostics.session_active_ms
+        } else {
+            ev.execution.duration_ms
+        };
+        self.total_session_active_ms = self.total_session_active_ms.saturating_add(active_ms);
+        self.record_diagnostics_signals(ev, sess_key);
+    }
+
+    pub(crate) fn record_diagnostics_signals(&mut self, ev: &TelemetryEvent, sess_key: &str) {
+        let codes = extract_canonical_error_codes(ev);
+        for ec in &codes {
+            let hits = u64::from(ec.count.max(1));
+            self.total_error_code_hits = self.total_error_code_hits.saturating_add(hits);
+            if self.per_error_code.len() < 512 || self.per_error_code.contains_key(&ec.code) {
+                let entry = self
+                    .per_error_code
+                    .entry(ec.code.clone())
+                    .or_insert_with(|| ErrorCodeAccum {
+                        source: ec.source,
+                        severity: ec.severity,
+                        occurrences: 0,
+                    });
+                entry.occurrences = entry.occurrences.saturating_add(hits);
+                if ec.severity.rank() > entry.severity.rank() {
+                    entry.severity = ec.severity;
+                }
+            }
+        }
+        if let Some(crash) = resolve_crash_report(ev, &codes) {
+            if self.crashed_sessions.len() < 100_000 {
+                self.crashed_sessions.insert(sess_key.to_string());
+            }
+            let st = self.per_crash_stage.entry(crash.stage).or_default();
+            st.crashes = st.crashes.saturating_add(1);
+            if crash.fatal && crash.recovered_via.is_none() {
+                st.fatal_crashes = st.fatal_crashes.saturating_add(1);
+            }
+        }
     }
 
     /// Enriches an already-counted canonical turn with strictly missing supplementary signals
@@ -407,6 +503,35 @@ impl LiveTelemetryRollups {
                 m.total_reasoning_tokens = m
                     .total_reasoning_tokens
                     .saturating_add(ev.tokens.reasoning_tokens);
+            }
+        }
+        if missing_bits & RICH_DIAGNOSTICS != 0 {
+            let sess_key = if ev.session_hash.trim().is_empty() {
+                ev.turn_id.as_str()
+            } else {
+                ev.session_hash.trim()
+            };
+            self.record_diagnostics_signals(ev, sess_key);
+        }
+        if missing_bits & RICH_WATERFALL != 0 {
+            let timing = ev.resolved_timing();
+            if timing.precision.has_split() {
+                self.measured_waterfall_turns = self.measured_waterfall_turns.saturating_add(1);
+                if let Some(pw) = timing.provider_wait_ms {
+                    self.llm_wait_latency.record(pw);
+                }
+                if let Some(te) = timing.tool_exec_ms {
+                    self.tool_exec_latency.record(te);
+                }
+                if let Some(cm) = timing.cas_ms {
+                    self.cas_latency.record(cm);
+                }
+                if let Some(orch) = timing.orchestration_ms {
+                    self.orchestration_latency.record(orch);
+                }
+                if let Some(disp) = timing.dispatch_ms {
+                    self.dispatch_latency.record(disp);
+                }
             }
         }
     }

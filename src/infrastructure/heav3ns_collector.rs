@@ -23,10 +23,13 @@ use serde_json::Value;
 
 use crate::core::TelemetryKernel;
 use crate::domain::{
-    decode_jsonb_shard, encode_compressed_jsonb_shard, BillingKind, DagAndToolsMetrics,
-    ErgonomicsMetrics, ExecutionFlowMetrics, Heav3nsSyncDiagnostics, PostureKind,
-    PrefixStabilityKind, ProviderCreditTelemetry, RankingProviderFactory, SafetyAndOutcomeMetrics,
-    StudioError, TelemetryEvent, TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
+    decode_jsonb_shard, encode_compressed_jsonb_shard, BillingKind, CrashStage, DagAndToolsMetrics,
+    ErgonomicsMetrics, ErrorCodeSource, ErrorSeverity, ExecutionFlowMetrics,
+    Heav3nsSyncDiagnostics, PostureKind, PrefixStabilityKind, ProviderCreditTelemetry,
+    RankingProviderFactory, SafetyAndOutcomeMetrics, SessionCrashReport,
+    SessionDiagnosticsTelemetry, SessionLifecycleStatus, StudioError, TelemetryErrorCode,
+    TelemetryEvent, TimingPrecision, TokenAndCacheMetrics, TurnKind, TurnOutcome,
+    TELEMETRY_SCHEMA_V2,
 };
 use crate::infrastructure::r2_coherence::acquire_lock_at;
 use crate::plumbing::sha256_hex;
@@ -994,6 +997,51 @@ fn project_receipt_json_to_telemetry(
             }),
     };
 
+    let dispatch_ms = orch
+        .and_then(|o| o.get("dispatchMs").or_else(|| o.get("dispatch_ms")))
+        .and_then(Value::as_u64);
+    let orchestration_ms = orch
+        .and_then(|o| {
+            o.get("orchestrationMs")
+                .or_else(|| o.get("orchestration_ms"))
+        })
+        .and_then(Value::as_u64);
+    let local_overhead_ms = orch
+        .and_then(|o| {
+            o.get("localOverheadMs")
+                .or_else(|| o.get("local_overhead_ms"))
+        })
+        .and_then(Value::as_u64);
+    let approval_wait_ms = orch
+        .and_then(|o| {
+            o.get("approvalWaitMs")
+                .or_else(|| o.get("approval_wait_ms"))
+        })
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let provider_stream_ms = orch
+        .and_then(|o| {
+            o.get("providerStreamMs")
+                .or_else(|| o.get("provider_stream_ms"))
+        })
+        .and_then(Value::as_u64);
+    let network_rtt_ms = orch
+        .and_then(|o| o.get("networkRttMs").or_else(|| o.get("network_rtt_ms")))
+        .and_then(Value::as_u64);
+    let streaming = orch
+        .and_then(|o| o.get("streaming"))
+        .and_then(Value::as_bool);
+    let timing_precision = if dispatch_ms.is_some()
+        || orchestration_ms.is_some()
+        || local_overhead_ms.is_some()
+    {
+        TimingPrecision::FullWaterfall
+    } else if effective_llm_wait_ms > 0 || tool_exec_ms > 0 || cas_ms > 0 || approval_wait_ms > 0 {
+        TimingPrecision::PartialSplit
+    } else {
+        TimingPrecision::E2eOnly
+    };
+
     Some(TelemetryEvent {
         schema: TELEMETRY_SCHEMA_V2.to_string(),
         event_id,
@@ -1022,7 +1070,14 @@ fn project_receipt_json_to_telemetry(
             llm_wait_ms: effective_llm_wait_ms,
             tool_exec_ms,
             cas_ms,
-            approval_wait_ms: 0,
+            approval_wait_ms,
+            timing_precision,
+            dispatch_ms,
+            orchestration_ms,
+            local_overhead_ms,
+            provider_stream_ms,
+            network_rtt_ms,
+            streaming,
         },
         dag: DagAndToolsMetrics {
             tools_run,
@@ -1078,7 +1133,194 @@ fn project_receipt_json_to_telemetry(
             ci_gate_duration_ms,
         },
         provider_credit,
+        diagnostics: extract_receipt_diagnostics(v, orch, outcome, duration_ms),
     })
+}
+
+fn extract_receipt_diagnostics(
+    v: &Value,
+    orch: Option<&Value>,
+    outcome: TurnOutcome,
+    duration_ms: u64,
+) -> SessionDiagnosticsTelemetry {
+    let diag = v.get("diagnostics").filter(|d| d.is_object());
+    let session_active_ms = diag
+        .and_then(|d| d.get("sessionActiveMs"))
+        .and_then(Value::as_u64)
+        .unwrap_or(duration_ms);
+    let session_idle_ms = diag
+        .and_then(|d| d.get("sessionIdleMs"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let session_started_at_ms = diag
+        .and_then(|d| d.get("sessionStartedAtMs"))
+        .and_then(Value::as_u64);
+    let session_ended_at_ms = diag
+        .and_then(|d| d.get("sessionEndedAtMs"))
+        .and_then(Value::as_u64);
+
+    let session_status = match diag
+        .and_then(|d| d.get("sessionStatus"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "crashed" => SessionLifecycleStatus::Crashed,
+        "aborted" | "cancelled" => SessionLifecycleStatus::Aborted,
+        "timed_out" | "timeout" => SessionLifecycleStatus::TimedOut,
+        "completed" => SessionLifecycleStatus::Completed,
+        _ => match outcome {
+            TurnOutcome::Failed => SessionLifecycleStatus::Crashed,
+            TurnOutcome::Cancelled => SessionLifecycleStatus::Aborted,
+            TurnOutcome::Completed => SessionLifecycleStatus::Completed,
+            _ => SessionLifecycleStatus::Active,
+        },
+    };
+
+    let crash = diag
+        .and_then(|d| d.get("crash"))
+        .filter(|c| c.is_object())
+        .map(|c| SessionCrashReport {
+            stage: c
+                .get("stage")
+                .and_then(Value::as_str)
+                .map(CrashStage::from_token)
+                .unwrap_or(CrashStage::Unknown),
+            component: c
+                .get("component")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 64
+                        && s.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')
+                        })
+                }),
+            signal: c
+                .get("signal")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 64
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                }),
+            error_code: c
+                .get("errorCode")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_uppercase())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 48
+                        && s.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')
+                        })
+                }),
+            fatal: c.get("fatal").and_then(Value::as_bool).unwrap_or(true),
+            recovered_via: c
+                .get("recoveredVia")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 48
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                }),
+        });
+
+    let mut error_codes = Vec::new();
+    if let Some(arr) = diag
+        .and_then(|d| d.get("errorCodes"))
+        .and_then(Value::as_array)
+    {
+        for item in arr.iter().take(16) {
+            if let Some(code) = item
+                .get("code")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_uppercase())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 48
+                        && s.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')
+                        })
+                })
+            {
+                error_codes.push(TelemetryErrorCode {
+                    code,
+                    source: ErrorCodeSource::Unknown,
+                    severity: ErrorSeverity::Medium,
+                    stage: item
+                        .get("stage")
+                        .and_then(Value::as_str)
+                        .map(CrashStage::from_token)
+                        .unwrap_or(CrashStage::Unknown),
+                    http_status: item
+                        .get("httpStatus")
+                        .and_then(Value::as_u64)
+                        .and_then(|s| u16::try_from(s).ok())
+                        .filter(|s| (100..=599).contains(s)),
+                    exit_code: item
+                        .get("exitCode")
+                        .and_then(Value::as_i64)
+                        .and_then(|e| i32::try_from(e).ok()),
+                    retryable: item
+                        .get("retryable")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                    count: item
+                        .get("count")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(1)
+                        .clamp(1, 10_000) as u32,
+                });
+            }
+        }
+    }
+    if error_codes.is_empty() {
+        if let Some(code_str) = orch
+            .and_then(|o| o.get("lastErrorCode"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 48
+                    && s.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')
+                    })
+            })
+        {
+            error_codes.push(TelemetryErrorCode {
+                code: code_str,
+                source: ErrorCodeSource::Provider,
+                severity: ErrorSeverity::Medium,
+                stage: CrashStage::ProviderTransport,
+                http_status: orch
+                    .and_then(|o| o.get("lastHttpStatus"))
+                    .and_then(Value::as_u64)
+                    .and_then(|s| u16::try_from(s).ok())
+                    .filter(|s| (100..=599).contains(s)),
+                exit_code: None,
+                retryable: true,
+                count: 1,
+            });
+        }
+    }
+
+    SessionDiagnosticsTelemetry {
+        session_started_at_ms,
+        session_ended_at_ms,
+        session_active_ms,
+        session_idle_ms,
+        session_status,
+        crash,
+        error_codes,
+    }
 }
 
 fn parse_usd_display(raw: &str) -> Option<f64> {
@@ -1255,6 +1497,7 @@ mod tests {
                 tool_exec_ms: 2_200,
                 cas_ms: 100,
                 approval_wait_ms: 0,
+                ..Default::default()
             },
             dag: DagAndToolsMetrics {
                 tools_run: 2,
@@ -1289,6 +1532,7 @@ mod tests {
             ergonomics: ErgonomicsMetrics::default(),
             safety: SafetyAndOutcomeMetrics::default(),
             provider_credit: ProviderCreditTelemetry::default(),
+            diagnostics: SessionDiagnosticsTelemetry::default(),
         };
         let (good_shard_bytes, _, _) = encode_compressed_jsonb_shard(&[rich_ev]).unwrap();
         let good_sha = sha256_hex(&good_shard_bytes);

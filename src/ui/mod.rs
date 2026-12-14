@@ -8,6 +8,7 @@ pub mod billing_api;
 pub mod billing_cli;
 pub mod creditwatch_api;
 pub mod http_helpers;
+pub mod insights_api;
 pub mod market_api;
 pub mod mcp_api;
 pub mod mcp_oauth_api;

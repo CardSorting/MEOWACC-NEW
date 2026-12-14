@@ -15,7 +15,7 @@ pub use self::studio_service::StudioService;
 pub use self::telemetry::kernel as telemetry_kernel;
 pub use self::telemetry::sharded_export as telemetry_sharded_export;
 pub use self::telemetry::{
-    is_valid_harness_trend_slug, CuratedShardDescriptor, CuratedShardedBundleManifest,
-    TelemetryKernel, TelemetryKernelConfig, TelemetryShardIngestSummary,
-    CURATED_SHARDED_JSONB_SCHEMA_V1,
+    extract_canonical_error_codes, infer_crash_stage_from_event, is_valid_harness_trend_slug,
+    resolve_crash_report, CuratedShardDescriptor, CuratedShardedBundleManifest, TelemetryKernel,
+    TelemetryKernelConfig, TelemetryShardIngestSummary, CURATED_SHARDED_JSONB_SCHEMA_V1,
 };

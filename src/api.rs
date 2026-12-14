@@ -22,6 +22,7 @@ use crate::ui::creditwatch_api::creditwatch_router;
 use crate::ui::http_helpers::{
     extract_client_ip, map_error, resolve_request_id, validate_resource_id,
 };
+use crate::ui::insights_api::insights_router;
 use crate::ui::market_api::market_router;
 use crate::ui::mcp_api::mcp_router;
 use crate::ui::mcp_oauth_api::mcp_oauth_router;
@@ -43,6 +44,7 @@ pub fn build_router(service: StudioService) -> Router {
         .route("/api/releases/:slug/audit", get(list_release_audit_handler))
         .merge(auth_router())
         .merge(billing_router())
+        .merge(insights_router())
         .merge(telemetry_router())
         .merge(market_router())
         .merge(creditwatch_router())

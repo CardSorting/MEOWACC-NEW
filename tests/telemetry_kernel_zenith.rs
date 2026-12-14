@@ -75,6 +75,7 @@ fn sample_event(
             tool_exec_ms: if healthy { 620 } else { 4_500 },
             cas_ms: 85,
             approval_wait_ms: 0,
+            ..Default::default()
         },
         dag: DagAndToolsMetrics {
             tools_run: if healthy { 4 } else { 12 },
@@ -153,6 +154,7 @@ fn sample_event(
             ci_gate_duration_ms: 410,
         },
         provider_credit: Default::default(),
+        diagnostics: Default::default(),
     }
 }
 
@@ -3657,7 +3659,7 @@ async fn harness_trends_api_and_mcp_reflect_live_captured_multi_harness_telemetr
     let hub_json = body_json(hub_resp).await;
 
     assert_eq!(hub_json["schema"], "meowacc.market.harness_trends/v1");
-    assert_eq!(hub_json["trends"].as_array().unwrap().len(), 5);
+    assert_eq!(hub_json["trends"].as_array().unwrap().len(), 7);
     assert_eq!(hub_json["telemetry_sources"]["native_glxb_turns"], 1);
     assert_eq!(hub_json["telemetry_sources"]["mcp_turns"], 3);
     assert_eq!(hub_json["telemetry_sources"]["observed_harnesses"], 4);
@@ -3805,5 +3807,426 @@ async fn harness_trends_api_and_mcp_reflect_live_captured_multi_harness_telemetr
         .unwrap();
     let parsed_res: serde_json::Value = serde_json::from_str(res_text).unwrap();
     assert_eq!(parsed_res["schema"], "meowacc.market.harness_trends/v1");
-    assert_eq!(parsed_res["trends"].as_array().unwrap().len(), 5);
+    assert_eq!(parsed_res["trends"].as_array().unwrap().len(), 7);
+}
+
+#[test]
+fn harness_plumbing_vs_water_heater_controlled_30x_speedup_and_context_stratification() {
+    let dir = tempdir().expect("temp dir");
+    let service = build_test_studio(Some(dir.path()), 64);
+    let kernel = service.telemetry();
+
+    let now_ms = chrono::Utc::now().timestamp_millis() as u64;
+
+    // Two harnesses calling the EXACT same upstream provider + model + context bucket (32K-128K)
+    // with identical 8,000ms external provider wait & 600ms TTFT, but 30x different plumbing:
+    // - `meowacc`: 100ms orchestration (25ms dispatch + 40ms local + 20ms tools + 15ms CAS)
+    // - `claude-code`: 3,000ms orchestration (750ms dispatch + 1,250ms local + 800ms tools + 200ms CAS)
+    let mut batch = Vec::new();
+    for i in 0..12u64 {
+        let mut fast = sample_event(
+            &format!("plumb-fast-lg-{i}"),
+            now_ms - (i * 1000),
+            "anthropic",
+            "claude-sonnet-4-5",
+            true,
+        );
+        fast.harness = "meowacc".to_string();
+        fast.tokens.prompt_tokens = 48_000; // 32K-128K bucket
+        fast.tokens.cached_prompt_tokens = 38_000;
+        fast.tokens.completion_tokens = 1_200;
+        fast.safety.lines_added = 45;
+        fast.safety.lines_removed = 15;
+        fast.execution.timing_precision = meowacc::domain::TimingPrecision::FullWaterfall;
+        fast.execution.duration_ms = 8_100;
+        fast.execution.llm_wait_ms = 8_000;
+        fast.execution.ttft_ms = Some(600);
+        fast.execution.llm_rounds = 2;
+        fast.execution.dispatch_ms = Some(25);
+        fast.execution.local_overhead_ms = Some(40);
+        fast.execution.tool_exec_ms = 20;
+        fast.execution.cas_ms = 15;
+        fast.execution.orchestration_ms = Some(100);
+        fast.execution.approval_wait_ms = 0;
+        batch.push(fast);
+
+        let mut slow = sample_event(
+            &format!("plumb-slow-lg-{i}"),
+            now_ms - (i * 1000) - 500,
+            "anthropic",
+            "claude-sonnet-4-5",
+            true,
+        );
+        slow.harness = "claude-code".to_string();
+        slow.tokens.prompt_tokens = 48_000; // identical 32K-128K bucket
+        slow.tokens.cached_prompt_tokens = 24_000;
+        slow.tokens.completion_tokens = 1_200;
+        slow.safety.lines_added = 45;
+        slow.safety.lines_removed = 15;
+        slow.execution.timing_precision = meowacc::domain::TimingPrecision::FullWaterfall;
+        slow.execution.duration_ms = 11_000;
+        slow.execution.llm_wait_ms = 8_000;
+        slow.execution.ttft_ms = Some(600);
+        slow.execution.llm_rounds = 2;
+        slow.execution.dispatch_ms = Some(750);
+        slow.execution.local_overhead_ms = Some(1_250);
+        slow.execution.tool_exec_ms = 800;
+        slow.execution.cas_ms = 200;
+        slow.execution.orchestration_ms = Some(3_000);
+        slow.execution.approval_wait_ms = 0;
+        batch.push(slow);
+    }
+
+    // Also add <8K small-context turns for `meowacc` to verify context-length stratification
+    // isolates smaller provider prefill TTFT (120ms) while plumbing stays flat (~100ms).
+    for i in 0..4u64 {
+        let mut small = sample_event(
+            &format!("plumb-fast-sm-{i}"),
+            now_ms - 20_000 - (i * 1000),
+            "anthropic",
+            "claude-sonnet-4-5",
+            true,
+        );
+        small.harness = "meowacc".to_string();
+        small.tokens.prompt_tokens = 4_000; // <8K bucket
+        small.tokens.cached_prompt_tokens = 3_200;
+        small.execution.timing_precision = meowacc::domain::TimingPrecision::FullWaterfall;
+        small.execution.duration_ms = 2_100;
+        small.execution.llm_wait_ms = 2_000;
+        small.execution.ttft_ms = Some(120);
+        small.execution.dispatch_ms = Some(25);
+        small.execution.local_overhead_ms = Some(40);
+        small.execution.tool_exec_ms = 20;
+        small.execution.cas_ms = 15;
+        small.execution.orchestration_ms = Some(100);
+        batch.push(small);
+    }
+
+    let ingest = kernel.ingest_batch(batch);
+    assert_eq!(ingest.accepted, 28);
+
+    let resp = kernel.market_harnesses(meowacc::domain::RankingWindow::All);
+    let fast_h = resp
+        .harnesses
+        .iter()
+        .find(|h| h.id == "meowacc")
+        .expect("meowacc harness");
+    let slow_h = resp
+        .harnesses
+        .iter()
+        .find(|h| h.id == "claude-code")
+        .expect("claude-code harness");
+
+    // 1. Disjoint plumbing vs provider latency isolation
+    assert_eq!(fast_h.attribution.timing_coverage_pct, 100.0);
+    assert_eq!(fast_h.attribution.attribution_confidence, "high");
+    assert!(fast_h.attribution.orchestration_p50_ms.unwrap() <= 120);
+    assert!(fast_h.attribution.dispatch_p50_ms.unwrap() <= 35);
+    assert!(slow_h.attribution.orchestration_p50_ms.unwrap() >= 2_600);
+    assert!(slow_h.attribution.dispatch_p50_ms.unwrap() >= 650);
+
+    // 2. Dark-time residual SLI (< 1%) since all spans sum cleanly to active_ms
+    assert!(fast_h.attribution.waterfall_residual_pct.unwrap() < 1.0);
+    assert!(slow_h.attribution.waterfall_residual_pct.unwrap() < 1.0);
+
+    // 3. Controlled same-provider × model × context_bucket 30x plumbing speedup ratio
+    assert_eq!(fast_h.attribution.matched_cohorts_count, 1);
+    assert_eq!(slow_h.attribution.matched_cohorts_count, 1);
+    let fast_mult = fast_h.attribution.plumbing_speedup_vs_fleet.unwrap();
+    let slow_mult = slow_h.attribution.plumbing_speedup_vs_fleet.unwrap();
+    let relative_speedup = fast_mult / slow_mult;
+    assert!(
+        (24.0..=36.0).contains(&relative_speedup),
+        "expected ~30x controlled plumbing speedup, got {relative_speedup:.2}x (fast={fast_mult}, slow={slow_mult})"
+    );
+    assert!(fast_h.attribution.plumbing_score > slow_h.attribution.plumbing_score + 5.0);
+
+    // 4. Context stratification isolates provider prefill TTFT growth while plumbing stays flat
+    assert_eq!(fast_h.attribution.context_buckets.len(), 2);
+    let sm_bucket = fast_h
+        .attribution
+        .context_buckets
+        .iter()
+        .find(|b| b.bucket == "lt_8k")
+        .expect("lt_8k bucket");
+    let lg_bucket = fast_h
+        .attribution
+        .context_buckets
+        .iter()
+        .find(|b| b.bucket == "32k_128k")
+        .expect("32k_128k bucket");
+    assert!(lg_bucket.provider_ttft_p50_ms.unwrap() > sm_bucket.provider_ttft_p50_ms.unwrap() * 3);
+    assert!(lg_bucket.orchestration_p50_ms.unwrap() <= 120);
+
+    // 5. Dedicated `plumbing` & `throughput` Pareto frontier trends include `meowacc` on the frontier
+    let plumbing_trend =
+        kernel.market_harness_trends(meowacc::domain::RankingWindow::All, Some("plumbing"));
+    assert_eq!(plumbing_trend.trends.len(), 1);
+    assert_eq!(plumbing_trend.trends[0].slug, "plumbing");
+    assert!(plumbing_trend.trends[0]
+        .pareto_frontier_harness_ids
+        .contains(&"meowacc".to_string()));
+}
+
+#[tokio::test]
+async fn mcp_honest_timing_precision_e2e_only_vs_full_waterfall_and_qat_anti_thrashing() {
+    let dir = tempdir().expect("temp dir");
+    let service = build_test_studio(Some(dir.path()), 64);
+    let studio_sess = service
+        .auth_signup(meowacc::domain::SignupRequest {
+            email: "plumbing-mcp@meowacc.test".to_string(),
+            display_name: "Plumbing MCP Tester".to_string(),
+            password: "StrongPassword!123".to_string(),
+            workspace_name: Some("Plumbing Lab".to_string()),
+            tier: meowacc::domain::AccountTier::Studio,
+            cost_center_code: None,
+            monthly_budget_usd: None,
+            defer_tier_activation: false,
+        })
+        .expect("signup");
+    let principal = service
+        .authenticate_token(&studio_sess.bearer_token, false)
+        .expect("principal");
+    let mcp_token = service
+        .auth_issue_scoped_token(
+            &principal,
+            meowacc::domain::CreateScopedTokenRequest {
+                label: "Plumbing Sync".to_string(),
+                scopes: Some(vec![
+                    "mcp:connect".to_string(),
+                    "mcp:read".to_string(),
+                    "telemetry:ingest".to_string(),
+                ]),
+                expires_in_days: Some(30),
+            },
+        )
+        .expect("scoped token")
+        .bearer_token;
+    let app = build_router(service.clone());
+
+    // 1. E2E-only MCP turn (cursor omits llm_wait_ms & orchestration_ms):
+    //    MUST NOT fabricate 0ms orchestration or 100% provider wait!
+    let e2e_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {mcp_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 101,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "harness": "cursor",
+                                "provider": "anthropic",
+                                "model": "claude-sonnet-4-5",
+                                "outcome": "completed",
+                                "duration_ms": 5000,
+                                "ttft_ms": 420,
+                                "prompt_tokens": 12000,
+                                "cached_prompt_tokens": 8000,
+                                "completion_tokens": 600,
+                                "lines_added": 20
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(e2e_resp.status(), StatusCode::OK);
+
+    // 2. Full-waterfall MCP turn with 30s human approval wait (codex-cli):
+    //    active_ms = 4,000ms (excludes 30s approval wait!), so QAT stays fast despite 34s E2E.
+    let full_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {mcp_token}"))
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 102,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "harness": "codex-cli",
+                                "provider": "openai",
+                                "model": "gpt-5.4",
+                                "outcome": "completed",
+                                "duration_ms": 34000,
+                                "approval_wait_ms": 30000,
+                                "dispatch_ms": 60,
+                                "orchestration_ms": 500,
+                                "llm_wait_ms": 3500,
+                                "tool_exec_ms": 350,
+                                "cas_ms": 40,
+                                "ttft_ms": 250,
+                                "prompt_tokens": 14000,
+                                "cached_prompt_tokens": 10000,
+                                "completion_tokens": 800,
+                                "lines_added": 50
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(full_resp.status(), StatusCode::OK);
+
+    // 3. Thrashing harness (aider): 4 failed turns + 1 completed turn, all ultra-fast 1s turns.
+    //    High raw throughput (3,600 turns/hr), but QAT collapses 5x because 80% failed!
+    for i in 0..5 {
+        let outcome = if i == 0 { "completed" } else { "failed" };
+        let r = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {mcp_token}"))
+                    .body(Body::from(
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": 110 + i,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "report_turn_telemetry",
+                                "arguments": {
+                                    "harness": "aider",
+                                    "provider": "openai",
+                                    "model": "gpt-5.4",
+                                    "outcome": outcome,
+                                    "duration_ms": 1000,
+                                    "dispatch_ms": 50,
+                                    "orchestration_ms": 200,
+                                    "llm_wait_ms": 800,
+                                    "prompt_tokens": 4000,
+                                    "completion_tokens": 300,
+                                    "turn_id": format!("aider-thrash-{i}")
+                                }
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    let harnesses = service
+        .telemetry()
+        .market_harnesses(meowacc::domain::RankingWindow::All)
+        .harnesses;
+
+    let cursor = harnesses.iter().find(|h| h.id == "cursor").expect("cursor");
+    assert_eq!(cursor.attribution.attribution_confidence, "e2e_only");
+    assert_eq!(cursor.attribution.timing_coverage_pct, 0.0);
+    assert_eq!(cursor.attribution.orchestration_p50_ms, None);
+    assert_eq!(cursor.attribution.dispatch_p50_ms, None);
+    assert_eq!(cursor.attribution.provider_wait_p50_ms, None);
+    assert_eq!(cursor.attribution.e2e_p50_ms, cursor.median_p50_ms);
+    assert!(cursor.attribution.provider_ttft_p50_ms.is_some());
+
+    let codex = harnesses
+        .iter()
+        .find(|h| h.id == "codex-cli")
+        .expect("codex-cli");
+    assert_eq!(codex.attribution.timing_coverage_pct, 100.0);
+    assert!(codex.attribution.e2e_p50_ms >= 30_000);
+    assert!(codex.attribution.active_p50_ms <= 5_000);
+    assert!(codex.attribution.dispatch_p50_ms.unwrap() <= 80);
+    assert!(codex.attribution.orchestration_p50_ms.unwrap() <= 600);
+    assert!(codex.attribution.provider_wait_p50_ms.unwrap() >= 3_000);
+    // 1 verified ship in 4s active time = 900 ships/active-hr (unaffected by 30s coffee break!)
+    assert!(codex.attribution.qat_verified_ships_per_active_hour >= 850.0);
+
+    let aider = harnesses.iter().find(|h| h.id == "aider").expect("aider");
+    assert!(
+        aider.attribution.turns_per_active_hour
+            > aider.attribution.qat_verified_ships_per_active_hour * 4.5,
+        "QAT must discount failed/thrashing turns heavily"
+    );
+}
+
+#[test]
+fn privacy_firewall_rejects_impossible_waterfall_spans_and_enriches_late_waterfall() {
+    let now_ms = chrono::Utc::now().timestamp_millis() as u64;
+
+    // 1. Impossible span: dispatch_ms > duration_ms must be rejected
+    let mut bad_dispatch =
+        sample_event("bad-disp-1", now_ms, "anthropic", "claude-sonnet-4-5", true);
+    bad_dispatch.execution.duration_ms = 1_000;
+    bad_dispatch.execution.dispatch_ms = Some(1_500);
+    assert!(meowacc::domain::validate_zero_pii_event(&bad_dispatch).is_err());
+
+    // 2. Impossible span: dispatch_ms > orchestration_ms must be rejected
+    let mut bad_nested = sample_event("bad-disp-2", now_ms, "anthropic", "claude-sonnet-4-5", true);
+    bad_nested.execution.duration_ms = 5_000;
+    bad_nested.execution.orchestration_ms = Some(200);
+    bad_nested.execution.dispatch_ms = Some(400);
+    assert!(meowacc::domain::validate_zero_pii_event(&bad_nested).is_err());
+
+    // 3. Late-arrival FullWaterfall enriches earlier E2eOnly event without double counting
+    let dir = tempdir().expect("temp dir");
+    let service = build_test_studio(Some(dir.path()), 64);
+    let kernel = service.telemetry();
+
+    let mut e2e_first = sample_event(
+        "enrich-wf-1",
+        now_ms,
+        "anthropic",
+        "claude-sonnet-4-5",
+        true,
+    );
+    e2e_first.harness = "windsurf".to_string();
+    e2e_first.execution.timing_precision = meowacc::domain::TimingPrecision::E2eOnly;
+    e2e_first.execution.duration_ms = 4_000;
+    e2e_first.execution.llm_wait_ms = 0;
+    e2e_first.execution.tool_exec_ms = 0;
+    e2e_first.execution.cas_ms = 0;
+    e2e_first.execution.dispatch_ms = None;
+    e2e_first.execution.orchestration_ms = None;
+
+    let mut wf_second = e2e_first.clone();
+    wf_second.execution.timing_precision = meowacc::domain::TimingPrecision::FullWaterfall;
+    wf_second.execution.llm_wait_ms = 3_400;
+    wf_second.execution.dispatch_ms = Some(80);
+    wf_second.execution.orchestration_ms = Some(600);
+    wf_second.execution.tool_exec_ms = 420;
+    wf_second.execution.cas_ms = 50;
+
+    let r1 = kernel.ingest_batch(vec![e2e_first]);
+    assert_eq!(r1.accepted, 1);
+    let r2 = kernel.ingest_batch(vec![wf_second]);
+    assert_eq!(r2.accepted, 0);
+    assert_eq!(r2.enriched, 1);
+
+    let ws = kernel
+        .market_harnesses(meowacc::domain::RankingWindow::All)
+        .harnesses
+        .into_iter()
+        .find(|h| h.id == "windsurf")
+        .expect("windsurf harness");
+    assert_eq!(ws.turns, 1, "enrichment must not double-count turns");
+    assert_eq!(ws.attribution.timing_coverage_pct, 100.0);
+    assert!(ws.attribution.dispatch_p50_ms.unwrap() <= 100);
+    assert!(ws.attribution.orchestration_p50_ms.unwrap() <= 700);
 }

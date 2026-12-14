@@ -1,3 +1,4 @@
+// [LAYER: UI]
 /** The MEOW/ACC catalog. Each release owns its presentation layer and colour field. */
 
 export interface CatalogEntry {
@@ -16,14 +17,14 @@ export interface CatalogEntry {
 export const CATALOG: CatalogEntry[] = [
   {
     catalog: 'MA-001',
-    slug: 'heav3ns-code',
-    name: 'HEAV3NS-CODE',
-    line: 'A native workspace for LUMI. Tell it what you want, watch every step, approve before anything ships.',
+    slug: 'meowacc',
+    name: 'MEOWACC',
+    line: 'Your accelerated nekomimi coding cockpit. Tell it what you want, watch every diff live, approve before anything ships.',
     status: 'out-now',
     platform: 'macOS 14+',
     href: '/code',
-    field: '#2849bc',
-    ink: '#f7faff',
-    icon: '/releases/heav3ns-code/app-icon.svg',
+    field: '#ff2d8d',
+    ink: '#ffffff',
+    icon: '/releases/meowacc/meowacc-logo.png',
   },
 ];

@@ -340,6 +340,76 @@ export interface HarnessProviderShare {
   avg_kv_cache_hit_rate: number;
   median_p50_ms: number;
   unique_models_count: number;
+  attribution?: HarnessLatencyAttribution;
+}
+
+export interface HarnessContextBucketSummary {
+  bucket: string;
+  label: string;
+  turns: number;
+  measured_waterfall_turns: number;
+  orchestration_p50_ms?: number | null;
+  dispatch_p50_ms?: number | null;
+  provider_wait_p50_ms?: number | null;
+  provider_ttft_p50_ms?: number | null;
+  e2e_p50_ms: number;
+  kv_cache_hit_rate: number;
+  qat_verified_ships_per_active_hour: number;
+}
+
+export interface HarnessLatencyAttribution {
+  measured_waterfall_turns: number;
+  partial_split_turns: number;
+  e2e_only_turns: number;
+  timing_coverage_pct: number;
+  waterfall_residual_pct?: number | null;
+  attribution_confidence: string;
+
+  orchestration_p50_ms?: number | null;
+  orchestration_p95_ms?: number | null;
+  harness_control_p50_ms?: number | null;
+  tool_exec_p50_ms?: number | null;
+  cas_p50_ms?: number | null;
+  orchestration_share_pct?: number | null;
+
+  dispatch_p50_ms?: number | null;
+  dispatch_p95_ms?: number | null;
+
+  provider_wait_p50_ms?: number | null;
+  provider_wait_p95_ms?: number | null;
+  provider_per_round_p50_ms?: number | null;
+  provider_ttft_p50_ms?: number | null;
+  provider_stream_p50_ms?: number | null;
+  provider_output_tps?: number | null;
+  provider_wait_share_pct?: number | null;
+  backoff_wait_share_pct?: number | null;
+  avg_llm_rounds: number;
+
+  e2e_p50_ms: number;
+  e2e_p90_ms: number;
+  e2e_p95_ms: number;
+  e2e_p99_ms: number;
+  active_p50_ms: number;
+  active_p95_ms: number;
+  tail_jitter_ratio: number;
+  approval_wait_share_pct?: number | null;
+  total_active_ms: number;
+
+  turns_per_active_hour: number;
+  tokens_per_active_sec: number;
+  tools_per_active_min: number;
+
+  qat_verified_ships_per_active_hour: number;
+  qat_verified_lines_per_active_min: number;
+  qat_vtok_per_active_sec: number;
+
+  plumbing_score: number;
+  matched_cohorts_count: number;
+  plumbing_speedup_vs_fleet?: number | null;
+  dispatch_speedup_vs_fleet?: number | null;
+  qat_multiplier_vs_fleet?: number | null;
+
+  context_buckets?: HarnessContextBucketSummary[];
 }
 
 export interface HarnessProviderModelPair {
@@ -368,6 +438,7 @@ export interface HarnessProviderModelPair {
   cost_per_turn_usd?: number | null;
   billing_mode?: string;
   verified_lines_changed: number;
+  attribution?: HarnessLatencyAttribution;
 }
 
 export interface MarketHarnessSummary {
@@ -427,6 +498,7 @@ export interface MarketHarnessSummary {
   auto_classified_pct?: number;
   first_seen_at_ms?: number | null;
   last_seen_at_ms?: number | null;
+  attribution?: HarnessLatencyAttribution;
 }
 
 export interface HarnessTrendTelemetrySources {

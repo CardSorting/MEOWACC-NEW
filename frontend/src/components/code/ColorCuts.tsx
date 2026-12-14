@@ -1,12 +1,25 @@
+// [LAYER: UI]
 'use client';
 
 import { useRef } from 'react';
 import { useInViewOnce } from './motion';
 
 const CUTS = [
-  { tone: 'ink', lines: ['Bring your', 'own model.'], body: 'Sign in with ChatGPT if you like, or pick your existing provider and model from the workspace. You choose.' },
-  { tone: 'ultra', lines: ['Signed.', 'Notarized.', 'Stapled.'], body: 'Developer ID signed builds for Apple Silicon and Intel, verified by Gatekeeper and kept current through signed Sparkle updates.' },
-  { tone: 'ivory', lines: ['Your keys.', 'Your machine.', 'Your call.'], body: 'Execution, credentials and permissions stay in the local runtime that ships inside the app. The interface presents; the runtime owns.' },
+  {
+    tone: 'ink',
+    lines: ['65+ providers.', 'Bring your own model.'],
+    body: 'Route across direct frontier labs, subscription engines, fast multi-model routers, or local $0/tok Ollama & vLLM runtimes. Switch models mid-session without breaking flow.',
+  },
+  {
+    tone: 'pink',
+    lines: ['Signed.', 'Notarized.', 'Stapled.'],
+    body: 'Developer ID signed builds for Apple Silicon and Intel, verified by Gatekeeper with published SHA-256 digests and signed Sparkle updates.',
+  },
+  {
+    tone: 'ivory',
+    lines: ['Your keys.', 'Your machine.', 'Your call.'],
+    body: 'Execution, credentials, and permissions stay inside the local Rust DAG runtime on your machine. Zero-PII telemetry ships counts and cache ratios — never your source code or secrets.',
+  },
 ] as const;
 
 function Cut({ tone, lines, body }: (typeof CUTS)[number]) {
@@ -16,7 +29,11 @@ function Cut({ tone, lines, body }: (typeof CUTS)[number]) {
     <div ref={ref} className={`cut cut--${tone} ${live ? 'is-live' : ''}`}>
       <div className="cut__inner">
         <h2 className="cut__title">
-          {lines.map((l, i) => <span key={l} className="cut__line" style={{ ['--i' as string]: i }}>{l}</span>)}
+          {lines.map((l, i) => (
+            <span key={l} className="cut__line" style={{ ['--i' as string]: i }}>
+              {l}
+            </span>
+          ))}
         </h2>
         <p className="cut__body">{body}</p>
       </div>
@@ -25,5 +42,11 @@ function Cut({ tone, lines, body }: (typeof CUTS)[number]) {
 }
 
 export function ColorCuts() {
-  return <section className="cuts" aria-label="Principles">{CUTS.map((c) => <Cut key={c.tone} {...c} />)}</section>;
+  return (
+    <section className="cuts" aria-label="MEOWACC principles">
+      {CUTS.map((c) => (
+        <Cut key={c.tone} {...c} />
+      ))}
+    </section>
+  );
 }
