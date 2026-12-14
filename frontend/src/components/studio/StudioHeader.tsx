@@ -29,58 +29,103 @@ export type StudioHeaderCurrent =
   | 'account'
   | 'settings';
 
-interface HeaderNavItem {
-  key: 'rankings' | 'providers' | 'creditwatch' | 'analytics' | 'ops' | 'harnesses' | 'pricing';
+interface HeaderSubLink {
+  key: StudioHeaderCurrent;
   href: string;
   label: string;
   description: string;
-  matches: StudioHeaderCurrent[];
 }
 
-const PRIMARY_NAV: HeaderNavItem[] = [
+type HeaderNavNode =
+  | {
+      kind: 'group';
+      key: 'market' | 'studio';
+      label: string;
+      matches: StudioHeaderCurrent[];
+      items: readonly HeaderSubLink[];
+    }
+  | {
+      kind: 'link';
+      key: 'chess' | 'pricing';
+      href: string;
+      label: string;
+      description: string;
+      matches: StudioHeaderCurrent[];
+    };
+
+/**
+ * Single consolidated top-level navigation (4 pillars: Market, Studio, Chess, Pricing).
+ * Prevents header crowding and eliminates route duplication with MarketSubNav.
+ */
+const PRIMARY_NAV: readonly HeaderNavNode[] = [
   {
-    key: 'rankings',
-    href: '/',
-    label: 'Rankings',
-    description: 'Live AI model tokenomics & verified market cap',
-    matches: ['rankings'],
+    kind: 'group',
+    key: 'market',
+    label: 'Market',
+    matches: ['rankings', 'providers', 'creditwatch', 'harnesses'],
+    items: [
+      {
+        key: 'rankings',
+        href: '/',
+        label: 'Rankings',
+        description: 'Live AI model tokenomics & verified market cap',
+      },
+      {
+        key: 'providers',
+        href: '/providers',
+        label: 'Providers',
+        description: '65 AI labs, routers & local runtimes',
+      },
+      {
+        key: 'creditwatch',
+        href: '/creditwatch',
+        label: 'CreditWatch',
+        description: 'Institutional AI provider credit ratings & surveillance',
+      },
+      {
+        key: 'harnesses',
+        href: '/harnesses',
+        label: 'Harnesses',
+        description: 'AI coding harness rankings, Pareto trends & MCP sync',
+      },
+    ],
   },
   {
-    key: 'providers',
-    href: '/providers',
-    label: 'Providers',
-    description: '65 AI labs, routers & local runtimes',
-    matches: ['providers'],
+    kind: 'group',
+    key: 'studio',
+    label: 'Studio',
+    matches: ['analytics', 'ops', 'code', 'releases'],
+    items: [
+      {
+        key: 'analytics',
+        href: '/analytics',
+        label: 'Analytics',
+        description: 'Turn waterfalls, run economics & drift alerts',
+      },
+      {
+        key: 'ops',
+        href: '/ops',
+        label: 'Ops & FinOps',
+        description: 'Team budgets, guardrails & quarterly statements',
+      },
+      {
+        key: 'code',
+        href: '/code',
+        label: 'MEOW/ACC App',
+        description: 'Native macOS IDE + Nocturne Chess (⇧⌘J)',
+      },
+    ],
   },
   {
-    key: 'creditwatch',
-    href: '/creditwatch',
-    label: 'CreditWatch',
-    description: 'Institutional AI provider credit ratings & surveillance',
-    matches: ['creditwatch'],
+    kind: 'link',
+    key: 'chess',
+    href: '/chess',
+    label: 'Chess',
+    description: 'FIDE × IDE · Nocturne Parlor, Glicko-2 pools & Order of Six',
+    matches: ['chess'],
   },
   {
-    key: 'harnesses',
-    href: '/harnesses',
-    label: 'Harnesses',
-    description: 'AI coding harness rankings & MCP telemetry sync',
-    matches: ['harnesses'],
-  },
-  {
-    key: 'analytics',
-    href: '/analytics',
-    label: 'Analytics',
-    description: 'Turn waterfalls, run economics & drift alerts',
-    matches: ['analytics'],
-  },
-  {
-    key: 'ops',
-    href: '/ops',
-    label: 'Ops',
-    description: 'Team FinOps budgets & OPEX (optional on Solo)',
-    matches: ['ops'],
-  },
-  {
+    kind: 'link',
     key: 'pricing',
     href: '/pricing',
     label: 'Pricing',
@@ -164,10 +209,12 @@ export function StudioHeader({
 }) {
   const pathname = usePathname();
   const [user, setUser] = useState<HeaderUserSummary | null>(null);
+  const [openGroup, setOpenGroup] = useState<'market' | 'studio' | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
 
   const syncSession = useCallback(async () => {
@@ -195,15 +242,19 @@ export function StudioHeader({
 
   // Close menus on route navigation
   useEffect(() => {
+    setOpenGroup(null);
     setAccountMenuOpen(false);
     setMobileOpen(false);
   }, [pathname]);
 
   // Dismiss menus on outside pointer or Escape
   useEffect(() => {
-    if (!accountMenuOpen && !mobileOpen) return;
+    if (!openGroup && !accountMenuOpen && !mobileOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
+      if (openGroup && navRef.current && !navRef.current.contains(target)) {
+        setOpenGroup(null);
+      }
       if (accountMenuOpen && accountMenuRef.current && !accountMenuRef.current.contains(target)) {
         setAccountMenuOpen(false);
       }
@@ -213,6 +264,7 @@ export function StudioHeader({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setOpenGroup(null);
         setAccountMenuOpen(false);
         setMobileOpen(false);
       }
@@ -223,7 +275,7 @@ export function StudioHeader({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [accountMenuOpen, mobileOpen]);
+  }, [openGroup, accountMenuOpen, mobileOpen]);
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -258,18 +310,87 @@ export function StudioHeader({
           </span>
         </Link>
 
-        <nav aria-label="Primary" className="studio-nav">
-          {PRIMARY_NAV.map((item) => {
-            const isCurrent = current ? item.matches.includes(current) : false;
+        <nav ref={navRef} aria-label="Primary" className="studio-nav">
+          {PRIMARY_NAV.map((node) => {
+            const isActive = current ? node.matches.includes(current) : false;
+            if (node.kind === 'link') {
+              return (
+                <Link
+                  key={node.key}
+                  href={node.href}
+                  className={`studio-nav__link${node.key === 'chess' ? ' studio-nav__link--chess' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  {node.key === 'chess' && (
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 16 16"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      style={{ flexShrink: 0 }}
+                    >
+                      <path d="M8 0.75L9.75 6.25L15.25 8L9.75 9.75L8 15.25L6.25 9.75L0.75 8L6.25 6.25L8 0.75Z" />
+                    </svg>
+                  )}
+                  <span>{node.label}</span>
+                </Link>
+              );
+            }
+
+            const isOpen = openGroup === node.key;
+            const menuId = `studio-nav-menu-${node.key}`;
             return (
-              <Link
-                key={item.key}
-                href={item.href}
-                className="studio-nav__link"
-                aria-current={isCurrent ? 'page' : undefined}
-              >
-                {item.label}
-              </Link>
+              <div key={node.key} className="studio-nav__group">
+                <button
+                  type="button"
+                  className={`studio-nav__link studio-nav__trigger${isActive ? ' is-active' : ''}`}
+                  aria-expanded={isOpen}
+                  aria-haspopup="menu"
+                  aria-controls={menuId}
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setOpenGroup((prev) => (prev === node.key ? null : node.key));
+                  }}
+                >
+                  <span>{node.label}</span>
+                  <svg
+                    className={`studio-nav__caret${isOpen ? ' is-open' : ''}`}
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m4 6 4 4 4-4" />
+                  </svg>
+                </button>
+
+                {isOpen && (
+                  <div
+                    id={menuId}
+                    className="studio-nav__popover"
+                    role="menu"
+                    aria-label={`${node.label} navigation`}
+                  >
+                    {node.items.map((sub) => (
+                      <Link
+                        key={sub.key}
+                        href={sub.href}
+                        role="menuitem"
+                        aria-current={current === sub.key ? 'page' : undefined}
+                        className={`studio-nav__popover-item${current === sub.key ? ' is-active' : ''}`}
+                        onClick={() => setOpenGroup(null)}
+                      >
+                        <strong>{sub.label}</strong>
+                        <span>{sub.description}</span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
@@ -285,7 +406,10 @@ export function StudioHeader({
                   aria-expanded={accountMenuOpen}
                   aria-haspopup="menu"
                   aria-controls="studio-account-menu"
-                  onClick={() => setAccountMenuOpen((open) => !open)}
+                  onClick={() => {
+                    setOpenGroup(null);
+                    setAccountMenuOpen((open) => !open);
+                  }}
                 >
                   <span className="studio-account__avatar" aria-hidden="true">
                     {user.initial}
@@ -343,8 +467,8 @@ export function StudioHeader({
                       <Link href="/account" role="menuitem" className="studio-account__item">
                         Workspaces &amp; identity
                       </Link>
-                      <Link href="/analytics" role="menuitem" className="studio-account__item">
-                        Fleet telemetry analytics
+                      <Link href="/chess" role="menuitem" className="studio-account__item">
+                        Nocturne Chess (FIDE × IDE)
                       </Link>
 
                       <span className="studio-account__section-label">Operations &amp; Plan</span>
@@ -454,29 +578,41 @@ export function StudioHeader({
       {mobileOpen && (
         <div id="studio-mobile-nav" className="studio-drawer">
           <nav aria-label="Mobile navigation" className="studio-drawer__nav">
-            {PRIMARY_NAV.map((item) => {
-              const isCurrent = current ? item.matches.includes(current) : false;
-              return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  className="studio-drawer__link"
-                  aria-current={isCurrent ? 'page' : undefined}
-                  onClick={() => setMobileOpen(false)}
-                >
-                  <span className="studio-drawer__title">{item.label}</span>
-                  <span className="studio-drawer__desc">{item.description}</span>
-                </Link>
-              );
-            })}
+            {PRIMARY_NAV.flatMap((node) =>
+              node.kind === 'group'
+                ? node.items.map((sub) => (
+                    <Link
+                      key={sub.key}
+                      href={sub.href}
+                      className="studio-drawer__link"
+                      aria-current={current === sub.key ? 'page' : undefined}
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      <span className="studio-drawer__title">{sub.label}</span>
+                      <span className="studio-drawer__desc">{sub.description}</span>
+                    </Link>
+                  ))
+                : [
+                    <Link
+                      key={node.key}
+                      href={node.href}
+                      className="studio-drawer__link"
+                      aria-current={current === node.key ? 'page' : undefined}
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      <span className="studio-drawer__title">{node.label}</span>
+                      <span className="studio-drawer__desc">{node.description}</span>
+                    </Link>,
+                  ],
+            )}
           </nav>
 
           <div className="studio-drawer__sub">
-            <Link href="/harnesses" onClick={() => setMobileOpen(false)}>
-              Coding harnesses
-            </Link>
             <Link href="/methodology" onClick={() => setMobileOpen(false)}>
               Methodology
+            </Link>
+            <Link href="/chess/codex" onClick={() => setMobileOpen(false)}>
+              Chess Astral Codex
             </Link>
           </div>
 
