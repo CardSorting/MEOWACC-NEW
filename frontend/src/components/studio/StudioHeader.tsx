@@ -11,6 +11,7 @@ import {
 } from '@/auth/useAuthSession';
 import type { AuthSessionState } from '@/auth/types';
 import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
+import { CommandPalette } from '@/components/ops/CommandPalette';
 import { MeowMark } from './MeowMark';
 
 export type StudioHeaderCurrent =
@@ -41,7 +42,7 @@ const PRIMARY_NAV: HeaderNavItem[] = [
     href: '/',
     label: 'Rankings',
     description: 'Live AI model tokenomics & verified market cap',
-    matches: ['rankings', 'harnesses'],
+    matches: ['rankings'],
   },
   {
     key: 'providers',
@@ -58,6 +59,13 @@ const PRIMARY_NAV: HeaderNavItem[] = [
     matches: ['creditwatch'],
   },
   {
+    key: 'harnesses',
+    href: '/harnesses',
+    label: 'Harnesses',
+    description: 'AI coding harness rankings & MCP telemetry sync',
+    matches: ['harnesses'],
+  },
+  {
     key: 'analytics',
     href: '/analytics',
     label: 'Analytics',
@@ -68,15 +76,8 @@ const PRIMARY_NAV: HeaderNavItem[] = [
     key: 'ops',
     href: '/ops',
     label: 'Ops',
-    description: 'Team FinOps budgets, seats & signed OPEX',
+    description: 'Team FinOps budgets & OPEX (optional on Solo)',
     matches: ['ops'],
-  },
-  {
-    key: 'harnesses',
-    href: '/harnesses',
-    label: 'Harnesses',
-    description: 'AI coding harness rankings & MCP telemetry sync',
-    matches: ['harnesses'],
   },
   {
     key: 'pricing',
@@ -93,7 +94,10 @@ interface HeaderUserSummary {
   initial: string;
   email: string;
   workspaceName: string | null;
+  tier: 'solo' | 'studio' | 'enterprise' | null;
   tierLabel: string | null;
+  finopsEnabled: boolean;
+  needsTierActivation: boolean;
 }
 
 function formatTierLabel(raw?: string | null): string | null {
@@ -117,13 +121,21 @@ function extractHeaderUser(data: Partial<AuthSessionState> | null): HeaderUserSu
     data.workspaces?.find((w) => w.org_id === (data.active_org_id ?? data.account?.active_org_id)) ??
     data.workspaces?.[0] ??
     null;
+  const tier = activeWs?.tier ?? null;
+  const finopsEnabled =
+    typeof activeWs?.finops_enabled === 'boolean'
+      ? activeWs.finops_enabled
+      : tier !== 'solo';
   return {
     displayName,
     shortName,
     initial,
     email: data.account.email,
     workspaceName: activeWs?.name ?? null,
-    tierLabel: formatTierLabel(activeWs?.tier),
+    tier,
+    tierLabel: formatTierLabel(tier),
+    finopsEnabled,
+    needsTierActivation: data.tier_subscribed === false,
   };
 }
 
@@ -262,6 +274,7 @@ export function StudioHeader({
         </nav>
 
         <div className="studio-header__actions">
+          <CommandPalette variant="header" isSolo={user?.tier === 'solo'} />
           {user ? (
             <>
               <div className="studio-account" ref={accountMenuRef}>
@@ -312,18 +325,39 @@ export function StudioHeader({
                     </div>
 
                     <div className="studio-account__links">
+                      {user.needsTierActivation && (
+                        <Link
+                          href="/onboarding/plan"
+                          role="menuitem"
+                          className="studio-account__item studio-account__item--highlight"
+                        >
+                          <span>Choose workspace tier</span>
+                          <span className="studio-account__tag">Setup</span>
+                        </Link>
+                      )}
+                      <span className="studio-account__section-label">Workspace</span>
                       <Link href="/account/insights" role="menuitem" className="studio-account__item">
                         My usage &amp; insights
                       </Link>
                       <Link href="/account" role="menuitem" className="studio-account__item">
-                        Account &amp; workspaces
+                        Workspaces &amp; identity
                       </Link>
                       <Link href="/analytics" role="menuitem" className="studio-account__item">
                         Fleet telemetry analytics
                       </Link>
+
+                      <span className="studio-account__section-label">Operations &amp; Plan</span>
                       <Link href="/ops" role="menuitem" className="studio-account__item">
-                        Org ops &amp; accounting
+                        <span>Ops &amp; FinOps</span>
+                        {user.tier === 'solo' && !user.finopsEnabled && (
+                          <span className="studio-account__tag">Optional</span>
+                        )}
                       </Link>
+                      <Link href="/account/billing" role="menuitem" className="studio-account__item">
+                        Billing &amp; plans
+                      </Link>
+
+                      <span className="studio-account__section-label">Security</span>
                       <Link href="/account/tokens" role="menuitem" className="studio-account__item">
                         API tokens &amp; sessions
                       </Link>
@@ -347,10 +381,19 @@ export function StudioHeader({
                 )}
               </div>
 
-              <Link href="/ops" className="studio-nav__cta">
-                <span className="studio-nav__long">Intelligence Ops</span>
+              <Link
+                href={
+                  user.tier === 'solo' && !user.finopsEnabled ? '/account/insights' : '/ops'
+                }
+                className="studio-nav__cta"
+              >
+                <span className="studio-nav__long">
+                  {user.tier === 'solo' && !user.finopsEnabled
+                    ? 'My Insights'
+                    : 'Intelligence Ops'}
+                </span>
                 <span className="studio-nav__short" aria-hidden="true">
-                  Ops
+                  {user.tier === 'solo' && !user.finopsEnabled ? 'Insights' : 'Ops'}
                 </span>
               </Link>
             </>

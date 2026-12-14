@@ -101,9 +101,9 @@ export function OpsAuthGate({
               </Link>
             </div>
             <p style={{ fontSize: 12.5, opacity: 0.65, marginTop: 4 }}>
-              Solo Maker is $0/month with 0% BYOK markup. Upgrade to Small Studio ($39/mo annual, up
-              to 15 seats) or Enterprise ($249/mo annual, up to 250 seats) whenever your team is
-              ready.
+              Solo Maker is $0/month with 0% BYOK markup — FinOps budgets and GL codes are
+              completely optional on Solo. Upgrade to Small Studio ($39/mo annual, up to 15 seats)
+              or Enterprise ($249/mo annual, up to 250 seats) whenever your team is ready.
             </p>
           </>
         )}

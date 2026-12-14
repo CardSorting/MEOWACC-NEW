@@ -30,6 +30,26 @@ impl AccountTier {
         }
     }
 
+    /// FinOps budgets, GL cost centers, and accounting packets are opt-in (optional) on Solo,
+    /// and enabled by default on multi-seat Studio and Enterprise tiers.
+    pub fn finops_enabled_by_default(self) -> bool {
+        matches!(self, Self::Studio | Self::Enterprise)
+    }
+
+    pub fn default_cost_center_code(self) -> &'static str {
+        match self {
+            Self::Solo => "PERSONAL",
+            Self::Studio | Self::Enterprise => "R&D-6240",
+        }
+    }
+
+    pub fn default_accounting_category(self) -> &'static str {
+        match self {
+            Self::Solo => "Personal Development (Optional FinOps)",
+            Self::Studio | Self::Enterprise => "R&D Software Compute — OPEX",
+        }
+    }
+
     /// Computes authoritative native desktop & runtime permissions for `(tier, role, cap_breached)`.
     /// Single source of truth synced to `HEAV3NS-MICRO` and `HEAV3NS-CODE` macOS app.
     pub fn native_permissions(self, role: SeatRole, cap_breached: bool) -> NativeClientPermissions {
@@ -142,6 +162,10 @@ pub struct OrgAccount {
     pub accounting_category: String,
     pub monthly_budget_usd: f64,
     pub seat_limit: usize,
+    /// Whether FinOps budgets, GL cost centers, and spend-cap guardrails are active.
+    /// Optional (off by default) for Solo Maker; enabled by default for Studio & Enterprise.
+    #[serde(default)]
+    pub finops_enabled: bool,
     /// Constant-time verified SHA-256 digest of the org's Desk Key; never serialized in API responses.
     #[serde(default, skip_serializing)]
     pub desk_key_sha256: String,
@@ -158,6 +182,8 @@ pub struct StoredOrgAccount {
     pub accounting_category: String,
     pub monthly_budget_usd: f64,
     pub seat_limit: usize,
+    #[serde(default)]
+    pub finops_enabled: Option<bool>,
     pub desk_key_sha256: String,
     pub created_at: DateTime<Utc>,
 }
@@ -172,6 +198,7 @@ impl From<OrgAccount> for StoredOrgAccount {
             accounting_category: o.accounting_category,
             monthly_budget_usd: o.monthly_budget_usd,
             seat_limit: o.seat_limit,
+            finops_enabled: Some(o.finops_enabled),
             desk_key_sha256: o.desk_key_sha256,
             created_at: o.created_at,
         }
@@ -180,6 +207,9 @@ impl From<OrgAccount> for StoredOrgAccount {
 
 impl From<StoredOrgAccount> for OrgAccount {
     fn from(s: StoredOrgAccount) -> Self {
+        let finops_enabled = s
+            .finops_enabled
+            .unwrap_or_else(|| s.tier.finops_enabled_by_default());
         Self {
             org_id: s.org_id,
             name: s.name,
@@ -188,6 +218,7 @@ impl From<StoredOrgAccount> for OrgAccount {
             accounting_category: s.accounting_category,
             monthly_budget_usd: s.monthly_budget_usd,
             seat_limit: s.seat_limit,
+            finops_enabled,
             desk_key_sha256: s.desk_key_sha256,
             created_at: s.created_at,
         }
@@ -231,6 +262,8 @@ pub struct CreateOrgRequest {
     pub accounting_category: Option<String>,
     #[serde(default)]
     pub monthly_budget_usd: Option<f64>,
+    #[serde(default)]
+    pub finops_enabled: Option<bool>,
     #[serde(default)]
     pub owner_handle: Option<String>,
     #[serde(default)]
@@ -302,6 +335,8 @@ pub struct UpdateOrgFinopsRequest {
     pub cost_center_code: Option<String>,
     #[serde(default)]
     pub accounting_category: Option<String>,
+    #[serde(default)]
+    pub finops_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -455,6 +490,8 @@ pub struct QuarterlyOpsStatement {
     pub org_id: String,
     pub org_name: String,
     pub tier: AccountTier,
+    #[serde(default)]
+    pub finops_enabled: bool,
     pub cost_center_code: String,
     pub accounting_category: String,
     pub period_label: String,

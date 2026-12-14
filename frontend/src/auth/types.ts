@@ -3,7 +3,7 @@
 
 export type SeatRole = 'owner' | 'finance' | 'lead' | 'engineer';
 export type AccountTier = 'solo' | 'studio' | 'enterprise';
-export type DefaultDashboard = 'ops' | 'rankings' | 'account';
+export type DefaultDashboard = 'insights' | 'ops' | 'rankings' | 'account';
 export type RankingsLens =
   | 'zenith'
   | 'tokens'
@@ -44,6 +44,7 @@ export interface WorkspaceSummary {
   cost_center_code: string;
   seat_limit: number;
   active: boolean;
+  finops_enabled?: boolean;
   tier_subscribed?: boolean;
   subscription_status?: string;
 }
@@ -116,6 +117,7 @@ export interface CreateWorkspacePayload {
   tier: AccountTier;
   cost_center_code?: string;
   monthly_budget_usd?: number;
+  finops_enabled?: boolean;
 }
 
 export interface IssueTokenPayload {

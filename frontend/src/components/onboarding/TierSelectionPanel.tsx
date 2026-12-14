@@ -29,7 +29,7 @@ export interface TierSelectionPanelProps {
   initialPromoCode?: string | null;
   checkoutReturnPath?: string;
   checkoutCanceled?: boolean;
-  onActivated: (res: SubscribePlanResponse) => void;
+  onActivated: (res: SubscribePlanResponse, opts?: { skippedFinops?: boolean }) => void;
 }
 
 export function TierSelectionPanel({
@@ -94,7 +94,7 @@ export function TierSelectionPanel({
     saveOnboardingPromo('');
   };
 
-  const handleActivate = async (tier: AccountTier) => {
+  const handleActivate = async (tier: AccountTier, skipFinops = false) => {
     setError(null);
     setBusyTier(tier);
     setSelectedTier(tier);
@@ -108,10 +108,11 @@ export function TierSelectionPanel({
         promo_code: tier === 'solo' ? undefined : promoApplied || undefined,
         success_url: successUrl,
         cancel_url: cancelUrl,
+        skip_finops: tier === 'solo' ? skipFinops : false,
       });
 
       if (res.activated) {
-        onActivated(res);
+        onActivated(res, { skippedFinops: tier === 'solo' && skipFinops });
         return;
       }
 
@@ -123,7 +124,7 @@ export function TierSelectionPanel({
         }
         return;
       }
-      onActivated(res);
+      onActivated(res, { skippedFinops: tier === 'solo' && skipFinops });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to activate selected tier');
     } finally {
@@ -285,27 +286,43 @@ export function TierSelectionPanel({
                 {perms.critical_review_enabled && (
                   <span className="bill-spec-pill">Critical Review</span>
                 )}
+                <span className="bill-spec-pill">
+                  {plan.tier === 'solo' ? 'FinOps optional' : 'Team FinOps & GL'}
+                </span>
                 <span className="bill-spec-pill">0% BYOK markup</span>
               </div>
 
-              <div style={{ marginTop: 14 }}>
+              <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <button
                   type="button"
                   disabled={busyTier !== null}
                   onClick={(e) => {
                     e.stopPropagation();
-                    void handleActivate(plan.tier);
+                    void handleActivate(plan.tier, plan.tier === 'solo');
                   }}
                   className={`bill-cta ${isSelected || plan.highlighted ? 'bill-cta--primary' : ''}`}
                 >
                   {busyTier === plan.tier
                     ? plan.monthly_price_cents === 0
-                      ? 'Activating Solo Maker…'
+                      ? 'Starting Solo Workspace…'
                       : 'Opening Checkout…'
                     : plan.monthly_price_cents === 0
-                      ? 'Activate Solo Maker Free ($0/mo) →'
+                      ? 'Start Coding Free ($0/mo) — Skip FinOps →'
                       : `Continue with ${plan.name} →`}
                 </button>
+                {plan.tier === 'solo' && (
+                  <button
+                    type="button"
+                    disabled={busyTier !== null}
+                    className="onb-tier-secondary-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleActivate('solo', false);
+                    }}
+                  >
+                    Or activate Solo &amp; configure optional personal FinOps →
+                  </button>
+                )}
               </div>
             </div>
           );

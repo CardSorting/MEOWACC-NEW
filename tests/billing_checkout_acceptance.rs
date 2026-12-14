@@ -733,3 +733,171 @@ async fn stripe_webhooks_enforce_monotonic_ordering_secondary_sub_isolation_and_
         None => std::env::remove_var("STRIPE_WEBHOOK_SECRET"),
     }
 }
+
+#[tokio::test]
+async fn solo_finops_is_optional_never_blocks_onboarding_and_toggles_cleanly() {
+    let app = build_test_app();
+
+    // 1. Solo signup with defer_tier_activation=true defaults dashboard to "insights" & finops_enabled=false
+    let (status, signup) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/signup",
+        None,
+        Some(json!({
+            "email": "indie@solo.dev",
+            "display_name": "Indie Builder",
+            "password": "StrongPassword#2026",
+            "tier": "solo",
+            "defer_tier_activation": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        signup["account"]["settings"]["default_dashboard"],
+        "insights"
+    );
+    assert_eq!(signup["active_org"]["finops_enabled"], false);
+    assert_eq!(signup["active_org"]["monthly_budget_usd"], 0.0);
+    let bearer = signup["bearer_token"].as_str().unwrap().to_string();
+    let org_id = signup["active_org"]["org_id"].as_str().unwrap().to_string();
+
+    // 2. 1-click Solo activation with skip_finops=true finishes onboarding immediately without FinOps friction
+    let (status, sub) = send_json(
+        &app,
+        Method::POST,
+        "/api/billing/subscribe",
+        Some(&bearer),
+        Some(json!({
+            "plan": "solo",
+            "interval": "annual",
+            "skip_finops": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sub["activated"], true);
+    assert_eq!(sub["requires_checkout"], false);
+
+    let (status, onb) = send_json(
+        &app,
+        Method::GET,
+        "/api/onboarding/status",
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(onb["stage"], "complete");
+    assert_eq!(onb["onboarding_completed"], true);
+    assert_eq!(onb["finops_enabled"], false);
+    assert_eq!(onb["monthly_budget_usd"], 0.0);
+    assert_eq!(onb["cost_center_code"], "PERSONAL");
+
+    // 3. Quarterly statement for Solo with FinOps off must NOT emit false idle-owner or budget-overrun guardrails
+    let (status, stmt) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/orgs/{org_id}/statement?period=Q4&year=2026"),
+        Some(&bearer),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stmt["finops_enabled"], false);
+    let guardrails = stmt["guardrails"].as_array().unwrap();
+    assert!(
+        !guardrails
+            .iter()
+            .any(|g| g["kind"] == "idle_seat_reclamation" || g["kind"] == "budget_overrun_risk"),
+        "Solo owner must not receive false idle-seat or budget-overrun alerts: {guardrails:?}"
+    );
+
+    // 4. Solo user can opt into Personal FinOps later, and turn it back off cleanly
+    let (status, opt_in) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/orgs/{org_id}"),
+        Some(&bearer),
+        Some(json!({
+            "finops_enabled": true,
+            "monthly_budget_usd": 200.0,
+            "cost_center_code": "GL-6420-SOLO"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(opt_in["org"]["finops_enabled"], true);
+    assert_eq!(opt_in["org"]["monthly_budget_usd"], 200.0);
+    assert_eq!(opt_in["org"]["cost_center_code"], "GL-6420-SOLO");
+
+    let (status, opt_out) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/orgs/{org_id}"),
+        Some(&bearer),
+        Some(json!({ "finops_enabled": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(opt_out["org"]["finops_enabled"], false);
+    assert_eq!(opt_out["org"]["monthly_budget_usd"], 0.0);
+
+    // 5. Stage 3 complete_org_onboarding accepts monthly_budget_usd=0.0 and skip_finops=true for Solo
+    let (status, s2) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/signup",
+        None,
+        Some(json!({
+            "email": "indie2@solo.dev",
+            "display_name": "Indie Two",
+            "password": "StrongPassword#2026",
+            "tier": "solo",
+            "defer_tier_activation": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let bearer2 = s2["bearer_token"].as_str().unwrap().to_string();
+
+    let (status, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/billing/subscribe",
+        Some(&bearer2),
+        Some(json!({ "plan": "solo", "skip_finops": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, done2) = send_json(
+        &app,
+        Method::POST,
+        "/api/onboarding/complete",
+        Some(&bearer2),
+        Some(json!({
+            "workspace_name": "Indie Two Desk",
+            "monthly_budget_usd": 0.0,
+            "skip_finops": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(done2["stage"], "complete");
+    assert_eq!(done2["finops_enabled"], false);
+    assert_eq!(done2["monthly_budget_usd"], 0.0);
+
+    // 6. Account settings accepts default_dashboard="insights"
+    let (status, set_res) = send_json(
+        &app,
+        Method::PATCH,
+        "/api/auth/settings",
+        Some(&bearer),
+        Some(json!({ "default_dashboard": "insights" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(set_res["default_dashboard"], "insights");
+}

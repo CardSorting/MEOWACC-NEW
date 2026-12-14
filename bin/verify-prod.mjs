@@ -34,12 +34,15 @@ async function main() {
     '/harnesses',
     '/harnesses/trends',
     '/harnesses/trends/frontier',
+    '/harnesses/trends/plumbing',
+    '/harnesses/trends/throughput',
     '/harnesses/trends/latency',
     '/harnesses/trends/cache',
     '/harnesses/trends/volume',
     '/harnesses/trends/ecosystem',
     '/harnesses/meowacc',
     '/harnesses/claude-code',
+    '/account/insights',
     '/providers/openai',
     '/providers/ollama',
     '/categories',
@@ -191,7 +194,7 @@ async function main() {
   if (
     harnessTrendsJson.schema !== 'meowacc.market.harness_trends/v1' ||
     !Array.isArray(harnessTrendsJson.trends) ||
-    harnessTrendsJson.trends.length !== 5 ||
+    harnessTrendsJson.trends.length !== 7 ||
     (harnessTrendsJson.telemetry_sources?.observed_harnesses ?? 0) === 0
   ) {
     throw new Error(
@@ -396,7 +399,8 @@ async function main() {
   if (!cc.includes('no-store') || sessJson.authenticated !== false) {
     throw new Error(`/api/auth/session check failed: cc=${cc} body=${JSON.stringify(sessJson)}`);
   }
-  console.log('✓ /api/auth/session returns authenticated=false with Cache-Control: no-store');
+  await assertOk('/api/account/insights', { expectStatus: 401 });
+  console.log('✓ /api/auth/session (unauthenticated, no-store) & /api/account/insights (401 fail-closed) OK');
 
   console.log('ALL STRICT PRODUCTION SMOKE CHECKS PASSED.');
 }

@@ -7,7 +7,12 @@ import {
   type AccountSettings,
   type WorkspaceSummary,
 } from '@/auth/types';
-import { readCachedAccountSettings } from '@/auth/useAuthSession';
+import {
+  AUTH_SESSION_EVENT,
+  fetchAuthSessionSnapshot,
+  notifyAuthSessionChanged,
+  readCachedAccountSettings,
+} from '@/auth/useAuthSession';
 import {
   DEMO_WORKSPACES,
   synthesizeDemoStatement,
@@ -140,28 +145,13 @@ export function useOrgOps() {
 
     let cancelled = false;
     const hydrateLiveAuth = async () => {
-      // 1. Prefer live HttpOnly cookie session if user is signed in
-      try {
-        const resp = await fetch('/api/auth/session', {
-          credentials: 'include',
-          headers: { Accept: 'application/json' },
-        });
-        const ct = resp.headers.get('content-type') || '';
-        if (resp.ok && ct.includes('application/json')) {
-          const data = (await resp.json()) as {
-            authenticated?: boolean;
-            active_org_id?: string;
-            workspaces?: WorkspaceSummary[];
-          };
-            if (!cancelled && data.authenticated && data.active_org_id) {
-            setAuthWorkspaces(data.workspaces ?? []);
-            setLiveSession({ orgId: data.active_org_id, authMode: 'cookie' });
-            setAuthChecked(true);
-            return;
-          }
-        }
-      } catch {
-        // Backend offline — stay signed out
+      // 1. Prefer live HttpOnly cookie session (deduplicated with StudioHeader)
+      const data = await fetchAuthSessionSnapshot();
+      if (!cancelled && data?.authenticated && data.active_org_id) {
+        setAuthWorkspaces(data.workspaces ?? []);
+        setLiveSession({ orgId: data.active_org_id, authMode: 'cookie' });
+        setAuthChecked(true);
+        return;
       }
 
       // 2. Fallback to explicit Desk Key session if provisioned directly
@@ -180,17 +170,31 @@ export function useOrgOps() {
               deskKey: parsed.deskKey,
               ownerInstallHash: parsed.ownerInstallHash,
             });
+            setAuthChecked(true);
+            return;
           }
         }
       } catch {
         // Ignore storage errors
       }
-      if (!cancelled) setAuthChecked(true);
+      if (!cancelled) {
+        setLiveSession(null);
+        setLiveOrg(null);
+        setLiveStatement(null);
+        setLiveAudit([]);
+        setAuthWorkspaces([]);
+        setAuthChecked(true);
+      }
     };
 
     void hydrateLiveAuth();
+    const onAuthChanged = () => {
+      void hydrateLiveAuth();
+    };
+    window.addEventListener(AUTH_SESSION_EVENT, onAuthChanged);
     return () => {
       cancelled = true;
+      window.removeEventListener(AUTH_SESSION_EVENT, onAuthChanged);
     };
   }, []);
 
@@ -202,9 +206,10 @@ export function useOrgOps() {
         demoTier,
         demoSeatsByTier,
         demoAuditByTier,
+        demoOverridesByTier,
       });
     },
-    [demoAuditByTier, demoSeatsByTier, demoTier, persistContext],
+    [demoAuditByTier, demoOverridesByTier, demoSeatsByTier, demoTier, persistContext],
   );
 
   const setDemoTier = useCallback(
@@ -215,22 +220,24 @@ export function useOrgOps() {
         demoTier: nextTier,
         demoSeatsByTier,
         demoAuditByTier,
+        demoOverridesByTier,
       });
     },
-    [demoAuditByTier, demoSeatsByTier, period, persistContext],
+    [demoAuditByTier, demoOverridesByTier, demoSeatsByTier, period, persistContext],
   );
 
   const fetchLiveOrg = useCallback(
     async (session: LiveOrgSession) => {
       try {
         const headers = buildOrgHeaders(session, false);
+        const activeYear = new Date().getUTCFullYear();
         const [orgRes, stmtRes, audRes] = await Promise.all([
           fetch(`/api/orgs/${encodeURIComponent(session.orgId)}`, {
             credentials: 'include',
             headers,
           }),
           fetch(
-            `/api/orgs/${encodeURIComponent(session.orgId)}/statement?period=${encodeURIComponent(period)}&year=2026`,
+            `/api/orgs/${encodeURIComponent(session.orgId)}/statement?period=${encodeURIComponent(period)}&year=${activeYear}`,
             { credentials: 'include', headers },
           ),
           fetch(`/api/orgs/${encodeURIComponent(session.orgId)}/audit?limit=40`, {
@@ -295,9 +302,10 @@ export function useOrgOps() {
         demoTier,
         demoSeatsByTier: nextSeats,
         demoAuditByTier: nextAudit,
+        demoOverridesByTier,
       });
     },
-    [demoTier, period, persistContext],
+    [demoOverridesByTier, demoTier, period, persistContext],
   );
 
   const switchAuthWorkspace = useCallback(
@@ -840,6 +848,7 @@ export function useOrgOps() {
       monthlyBudgetUsd?: number;
       costCenterCode?: string;
       accountingCategory?: string;
+      finopsEnabled?: boolean;
     }) => {
       setBusy(true);
       setFeedback(null);
@@ -853,6 +862,7 @@ export function useOrgOps() {
               monthly_budget_usd: input.monthlyBudgetUsd,
               cost_center_code: input.costCenterCode,
               accounting_category: input.accountingCategory,
+              finops_enabled: input.finopsEnabled,
             }),
           });
           if (!res.ok) {
@@ -861,9 +871,15 @@ export function useOrgOps() {
             return;
           }
           await fetchLiveOrg(liveSession);
+          notifyAuthSessionChanged();
           setFeedback({
             tone: 'ok',
-            message: 'Updated organization monthly budget and GL classification — logged to Audit Trail.',
+            message:
+              input.finopsEnabled === false
+                ? 'Optional personal FinOps turned off. Budget caps cleared — your coding insights stay active.'
+                : input.finopsEnabled === true
+                  ? 'Personal FinOps enabled. Configure optional spend caps or GL codes anytime.'
+                  : 'Updated monthly budget and GL classification — logged to Audit Trail.',
           });
           return;
         }

@@ -47,16 +47,17 @@ export function OnboardingClient({
   );
 
   // Stage 2 query/draft seed
-  const [initialPlan, setInitialPlan] = useState<string>('studio');
+  const [initialPlan, setInitialPlan] = useState<string>('solo');
   const [initialInterval, setInitialInterval] = useState<BillingInterval>('annual');
   const [initialPromo, setInitialPromo] = useState<string>('');
   const [postTierReturnTo, setPostTierReturnTo] = useState<string>('');
 
   // Stage 3 workspace setup form state
-  const [archetypeId, setArchetypeId] = useState<string>('product_studio');
+  const [archetypeId, setArchetypeId] = useState<string>('solo_hacker');
   const [workspaceName, setWorkspaceName] = useState<string>('');
-  const [costCenterCode, setCostCenterCode] = useState<string>('GL-6420-ENG');
-  const [monthlyBudget, setMonthlyBudget] = useState<string>('2500');
+  const [finopsEnabled, setFinopsEnabled] = useState<boolean>(false);
+  const [costCenterCode, setCostCenterCode] = useState<string>('');
+  const [monthlyBudget, setMonthlyBudget] = useState<string>('');
   const [teammateHandle, setTeammateHandle] = useState<string>('');
   const [teammateRole, setTeammateRole] = useState<SeatRole>('engineer');
   const [submitting, setSubmitting] = useState(false);
@@ -67,7 +68,7 @@ export function OnboardingClient({
     const params = new URLSearchParams(window.location.search);
     const draft = loadOnboardingDraft();
 
-    const qPlan = params.get('plan')?.trim() || draft?.intendedPlan || 'studio';
+    const qPlan = params.get('plan')?.trim() || draft?.intendedPlan || 'solo';
     const qInterval =
       (params.get('interval') ?? params.get('billing'))?.trim().toLowerCase() === 'monthly'
         ? 'monthly'
@@ -87,13 +88,29 @@ export function OnboardingClient({
       setPostTierReturnTo(safeReturnTo);
     }
 
-    setInitialPlan(qPlan);
+    const normalizedPlan = normalizePlanParam(qPlan, 'solo');
+    setInitialPlan(normalizedPlan);
     setInitialInterval(qInterval);
     setInitialPromo(qPromo);
     if (draft?.workspaceName) setWorkspaceName(draft.workspaceName);
+    if (typeof draft?.finopsEnabled === 'boolean') {
+      setFinopsEnabled(draft.finopsEnabled);
+    } else {
+      setFinopsEnabled(normalizedPlan !== 'solo');
+    }
     if (draft?.costCenterCode) setCostCenterCode(draft.costCenterCode);
-    if (draft?.monthlyBudgetUsd) setMonthlyBudget(String(draft.monthlyBudgetUsd));
-    if (draft?.archetype) setArchetypeId(draft.archetype);
+    if (typeof draft?.monthlyBudgetUsd === 'number' && draft.monthlyBudgetUsd > 0) {
+      setMonthlyBudget(String(draft.monthlyBudgetUsd));
+    }
+    if (draft?.archetype) {
+      setArchetypeId(draft.archetype);
+    } else if (normalizedPlan === 'enterprise') {
+      setArchetypeId('enterprise_org');
+    } else if (normalizedPlan === 'studio') {
+      setArchetypeId('product_studio');
+    } else {
+      setArchetypeId('solo_hacker');
+    }
   }, []);
 
   // Reconcile `?checkout=success&session_id=...` on return from Stripe / `/checkout`
@@ -153,14 +170,28 @@ export function OnboardingClient({
         setStatusData(st);
         if (st.archetypes?.length) setArchetypes(st.archetypes);
         setWorkspaceName((prev) => prev || st.org_name);
-        setCostCenterCode((prev) => prev || st.cost_center_code);
-        if (!monthlyBudget && st.monthly_budget_usd > 0) {
-          setMonthlyBudget(String(Math.round(st.monthly_budget_usd)));
-        }
+        const serverFinops =
+          typeof st.finops_enabled === 'boolean' ? st.finops_enabled : st.plan_tier !== 'solo';
+        setFinopsEnabled(serverFinops);
         if (st.plan_tier === 'solo') {
-          setArchetypeId('solo_hacker');
-        } else if (st.plan_tier === 'enterprise') {
-          setArchetypeId('enterprise_org');
+          setArchetypeId(st.archetype || 'solo_hacker');
+          if (serverFinops) {
+            setCostCenterCode((prev) => prev || (st.cost_center_code !== 'PERSONAL' ? st.cost_center_code : 'GL-6420-SOLO'));
+            setMonthlyBudget((prev) => prev || (st.monthly_budget_usd > 0 ? String(Math.round(st.monthly_budget_usd)) : '150'));
+          } else {
+            setCostCenterCode('');
+            setMonthlyBudget('');
+          }
+        } else {
+          setCostCenterCode((prev) => prev || st.cost_center_code || 'GL-6420-ENG');
+          setMonthlyBudget((prev) =>
+            prev || (st.monthly_budget_usd > 0 ? String(Math.round(st.monthly_budget_usd)) : st.plan_tier === 'enterprise' ? '12000' : '2500'),
+          );
+          if (st.plan_tier === 'enterprise') {
+            setArchetypeId(st.archetype || 'enterprise_org');
+          } else {
+            setArchetypeId(st.archetype || 'product_studio');
+          }
         }
       } catch {
         // Fallback already initialized
@@ -188,21 +219,27 @@ export function OnboardingClient({
   // Persist Stage 3 draft as user edits
   useEffect(() => {
     if (!auth.session.authenticated) return;
+    const parsedBudget = Number(monthlyBudget);
     saveOnboardingDraft({
       step: hasActiveTierSubscription(auth.session) ? 3 : 2,
       email: auth.session.account?.email,
       displayName: auth.session.account?.display_name,
       workspaceName,
-      costCenterCode,
-      monthlyBudgetUsd: Number(monthlyBudget) || 2500,
+      finopsEnabled,
+      costCenterCode: finopsEnabled ? costCenterCode : undefined,
+      monthlyBudgetUsd:
+        finopsEnabled && Number.isFinite(parsedBudget) && parsedBudget >= 0
+          ? parsedBudget
+          : undefined,
       archetype: archetypeId,
-      intendedPlan: normalizePlanParam(initialPlan),
+      intendedPlan: normalizePlanParam(initialPlan, 'solo'),
       billingInterval: initialInterval,
       promoCode: initialPromo || undefined,
     });
   }, [
     auth.session,
     workspaceName,
+    finopsEnabled,
     costCenterCode,
     monthlyBudget,
     archetypeId,
@@ -217,31 +254,44 @@ export function OnboardingClient({
   const activeStep: 2 | 3 = subscribed ? 3 : 2;
   const effectiveTier: AccountTier =
     statusData?.plan_tier ??
-    (activeStep === 2 ? normalizePlanParam(initialPlan) : 'studio');
+    (activeStep === 2 ? normalizePlanParam(initialPlan, 'solo') : 'solo');
+  const isSoloTier = effectiveTier === 'solo';
   const effectiveSeatLimit =
     statusData?.seat_limit ??
     (effectiveTier === 'enterprise' ? 250 : effectiveTier === 'studio' ? 15 : 1);
   const selectedArchetype =
-    archetypes.find((a) => a.id === archetypeId) ?? archetypes[1] ?? DEFAULT_ARCHETYPES[1];
+    archetypes.find((a) => a.id === archetypeId) ?? archetypes[0] ?? DEFAULT_ARCHETYPES[0];
 
   const handleSelectArchetype = (preset: WorkspaceArchetypePreset) => {
     setArchetypeId(preset.id);
-    setCostCenterCode(preset.default_cost_center);
-    setMonthlyBudget(String(preset.default_monthly_budget_usd));
+    if (preset.recommended_tier === 'solo' && isSoloTier) {
+      setFinopsEnabled(false);
+      setCostCenterCode('');
+      setMonthlyBudget('');
+    } else {
+      setCostCenterCode(preset.default_cost_center);
+      setMonthlyBudget(
+        preset.default_monthly_budget_usd > 0 ? String(preset.default_monthly_budget_usd) : '',
+      );
+    }
   };
 
-  const handleCompleteWorkspace = async (e: FormEvent) => {
-    e.preventDefault();
+  const finishAndRoute = async (skipFinops: boolean) => {
     setBanner(null);
     setSubmitting(true);
     try {
-      const parsedBudget = Number(monthlyBudget);
+      const parsedBudget = monthlyBudget.trim() === '' ? 0 : Number(monthlyBudget);
+      const useFinops = !skipFinops && (!isSoloTier || finopsEnabled);
       const res = await completeOnboarding({
         workspace_name: workspaceName.trim() || undefined,
         archetype: archetypeId,
-        cost_center_code: costCenterCode.trim() || undefined,
+        finops_enabled: useFinops,
+        skip_finops: !useFinops,
+        cost_center_code: useFinops ? costCenterCode.trim() || undefined : undefined,
         monthly_budget_usd:
-          Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : undefined,
+          useFinops && Number.isFinite(parsedBudget) && parsedBudget >= 0
+            ? parsedBudget
+            : 0,
         initial_teammate_handle:
           effectiveSeatLimit > 1 && teammateHandle.trim() ? teammateHandle.trim() : undefined,
         initial_teammate_role:
@@ -256,8 +306,10 @@ export function OnboardingClient({
           window.sessionStorage.removeItem('meowacc.onboarding.return_to');
         }
         router.push(postTierReturnTo);
+      } else if (isSoloTier && !useFinops) {
+        router.push(ONBOARDING_ROUTES.soloHome);
       } else {
-        router.push('/ops');
+        router.push(ONBOARDING_ROUTES.consoleHome);
       }
     } catch (err) {
       if (isSubscriptionRequiredError(err)) {
@@ -276,6 +328,11 @@ export function OnboardingClient({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleCompleteWorkspace = async (e: FormEvent) => {
+    e.preventDefault();
+    await finishAndRoute(isSoloTier && !finopsEnabled);
   };
 
   if (auth.mode === 'loading' || syncingCheckout) {
@@ -299,16 +356,19 @@ export function OnboardingClient({
         {/* Left: 3-Stage Stepper + Active Stage Card */}
         <section className="onb-card" aria-label="Workspace tier onboarding">
           <div>
-            <span className="bill-eyebrow">GUIDED 3-STAGE WORKSPACE SETUP</span>
-            <h1 style={{ fontSize: 28, marginTop: 4 }}>
+            <h1 style={{ fontSize: 28, marginTop: 2 }}>
               {activeStep === 2
                 ? 'Choose your workspace tier'
-                : 'Configure FinOps & launch MEOWACC'}
+                : isSoloTier
+                  ? 'Name your personal desk'
+                  : 'Configure workspace & FinOps'}
             </h1>
-            <p style={{ fontSize: 13.5, color: 'rgba(51, 9, 31, 0.72)', marginTop: 4 }}>
+            <p style={{ fontSize: 13.5, color: 'rgba(51, 9, 31, 0.74)', marginTop: 4 }}>
               {activeStep === 2
-                ? `Signed in as ${auth.session.account?.email ?? 'your account'}. Start free on Solo ($0/mo) or unlock team seats & Agent Swarm.`
-                : `Active plan: ${effectiveTier.toUpperCase()} (${effectiveSeatLimit} seat${effectiveSeatLimit === 1 ? '' : 's'}). Lock in your GL cost center and budget cap.`}
+                ? `Signed in as ${auth.session.account?.email ?? 'your account'}. Start immediately on Solo ($0/mo — FinOps optional) or unlock team seats & Agent Swarm.`
+                : isSoloTier
+                  ? 'Active plan: Solo Maker ($0/mo · 1 seat). FinOps budgets and GL codes are completely optional—jump straight to coding insights or enable personal caps below.'
+                  : `Active plan: ${effectiveTier.toUpperCase()} (${effectiveSeatLimit} seats). Set your team workspace name, optional GL cost center, and monthly budget cap.`}
             </p>
           </div>
 
@@ -384,13 +444,17 @@ export function OnboardingClient({
                   : ONBOARDING_ROUTES.plan
               }
               checkoutCanceled={checkoutCanceled}
-              onActivated={async () => {
+              onActivated={async (_res, opts) => {
                 setCheckoutCanceled(false);
                 setForcePlanStep(false);
                 await auth.refresh();
                 try {
                   const st = await getOnboardingStatus();
                   setStatusData(st);
+                  if (st.plan_tier === 'solo') {
+                    setArchetypeId('solo_hacker');
+                    setFinopsEnabled(Boolean(st.finops_enabled));
+                  }
                 } catch {
                   // ignore
                 }
@@ -407,34 +471,41 @@ export function OnboardingClient({
                   router.replace(postTierReturnTo);
                   return;
                 }
+                if (opts?.skippedFinops) {
+                  clearOnboardingDraft();
+                  router.replace(postTierReturnTo || ONBOARDING_ROUTES.soloHome);
+                  return;
+                }
                 router.replace(ONBOARDING_ROUTES.workspace);
               }}
             />
           ) : (
             <form onSubmit={(e) => void handleCompleteWorkspace(e)} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div>
-                <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
-                  Workspace Operating Profile
+              {!isSoloTier && (
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
+                    Workspace Operating Profile
+                  </div>
+                  <div className="onb-arch-grid">
+                    {archetypes.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectArchetype(preset)}
+                        className={`onb-arch-btn ${archetypeId === preset.id ? 'onb-arch-btn--active' : ''}`}
+                      >
+                        <strong style={{ fontSize: 13.5 }}>{preset.label}</strong>
+                        <span style={{ fontSize: 12, opacity: 0.72, lineHeight: 1.4 }}>
+                          {preset.tagline}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="onb-arch-grid">
-                  {archetypes.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSelectArchetype(preset)}
-                      className={`onb-arch-btn ${archetypeId === preset.id ? 'onb-arch-btn--active' : ''}`}
-                    >
-                      <strong style={{ fontSize: 13.5 }}>{preset.label}</strong>
-                      <span style={{ fontSize: 12, opacity: 0.72, lineHeight: 1.4 }}>
-                        {preset.tagline}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              )}
 
               <div className="onb-form-grid">
-                <div className="onb-field">
+                <div className="onb-field" style={isSoloTier ? { gridColumn: '1 / -1' } : undefined}>
                   <label htmlFor="onb-ws-name">Workspace Name</label>
                   <input
                     id="onb-ws-name"
@@ -442,32 +513,72 @@ export function OnboardingClient({
                     required
                     value={workspaceName}
                     onChange={(e) => setWorkspaceName(e.target.value)}
-                    placeholder="Northstar Product Studio"
+                    placeholder={isSoloTier ? 'Ada Personal Desk' : 'Northstar Product Studio'}
                   />
                 </div>
-                <div className="onb-field">
-                  <label htmlFor="onb-gl">GL Cost Center Code</label>
-                  <input
-                    id="onb-gl"
-                    type="text"
-                    required
-                    value={costCenterCode}
-                    onChange={(e) => setCostCenterCode(e.target.value)}
-                    placeholder="GL-6420-AI"
-                  />
-                </div>
-                <div className="onb-field">
-                  <label htmlFor="onb-budget">Monthly API Spend Cap (USD)</label>
-                  <input
-                    id="onb-budget"
-                    type="number"
-                    min={10}
-                    step={50}
-                    required
-                    value={monthlyBudget}
-                    onChange={(e) => setMonthlyBudget(e.target.value)}
-                  />
-                </div>
+
+                {isSoloTier && (
+                  <div className="onb-finops-opt" style={{ gridColumn: '1 / -1' }}>
+                    <div className="onb-finops-opt__head">
+                      <div>
+                        <strong style={{ fontSize: 14 }}>Personal FinOps &amp; spend caps (Optional)</strong>
+                        <p style={{ fontSize: 12.5, color: 'rgba(51, 9, 31, 0.72)', marginTop: 2 }}>
+                          Off by default on Solo Maker. Turn this on only if you want monthly API
+                          spend alerts or a freelance GL cost center.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={finopsEnabled}
+                        aria-label="Enable optional personal FinOps"
+                        className={`onb-switch ${finopsEnabled ? 'onb-switch--on' : ''}`}
+                        onClick={() => {
+                          const next = !finopsEnabled;
+                          setFinopsEnabled(next);
+                          if (next) {
+                            setCostCenterCode((prev) => prev || 'GL-6420-SOLO');
+                            setMonthlyBudget((prev) => prev || '150');
+                          }
+                        }}
+                      >
+                        <span className="onb-switch__thumb" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(!isSoloTier || finopsEnabled) && (
+                  <>
+                    <div className="onb-field">
+                      <label htmlFor="onb-gl">
+                        GL Cost Center Code {!isSoloTier ? '(Optional)' : '(Optional)'}
+                      </label>
+                      <input
+                        id="onb-gl"
+                        type="text"
+                        value={costCenterCode}
+                        onChange={(e) => setCostCenterCode(e.target.value)}
+                        placeholder={isSoloTier ? 'GL-6420-SOLO' : 'GL-6420-ENG'}
+                      />
+                    </div>
+                    <div className="onb-field">
+                      <label htmlFor="onb-budget">
+                        Monthly API Spend Cap (USD, 0 = no cap)
+                      </label>
+                      <input
+                        id="onb-budget"
+                        type="number"
+                        min={0}
+                        step={25}
+                        value={monthlyBudget}
+                        onChange={(e) => setMonthlyBudget(e.target.value)}
+                        placeholder="0 (no cap)"
+                      />
+                    </div>
+                  </>
+                )}
+
                 {effectiveSeatLimit > 1 && (
                   <div className="onb-field">
                     <label htmlFor="onb-teammate">Invite First Teammate (Optional)</label>
@@ -522,14 +633,31 @@ export function OnboardingClient({
                   </Link>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="bill-cta bill-cta--primary"
-                  style={{ width: 'auto', padding: '11px 22px' }}
-                >
-                  {submitting ? 'Finalizing Workspace…' : 'Launch Intelligence Ops →'}
-                </button>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {isSoloTier && finopsEnabled && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      className="acct-action-btn"
+                      style={{ fontSize: 13, padding: '9px 14px' }}
+                      onClick={() => void finishAndRoute(true)}
+                    >
+                      Skip FinOps
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="bill-cta bill-cta--primary"
+                    style={{ width: 'auto', padding: '11px 22px' }}
+                  >
+                    {submitting
+                      ? 'Launching Workspace…'
+                      : isSoloTier && !finopsEnabled
+                        ? 'Open My Usage & Insights →'
+                        : 'Launch Intelligence Ops →'}
+                  </button>
+                </div>
               </div>
             </form>
           )}
@@ -540,8 +668,9 @@ export function OnboardingClient({
           workspaceName={workspaceName || auth.session.account?.display_name || 'Your Workspace'}
           tier={effectiveTier}
           interval={statusData?.billing_interval ?? initialInterval}
+          finopsEnabled={isSoloTier ? finopsEnabled : true}
           costCenterCode={costCenterCode}
-          monthlyBudgetUsd={Number(monthlyBudget) || 2500}
+          monthlyBudgetUsd={monthlyBudget.trim() ? Number(monthlyBudget) || 0 : 0}
           archetypeLabel={selectedArchetype.label}
           teammateHandle={teammateHandle}
           step={activeStep}

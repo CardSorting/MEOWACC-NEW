@@ -9,6 +9,7 @@ export function OnboardingLivePreview({
   workspaceName,
   tier,
   interval,
+  finopsEnabled = tier !== 'solo',
   costCenterCode,
   monthlyBudgetUsd,
   archetypeLabel,
@@ -18,6 +19,7 @@ export function OnboardingLivePreview({
   workspaceName: string;
   tier: AccountTier;
   interval: BillingInterval;
+  finopsEnabled?: boolean;
   costCenterCode: string;
   monthlyBudgetUsd: number;
   archetypeLabel: string;
@@ -25,10 +27,11 @@ export function OnboardingLivePreview({
   step: 2 | 3;
 }) {
   const plan =
-    FALLBACK_BILLING_PLANS.find((p) => p.tier === tier) ?? FALLBACK_BILLING_PLANS[1];
+    FALLBACK_BILLING_PLANS.find((p) => p.tier === tier) ?? FALLBACK_BILLING_PLANS[0];
   const perms = plan.native_permissions;
   const monthlyCents =
     interval === 'annual' ? plan.annual_monthly_price_cents : plan.monthly_price_cents;
+  const isSoloNoFinops = tier === 'solo' && !finopsEnabled;
 
   return (
     <aside className="onb-preview" aria-label="Live MEOWACC workspace preview">
@@ -40,7 +43,9 @@ export function OnboardingLivePreview({
           {workspaceName.trim() || 'Your MEOW/ACC Workspace'}
         </h2>
         <p style={{ fontSize: 12.5, opacity: 0.72, marginTop: 4 }}>
-          Synced automatically to your native Mac app and FinOps accounting ledger.
+          {isSoloNoFinops
+            ? 'Synced automatically to your native Mac app and personal Usage & Insights hub.'
+            : 'Synced automatically to your native Mac app and FinOps accounting ledger.'}
         </p>
       </div>
 
@@ -81,9 +86,11 @@ export function OnboardingLivePreview({
             <div className="onb-preview__stat-v">{perms.max_concurrent_workspaces} parallel</div>
           </div>
           <div className="onb-preview__stat">
-            <div className="onb-preview__stat-k">GL COST CENTER</div>
+            <div className="onb-preview__stat-k">
+              {isSoloNoFinops ? 'FINOPS & CAPS' : 'GL COST CENTER'}
+            </div>
             <div className="onb-preview__stat-v" style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>
-              {costCenterCode || 'GL-6420-AI'}
+              {isSoloNoFinops ? 'Optional (Off)' : costCenterCode || (tier === 'solo' ? 'GL-6420-SOLO' : 'GL-6420-ENG')}
             </div>
           </div>
         </div>
@@ -105,7 +112,9 @@ export function OnboardingLivePreview({
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span style={{ opacity: 0.7 }}>Monthly API Cap</span>
             <strong style={{ fontFamily: 'var(--font-mono)' }}>
-              ${monthlyBudgetUsd.toLocaleString()}/mo · 0% markup
+              {isSoloNoFinops || monthlyBudgetUsd <= 0
+                ? 'No cap · 0% markup'
+                : `$${monthlyBudgetUsd.toLocaleString()}/mo · 0% markup`}
             </strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -134,9 +143,19 @@ export function OnboardingLivePreview({
       </div>
 
       <p style={{ fontSize: 11.5, opacity: 0.65, lineHeight: 1.5 }}>
-        Zero per-seat lock-in: switch tiers or download signed quarterly OPEX packets anytime from{' '}
-        <strong style={{ color: 'var(--ivory)' }}>/account/billing</strong> and{' '}
-        <strong style={{ color: 'var(--ivory)' }}>/ops/statements</strong>.
+        {isSoloNoFinops ? (
+          <>
+            Zero FinOps setup required on Solo. Turn on optional personal spend alerts anytime in{' '}
+            <strong style={{ color: 'var(--ivory)' }}>/ops/budgets</strong> or upgrade in{' '}
+            <strong style={{ color: 'var(--ivory)' }}>/account/billing</strong>.
+          </>
+        ) : (
+          <>
+            Zero per-seat lock-in: switch tiers or download signed quarterly OPEX packets anytime
+            from <strong style={{ color: 'var(--ivory)' }}>/account/billing</strong> and{' '}
+            <strong style={{ color: 'var(--ivory)' }}>/ops/statements</strong>.
+          </>
+        )}
       </p>
     </aside>
   );

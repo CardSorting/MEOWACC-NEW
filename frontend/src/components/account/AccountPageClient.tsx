@@ -24,9 +24,9 @@ export function AccountPageClient() {
 
   const [showNewWs, setShowNewWs] = useState(false);
   const [wsName, setWsName] = useState('');
-  const [wsTier, setWsTier] = useState<AccountTier>('studio');
-  const [wsGl, setWsGl] = useState('GL-6420-AI');
-  const [wsBudget, setWsBudget] = useState('5000');
+  const [wsTier, setWsTier] = useState<AccountTier>('solo');
+  const [wsGl, setWsGl] = useState('');
+  const [wsBudget, setWsBudget] = useState('');
   const [mintedWsKey, setMintedWsKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
 
@@ -42,14 +42,21 @@ export function AccountPageClient() {
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
+    const isSoloNew = wsTier === 'solo';
+    const parsedBudget = Number(wsBudget);
+    const hasCustomBudget = Number.isFinite(parsedBudget) && parsedBudget > 0;
+    const hasCustomGl = Boolean(wsGl.trim());
     const res = await auth.createWorkspace({
       name: wsName,
       tier: wsTier,
-      cost_center_code: wsGl || undefined,
-      monthly_budget_usd: Number(wsBudget) > 0 ? Number(wsBudget) : undefined,
+      cost_center_code: hasCustomGl ? wsGl.trim() : undefined,
+      monthly_budget_usd: hasCustomBudget ? parsedBudget : isSoloNew ? 0 : undefined,
+      finops_enabled: isSoloNew ? hasCustomBudget || hasCustomGl : true,
     });
     if (res.ok) {
       setWsName('');
+      setWsGl('');
+      setWsBudget('');
       setShowNewWs(false);
       if (res.deskKey) setMintedWsKey(res.deskKey);
     }
@@ -60,6 +67,9 @@ export function AccountPageClient() {
     auth.session.workspaces.find((w) => w.org_id === auth.session.active_org_id) ??
     auth.session.workspaces[0] ??
     null;
+  const activeIsSolo = activeWs?.tier === 'solo';
+  const activeFinopsEnabled =
+    typeof activeWs?.finops_enabled === 'boolean' ? activeWs.finops_enabled : !activeIsSolo;
 
   return (
     <>
@@ -142,7 +152,9 @@ export function AccountPageClient() {
                   <span className="acct-pill acct-pill--green">PRO DESK ACTIVE</span>
                   {activeWs && (
                     <span className="acct-pill">
-                      {activeWs.cost_center_code} · {activeWs.tier.toUpperCase()}
+                      {activeFinopsEnabled
+                        ? `${activeWs.cost_center_code} · ${activeWs.tier.toUpperCase()}`
+                        : `${activeWs.tier.toUpperCase()} · FINOPS OPTIONAL`}
                     </span>
                   )}
                 </div>
@@ -161,23 +173,29 @@ export function AccountPageClient() {
                 </Link>
 
                 <Link href="/ops" className="acct-launch-item">
-                  <span className="acct-launch-item__title">Intelligence Ops →</span>
+                  <span className="acct-launch-item__title">
+                    {activeIsSolo && !activeFinopsEnabled
+                      ? 'Personal FinOps (Optional) →'
+                      : 'Intelligence Ops →'}
+                  </span>
                   <span className="acct-launch-item__sub">
-                    Executive pulse, CFO break-even proof, team seats, and quarterly OPEX packets.
+                    {activeIsSolo && !activeFinopsEnabled
+                      ? 'Optional spend tracking, personal budget alerts, and freelance statements — off by default on Solo.'
+                      : 'Executive pulse, CFO break-even proof, team seats, and quarterly OPEX packets.'}
                   </span>
                   <span className="acct-launch-item__spec">
-                    {activeWs ? activeWs.name : 'Workspace'} · {account.settings.default_accounting_period}
+                    {activeWs ? activeWs.name : 'Workspace'} ·{' '}
+                    {activeFinopsEnabled ? account.settings.default_accounting_period : 'OPT-IN'}
                   </span>
                 </Link>
 
                 <Link href="/settings" className="acct-launch-item">
-                  <span className="acct-launch-item__title">FinOps &amp; Preferences →</span>
+                  <span className="acct-launch-item__title">Dashboard &amp; Preferences →</span>
                   <span className="acct-launch-item__sub">
-                    Calibrate engineering rate, waste alert ceiling, and Give-to-Get opt-in.
+                    Pick your default landing view, rankings sort lens, and optional spend alerts.
                   </span>
                   <span className="acct-launch-item__spec">
-                    ${account.settings.blended_eng_rate_usd}/HR · ALERT &gt;
-                    {account.settings.target_waste_tax_alert_pct}% WASTE
+                    DEFAULT: /{account.settings.default_dashboard === 'insights' ? 'account/insights' : account.settings.default_dashboard}
                   </span>
                 </Link>
               </div>
@@ -251,23 +269,29 @@ export function AccountPageClient() {
                       </select>
                     </div>
                     <div className="acct-field">
-                      <label htmlFor="ws-gl">GL Cost Center</label>
+                      <label htmlFor="ws-gl">
+                        GL Cost Center {wsTier === 'solo' ? '(Optional)' : ''}
+                      </label>
                       <input
                         id="ws-gl"
                         type="text"
                         className="acct-input acct-input--mono"
+                        placeholder={wsTier === 'solo' ? 'Skip for personal desk' : 'GL-6420-AI'}
                         value={wsGl}
                         onChange={(e) => setWsGl(e.target.value)}
                       />
                     </div>
                     <div className="acct-field">
-                      <label htmlFor="ws-budget">Monthly Cap ($)</label>
+                      <label htmlFor="ws-budget">
+                        Monthly Cap ($) {wsTier === 'solo' ? '(Optional)' : ''}
+                      </label>
                       <input
                         id="ws-budget"
                         type="number"
-                        min={50}
+                        min={0}
                         step={50}
                         className="acct-input acct-input--mono"
+                        placeholder={wsTier === 'solo' ? '0 (no cap)' : '1200'}
                         value={wsBudget}
                         onChange={(e) => setWsBudget(e.target.value)}
                       />
@@ -294,8 +318,10 @@ export function AccountPageClient() {
                       <div className="acct-ws-id">{ws.org_id}</div>
                     </div>
                     <span className="acct-mono">{ws.tier.toUpperCase()}</span>
-                    <span className="acct-mono">{ws.cost_center_code}</span>
-                    <span className="acct-mono">{ws.seat_limit} seats</span>
+                    <span className="acct-mono">
+                      {ws.finops_enabled === false ? 'Optional (Off)' : ws.cost_center_code}
+                    </span>
+                    <span className="acct-mono">{ws.seat_limit} seat{ws.seat_limit === 1 ? '' : 's'}</span>
                     <div>
                       {ws.active ? (
                         <span className="acct-ws-active-tag">ACTIVE</span>

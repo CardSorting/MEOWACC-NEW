@@ -270,6 +270,8 @@ pub struct WorkspaceSummary {
     pub seat_limit: usize,
     pub active: bool,
     #[serde(default)]
+    pub finops_enabled: bool,
+    #[serde(default)]
     pub tier_subscribed: bool,
     #[serde(default)]
     pub subscription_status: SubscriptionBillingStatus,

@@ -18,6 +18,7 @@ export const ONBOARDING_ROUTES = {
   workspace: '/onboarding/workspace',
   authSignup: '/auth?mode=signup',
   consoleHome: '/ops',
+  soloHome: '/account/insights',
 } as const;
 
 const DRAFT_STORAGE_KEY = 'meowacc.onboarding.draft.v1';
@@ -34,11 +35,11 @@ export const DEFAULT_ARCHETYPES: WorkspaceArchetypePreset[] = [
   {
     id: 'solo_hacker',
     label: 'Solo Maker',
-    tagline: 'Personal shipping desk with 0% BYOK markup & spend guardrails.',
+    tagline: 'Personal shipping desk with 0% BYOK markup — FinOps & spend caps optional.',
     recommended_tier: 'solo',
-    default_cost_center: 'GL-6420-SOLO',
-    default_monthly_budget_usd: 150,
-    default_department: 'Founder Engineering',
+    default_cost_center: 'PERSONAL',
+    default_monthly_budget_usd: 0,
+    default_department: 'Personal Engineering',
   },
   {
     id: 'product_studio',
@@ -116,11 +117,15 @@ export function isSubscriptionRequiredError(err: unknown): boolean {
   );
 }
 
-export function normalizePlanParam(raw?: string | null): AccountTier {
+export function normalizePlanParam(
+  raw?: string | null,
+  fallback: AccountTier = 'solo',
+): AccountTier {
   const clean = (raw ?? '').trim().toLowerCase();
   if (clean === 'solo' || clean === 'free' || clean === 'starter') return 'solo';
+  if (clean === 'studio' || clean === 'team' || clean === 'pro') return 'studio';
   if (clean === 'enterprise' || clean === 'org' || clean === 'scale') return 'enterprise';
-  return 'studio';
+  return fallback;
 }
 
 export function sanitizeReturnTo(raw?: string | null, fallback = '/ops'): string {

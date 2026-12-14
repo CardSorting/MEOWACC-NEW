@@ -174,6 +174,7 @@ impl StudioService {
             billing_interval: billing.billing_interval,
             org_id: org.org_id,
             org_name: org.name,
+            finops_enabled: org.finops_enabled,
             cost_center_code: org.cost_center_code,
             monthly_budget_usd: org.monthly_budget_usd,
             seats_used,
@@ -212,26 +213,52 @@ impl StudioService {
             }
             org.name = name.to_string();
         }
-        if let Some(gl) = req
-            .cost_center_code
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            if gl.len() > 48 {
-                return Err(StudioError::BadRequest(
-                    "cost_center_code must be 48 characters or fewer".to_string(),
-                ));
+        let skip_finops = req.skip_finops || req.finops_enabled == Some(false);
+        if skip_finops {
+            org.finops_enabled = false;
+            org.monthly_budget_usd = 0.0;
+            if org.tier == AccountTier::Solo && org.cost_center_code.trim().is_empty() {
+                org.cost_center_code = "PERSONAL".to_string();
             }
-            org.cost_center_code = gl.to_ascii_uppercase();
-        }
-        if let Some(budget) = req.monthly_budget_usd {
-            if !budget.is_finite() || budget <= 0.0 || budget > 10_000_000.0 {
-                return Err(StudioError::BadRequest(
-                    "monthly_budget_usd must be a positive finite number".to_string(),
-                ));
+            if org.tier == AccountTier::Solo {
+                for mut seat in self.ledger().list_seats(&org.org_id) {
+                    if seat.role == SeatRole::Owner && seat.monthly_budget_cap_usd.is_some() {
+                        seat.monthly_budget_cap_usd = None;
+                        let _ = self.ledger().save_seat(seat);
+                    }
+                }
             }
-            org.monthly_budget_usd = budget;
+        } else {
+            if let Some(gl) = req
+                .cost_center_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if gl.len() > 48 {
+                    return Err(StudioError::BadRequest(
+                        "cost_center_code must be 48 characters or fewer".to_string(),
+                    ));
+                }
+                org.cost_center_code = gl.to_ascii_uppercase();
+            }
+            if let Some(budget) = req.monthly_budget_usd {
+                if !budget.is_finite() || !(0.0..=10_000_000.0).contains(&budget) {
+                    return Err(StudioError::BadRequest(
+                        "monthly_budget_usd must be a non-negative finite number".to_string(),
+                    ));
+                }
+                org.monthly_budget_usd = budget;
+            }
+            if let Some(explicit_finops) = req.finops_enabled {
+                org.finops_enabled = explicit_finops;
+            } else if org.tier == AccountTier::Solo {
+                org.finops_enabled = org.monthly_budget_usd > 0.0
+                    || (!org.cost_center_code.is_empty()
+                        && !org.cost_center_code.eq_ignore_ascii_case("PERSONAL"));
+            } else {
+                org.finops_enabled = true;
+            }
         }
         self.ledger().save_org(org.clone())?;
 
@@ -319,6 +346,19 @@ impl StudioService {
         let mut org = self.ledger().get_org(org_id)?;
         org.tier = target_tier;
         org.seat_limit = target_tier.default_seat_limit();
+        if matches!(target_tier, AccountTier::Studio | AccountTier::Enterprise) {
+            org.finops_enabled = true;
+            if org.cost_center_code.eq_ignore_ascii_case("PERSONAL") {
+                org.cost_center_code = target_tier.default_cost_center_code().to_string();
+            }
+            if org.monthly_budget_usd <= 0.0 {
+                org.monthly_budget_usd = match target_tier {
+                    AccountTier::Studio => 1_200.0,
+                    AccountTier::Enterprise => 12_000.0,
+                    AccountTier::Solo => 0.0,
+                };
+            }
+        }
         self.ledger().save_org(org)?;
         let _ = self.ledger().record_org_audit(OrgAuditEntry {
             id: format!("aud_{}", Uuid::new_v4().simple()),
@@ -516,14 +556,44 @@ impl StudioService {
             rec.billing_interval = req.interval;
             rec.subscription_status = SubscriptionBillingStatus::Free;
             rec.cancel_at_period_end = false;
+            if req.skip_finops {
+                rec.onboarding_completed = true;
+                if rec.archetype.is_none() {
+                    rec.archetype = Some("solo_hacker".to_string());
+                }
+            }
             rec.updated_at = Utc::now();
             self.ledger().save_org_billing(rec)?;
+            if req.skip_finops {
+                let mut updated_org = self.ledger().get_org(&org.org_id)?;
+                updated_org.finops_enabled = false;
+                updated_org.monthly_budget_usd = 0.0;
+                if updated_org.cost_center_code.trim().is_empty()
+                    || updated_org
+                        .cost_center_code
+                        .eq_ignore_ascii_case("R&D-6240")
+                {
+                    updated_org.cost_center_code = "PERSONAL".to_string();
+                }
+                self.ledger().save_org(updated_org)?;
+                for mut seat in self.ledger().list_seats(&org.org_id) {
+                    if seat.role == SeatRole::Owner && seat.monthly_budget_cap_usd.is_some() {
+                        seat.monthly_budget_cap_usd = None;
+                        let _ = self.ledger().save_seat(seat);
+                    }
+                }
+            }
             self.apply_org_tier_transition(
                 &org.org_id,
                 AccountTier::Solo,
                 &principal.email,
                 "billing.plan.activated_free",
-                "Activated Solo Maker ($0/mo, 1 seat, 0% BYOK markup)".to_string(),
+                if req.skip_finops {
+                    "Activated Solo Maker ($0/mo, 1 seat, 0% BYOK markup; FinOps optional/skipped)"
+                        .to_string()
+                } else {
+                    "Activated Solo Maker ($0/mo, 1 seat, 0% BYOK markup)".to_string()
+                },
             )?;
             let summary = self.get_org_billing_summary(&org.org_id)?;
             return Ok(SubscribePlanResponse {

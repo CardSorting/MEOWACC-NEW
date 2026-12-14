@@ -13,10 +13,13 @@ function fmtMoney(val: number): string {
 export function OpsGuardrailsClient() {
   const ops = useOrgOps();
   const { statement, accountSettings, isLive, busy, feedback } = ops;
+  const isSolo = statement.tier === 'solo';
+  const finopsEnabled =
+    typeof statement.finops_enabled === 'boolean' ? statement.finops_enabled : !isSolo;
 
   const wasteOverCeiling =
-    statement.failure_waste_pct > accountSettings.target_waste_tax_alert_pct;
-  const breachedSeats = statement.seat_ledger.filter((s) => s.cap_breached);
+    finopsEnabled && statement.failure_waste_pct > accountSettings.target_waste_tax_alert_pct;
+  const breachedSeats = finopsEnabled ? statement.seat_ledger.filter((s) => s.cap_breached) : [];
   const idleSeats = statement.seat_ledger.filter((s) => s.status === 'idle' && s.role !== 'owner');
   const reclaimableCap = idleSeats.reduce((acc, s) => acc + (s.monthly_budget_cap_usd ?? 0), 0);
   const highWasteProviders = statement.provider_lines.filter(
@@ -42,8 +45,6 @@ export function OpsGuardrailsClient() {
         statement={statement}
         period={ops.period}
         onPeriodChange={ops.setPeriod}
-        demoTier={ops.demoTier}
-        onDemoTierChange={ops.setDemoTier}
         onSwitchWorkspace={ops.switchAuthWorkspace}
         alertCount={alertCount}
         busy={busy}
@@ -87,6 +88,23 @@ export function OpsGuardrailsClient() {
             <p className={`ops-feedback ops-feedback--${feedback.tone}`} role="status">
               {feedback.message}
             </p>
+          )}
+
+          {isSolo && !finopsEnabled && (
+            <div className="ops-solo-banner" role="region" aria-label="Solo optional guardrails">
+              <div className="ops-solo-banner__copy">
+                <strong>FinOps guardrails are optional &amp; paused on Solo Maker</strong>
+                <p>
+                  No spend caps or org guardrails are blocking your desktop postures. Turn on
+                  Personal FinOps in Budgets whenever you want monthly cap alerts.
+                </p>
+              </div>
+              <div className="ops-solo-banner__actions">
+                <Link href="/ops/budgets" className="btn btn--ghost-plum">
+                  Configure Optional FinOps →
+                </Link>
+              </div>
+            </div>
           )}
 
           <div className="policy-list" role="list" aria-label="Live FinOps policy checks">

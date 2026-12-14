@@ -13,6 +13,7 @@ export interface OrgAccount {
   org_id: string;
   name: string;
   tier: AccountTier;
+  finops_enabled?: boolean;
   cost_center_code: string;
   accounting_category: string;
   monthly_budget_usd: number;
@@ -105,6 +106,7 @@ export interface QuarterlyOpsStatement {
   org_id: string;
   org_name: string;
   tier: AccountTier;
+  finops_enabled?: boolean;
   cost_center_code: string;
   accounting_category: string;
   period_label: string;

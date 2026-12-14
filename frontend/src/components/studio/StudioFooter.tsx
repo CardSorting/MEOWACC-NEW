@@ -71,7 +71,7 @@ const FOOTER_GROUPS: FooterGroup[] = [
       { label: 'Connect MCP server', href: '/harnesses#mcp-sync' },
       { label: 'Device authorization', href: '/auth/device' },
       { label: 'Privacy & telemetry', href: '/privacy' },
-      { label: 'Pricing & plans', href: '/pricing' },
+      { label: 'My usage & insights', href: '/account/insights' },
     ],
   },
 ];

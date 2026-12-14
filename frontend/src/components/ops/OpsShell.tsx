@@ -3,7 +3,7 @@
 
 import Link from 'next/link';
 import type { WorkspaceSummary } from '@/auth/types';
-import type { AccountingPeriod, AccountTier, QuarterlyOpsStatement } from '@/ops/types';
+import type { AccountingPeriod, QuarterlyOpsStatement } from '@/ops/types';
 import { CommandPalette } from './CommandPalette';
 
 export type OpsSection =
@@ -25,8 +25,6 @@ export function OpsShell({
   statement,
   period,
   onPeriodChange,
-  demoTier,
-  onDemoTierChange,
   onSwitchWorkspace,
   alertCount = 0,
   busy,
@@ -38,12 +36,14 @@ export function OpsShell({
   statement: QuarterlyOpsStatement;
   period: AccountingPeriod;
   onPeriodChange: (p: AccountingPeriod) => void;
-  demoTier: AccountTier;
-  onDemoTierChange: (t: AccountTier) => void;
   onSwitchWorkspace: (orgId: string) => Promise<void>;
   alertCount?: number;
   busy: boolean;
 }) {
+  const isSolo = statement.tier === 'solo';
+  const finopsEnabled =
+    typeof statement.finops_enabled === 'boolean' ? statement.finops_enabled : !isSolo;
+
   return (
     <div className="ws-shell-bar no-print">
       <div className="ws-shell-bar__inner">
@@ -70,14 +70,26 @@ export function OpsShell({
             ) : (
               <span className="ws-context-name">{statement.org_name}</span>
             )}
+            <span className="ws-tier-pill">{statement.tier.toUpperCase()}</span>
+            {isSolo && !finopsEnabled && (
+              <span className="ws-tier-pill ws-tier-pill--soft">FINOPS OPTIONAL</span>
+            )}
             <span className="ws-context-meta">
-              {statement.cost_center_code} ·{' '}
+              {finopsEnabled ? `${statement.cost_center_code} · ` : ''}
               {authMode === 'desk_key' ? 'LIVE DESK KEY' : 'LIVE SESSION'}
             </span>
           </div>
 
           <div className="ws-context-right">
-            <CommandPalette onSelectPeriod={onPeriodChange} />
+            {isSolo && (
+              <Link
+                href="/account/insights"
+                className="ws-shell-link"
+              >
+                My Insights →
+              </Link>
+            )}
+            <CommandPalette onSelectPeriod={onPeriodChange} isSolo={isSolo} />
 
             <div className="ws-seg" role="tablist" aria-label="Accounting period">
               {PERIODS.map((p) => (
@@ -101,7 +113,8 @@ export function OpsShell({
             Overview
           </Link>
           <Link href="/ops/budgets" aria-current={current === 'budgets' ? 'page' : undefined}>
-            Budgets &amp; Forecast
+            {isSolo ? 'Personal FinOps' : 'Budgets & Forecast'}
+            {isSolo && !finopsEnabled && <span className="ws-subnav__tag">Optional</span>}
           </Link>
           <Link href="/ops/guardrails" aria-current={current === 'guardrails' ? 'page' : undefined}>
             Guardrails
@@ -111,8 +124,8 @@ export function OpsShell({
             Investment Proof
           </Link>
           <Link href="/ops/seats" aria-current={current === 'seats' ? 'page' : undefined}>
-            Team Seats
-            {statement.idle_seats > 0 && (
+            {isSolo ? 'Seat (1/1)' : 'Team Seats'}
+            {!isSolo && statement.idle_seats > 0 && (
               <span className="ws-subnav__badge">{statement.idle_seats} idle</span>
             )}
           </Link>

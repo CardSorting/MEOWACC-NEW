@@ -14,15 +14,23 @@ function fmtMoney(val: number): string {
 export function OpsPageClient() {
   const ops = useOrgOps();
   const { statement, quarterHistory, accountSettings, isLive, busy, feedback } = ops;
+  const isSolo = statement.tier === 'solo';
+  const finopsEnabled =
+    typeof statement.finops_enabled === 'boolean' ? statement.finops_enabled : !isSolo;
 
+  const nonOwnerIdleSeats = statement.seat_ledger.filter(
+    (s) => s.status === 'idle' && s.role !== 'owner',
+  ).length;
   const wasteOverCeiling =
-    statement.failure_waste_pct > accountSettings.target_waste_tax_alert_pct;
-  const breachedSeats = statement.seat_ledger.filter((s) => s.cap_breached).length;
+    finopsEnabled && statement.failure_waste_pct > accountSettings.target_waste_tax_alert_pct;
+  const breachedSeats = finopsEnabled
+    ? statement.seat_ledger.filter((s) => s.cap_breached).length
+    : 0;
   const highWasteProviders = statement.provider_lines.filter(
     (p) => p.metered_usd > 0 && (p.failure_waste_usd / p.metered_usd) * 100 > 20,
   );
   const alertCount =
-    (statement.idle_seats > 0 ? 1 : 0) +
+    (nonOwnerIdleSeats > 0 ? 1 : 0) +
     (wasteOverCeiling ? 1 : 0) +
     (breachedSeats > 0 ? 1 : 0) +
     (highWasteProviders.length > 0 ? 1 : 0);
@@ -64,8 +72,6 @@ export function OpsPageClient() {
         statement={statement}
         period={ops.period}
         onPeriodChange={ops.setPeriod}
-        demoTier={ops.demoTier}
-        onDemoTierChange={ops.setDemoTier}
         onSwitchWorkspace={ops.switchAuthWorkspace}
         alertCount={alertCount}
         busy={busy}
@@ -73,15 +79,47 @@ export function OpsPageClient() {
 
       {/* Band 1: Operational Triage Cockpit (Executive Pulse + Live Action Queue) */}
       <section className="ops-cockpit" aria-labelledby="ops-title">
+        {isSolo && !finopsEnabled && (
+          <div className="ops-solo-banner" role="region" aria-label="Optional Solo FinOps notice">
+            <div className="ops-solo-banner__copy">
+              <strong>FinOps is optional on Solo Maker ($0/mo)</strong>
+              <p>
+                No GL codes or spend caps are required to code, sync MCP harnesses, or view your
+                Usage &amp; Insights. Enable Personal FinOps anytime if you want monthly spend
+                alerts or freelance client packets.
+              </p>
+            </div>
+            <div className="ops-solo-banner__actions">
+              <button
+                type="button"
+                className="btn btn--pink"
+                disabled={busy}
+                onClick={() =>
+                  void ops.updateOrgFinops({
+                    finopsEnabled: true,
+                    monthlyBudgetUsd: 150,
+                    costCenterCode: 'GL-6420-SOLO',
+                  })
+                }
+              >
+                Enable Personal FinOps
+              </button>
+              <Link href="/account/insights" className="btn btn--ghost-plum">
+                Go to My Insights →
+              </Link>
+            </div>
+          </div>
+        )}
+
         <div className="ops-cockpit__bar">
           <div>
             <h1 id="ops-title">
               {statement.org_name} · <span>{statement.period_label}</span>
             </h1>
             <p className="ops-cockpit__sub">
-              {isLive
-                ? `Live attributed ledger · Cost center ${statement.cost_center_code} · Press ⌘K to jump anywhere`
-                : `Reference workspace · Cost center ${statement.cost_center_code} · Press ⌘K to jump anywhere`}
+              {isSolo && !finopsEnabled
+                ? 'Personal Solo ledger · FinOps caps off (optional) · Press ⌘K to jump anywhere'
+                : `Live attributed ledger · Cost center ${statement.cost_center_code} · Press ⌘K to jump anywhere`}
             </p>
           </div>
           <div className="ops-hero__actions" style={{ marginTop: 0 }}>
@@ -133,10 +171,23 @@ export function OpsPageClient() {
             <div className="pulse-budget">
               <div className="pulse-budget__head">
                 <span>
-                  Period budget burn (<code>{fmtMoney(statement.total_metered_api_usd)}</code> of{' '}
-                  <code>{fmtMoney(statement.period_budget_usd)}</code>)
+                  {finopsEnabled && statement.period_budget_usd > 0 ? (
+                    <>
+                      Period budget burn (<code>{fmtMoney(statement.total_metered_api_usd)}</code> of{' '}
+                      <code>{fmtMoney(statement.period_budget_usd)}</code>)
+                    </>
+                  ) : (
+                    <>
+                      Metered spend tracked (<code>{fmtMoney(statement.total_metered_api_usd)}</code>{' '}
+                      · no cap enforced)
+                    </>
+                  )}
                 </span>
-                <code>{statement.budget_utilization_pct.toFixed(1)}%</code>
+                <code>
+                  {finopsEnabled && statement.period_budget_usd > 0
+                    ? `${statement.budget_utilization_pct.toFixed(1)}%`
+                    : 'OPTIONAL'}
+                </code>
               </div>
               <div className="pulse-budget__track">
                 <span
@@ -216,23 +267,27 @@ export function OpsPageClient() {
               <div className="ops-triage-row">
                 <div className="ops-triage-row__top">
                   <span className="ops-triage-row__title">
-                    {statement.idle_seats > 0
-                      ? `${statement.idle_seats} idle seat${statement.idle_seats === 1 ? '' : 's'} reclaimable`
-                      : 'Zero ghost seats'}
+                    {isSolo
+                      ? 'Solo owner seat (1/1)'
+                      : nonOwnerIdleSeats > 0
+                        ? `${nonOwnerIdleSeats} idle seat${nonOwnerIdleSeats === 1 ? '' : 's'} reclaimable`
+                        : 'Zero ghost seats'}
                   </span>
                   <span
-                    className={`ops-severity ${statement.idle_seats > 0 ? 'ops-severity--action' : 'ops-severity--ok'}`}
+                    className={`ops-severity ${nonOwnerIdleSeats > 0 ? 'ops-severity--action' : 'ops-severity--ok'}`}
                   >
-                    {statement.idle_seats > 0 ? 'ACTION' : 'PASS'}
+                    {isSolo ? 'SOLO' : nonOwnerIdleSeats > 0 ? 'ACTION' : 'PASS'}
                   </span>
                 </div>
                 <p className="ops-triage-row__desc">
-                  {statement.idle_seats > 0
-                    ? `Inactive beyond your ${accountSettings.idle_seat_reclaim_days}-day policy window. Reclaim atomically and log to Audit Trail.`
-                    : `All non-owner seats are active within your ${accountSettings.idle_seat_reclaim_days}-day window.`}
+                  {isSolo
+                    ? 'Solo Maker includes your personal owner seat with zero idle-seat overhead. Upgrade anytime if you add teammates.'
+                    : nonOwnerIdleSeats > 0
+                      ? `Inactive beyond your ${accountSettings.idle_seat_reclaim_days}-day policy window. Reclaim atomically and log to Audit Trail.`
+                      : `All non-owner seats are active within your ${accountSettings.idle_seat_reclaim_days}-day window.`}
                 </p>
                 <div className="ops-triage-row__actions">
-                  {statement.idle_seats > 0 && (
+                  {!isSolo && nonOwnerIdleSeats > 0 && (
                     <button
                       type="button"
                       className="seat-action-btn seat-action-btn--reclaim"
@@ -242,8 +297,12 @@ export function OpsPageClient() {
                       Reclaim all idle
                     </button>
                   )}
-                  <Link href="/ops/seats" className="seat-action-btn" style={{ textDecoration: 'none' }}>
-                    Inspect seats →
+                  <Link
+                    href={isSolo ? '/account/billing' : '/ops/seats'}
+                    className="seat-action-btn"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    {isSolo ? 'Compare Team Plans →' : 'Inspect seats →'}
                   </Link>
                 </div>
               </div>

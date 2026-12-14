@@ -24,8 +24,6 @@ export function OpsRoiClient() {
         statement={ops.statement}
         period={ops.period}
         onPeriodChange={ops.setPeriod}
-        demoTier={ops.demoTier}
-        onDemoTierChange={ops.setDemoTier}
         onSwitchWorkspace={ops.switchAuthWorkspace}
         busy={ops.busy}
       />

@@ -102,8 +102,13 @@ impl StudioService {
             cost_center_code: req.cost_center_code,
             accounting_category: None,
             monthly_budget_usd: req.monthly_budget_usd,
+            finops_enabled: None,
             owner_handle: Some(owner_handle),
-            owner_department: Some("Core Engineering".to_string()),
+            owner_department: Some(if initial_tier == AccountTier::Solo {
+                "Personal Engineering".to_string()
+            } else {
+                "Core Engineering".to_string()
+            }),
         })?;
 
         let initial_billing = if req.defer_tier_activation {
@@ -115,6 +120,10 @@ impl StudioService {
 
         let now = Utc::now();
         let account_id = format!("usr_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let mut settings = AccountSettings::default();
+        if initial_tier == AccountTier::Solo {
+            settings.default_dashboard = "insights".to_string();
+        }
         let user = UserAccount {
             account_id: account_id.clone(),
             email,
@@ -123,7 +132,7 @@ impl StudioService {
             role: SeatRole::Owner,
             active_org_id: created_org.org.org_id.clone(),
             org_ids: vec![created_org.org.org_id.clone()],
-            settings: AccountSettings::default(),
+            settings,
             legal_consent: None,
             created_at: now,
             last_login_at: now,
@@ -234,8 +243,9 @@ impl StudioService {
             cost_center_code: None,
             accounting_category: None,
             monthly_budget_usd: None,
+            finops_enabled: Some(false),
             owner_handle: Some(owner_handle),
-            owner_department: Some("Core Engineering".to_string()),
+            owner_department: Some("Personal Engineering".to_string()),
         })?;
 
         let initial_billing = if defer_tier_activation {
@@ -250,6 +260,10 @@ impl StudioService {
 
         let now = Utc::now();
         let account_id = format!("usr_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        let settings = AccountSettings {
+            default_dashboard: "insights".to_string(),
+            ..AccountSettings::default()
+        };
         let user = UserAccount {
             account_id,
             email: normalized_email,
@@ -258,7 +272,7 @@ impl StudioService {
             role: SeatRole::Owner,
             active_org_id: created_org.org.org_id.clone(),
             org_ids: vec![created_org.org.org_id.clone()],
-            settings: AccountSettings::default(),
+            settings,
             legal_consent: None,
             created_at: now,
             last_login_at: now,
@@ -337,6 +351,7 @@ impl StudioService {
                     tier: o.tier,
                     cost_center_code: o.cost_center_code,
                     seat_limit: o.seat_limit,
+                    finops_enabled: o.finops_enabled,
                     tier_subscribed,
                     subscription_status,
                 }
@@ -609,9 +624,10 @@ impl StudioService {
         let mut user = self.ledger().get_user(&principal.account_id)?;
         if let Some(dash) = req.default_dashboard {
             let d = dash.trim().to_ascii_lowercase();
-            if d != "ops" && d != "rankings" && d != "account" {
+            if !matches!(d.as_str(), "ops" | "rankings" | "account" | "insights") {
                 return Err(StudioError::BadRequest(
-                    "default_dashboard must be 'ops', 'rankings', or 'account'".to_string(),
+                    "default_dashboard must be 'insights', 'ops', 'rankings', or 'account'"
+                        .to_string(),
                 ));
             }
             user.settings.default_dashboard = d;

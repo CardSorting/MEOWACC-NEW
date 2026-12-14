@@ -28,6 +28,9 @@ export function AccountShell({
     session.workspaces.find((w) => w.org_id === session.active_org_id) ??
     session.workspaces[0] ??
     null;
+  const isSolo = activeWs?.tier === 'solo';
+  const finopsEnabled =
+    typeof activeWs?.finops_enabled === 'boolean' ? activeWs.finops_enabled : !isSolo;
 
   return (
     <div className="ws-shell-bar">
@@ -41,8 +44,16 @@ export function AccountShell({
             <span className="ws-context-name">
               {session.account ? session.account.display_name : 'MEOW/ACC Account'}
             </span>
+            {activeWs && (
+              <span className="ws-tier-pill">{activeWs.tier.toUpperCase()}</span>
+            )}
             <span className="ws-context-meta">
-              {activeWs ? `${activeWs.name} · ${activeWs.cost_center_code}` : 'Not signed in'} ·{' '}
+              {activeWs
+                ? finopsEnabled
+                  ? `${activeWs.name} · ${activeWs.cost_center_code}`
+                  : `${activeWs.name} · FinOps optional`
+                : 'Not signed in'}{' '}
+              ·{' '}
               {mode === 'loading'
                 ? 'CONNECTING'
                 : mode === 'live' && session.authenticated
@@ -52,24 +63,26 @@ export function AccountShell({
           </div>
 
           <div className="ws-context-right">
-            {session.authenticated &&
-              session.onboarding_stage &&
-              session.onboarding_stage !== 'complete' && (
-                <Link
-                  href={
-                    session.onboarding_stage === 'plan'
-                      ? '/onboarding/plan'
-                      : '/onboarding/workspace'
-                  }
-                  className="acct-action-btn acct-action-btn--primary"
-                  style={{ padding: '6px 12px', fontSize: 13 }}
-                >
-                  Resume Tier Onboarding →
-                </Link>
-              )}
-            <CommandPalette />
-            <Link href="/ops" className="acct-action-btn" style={{ padding: '6px 12px', fontSize: 13 }}>
-              Intelligence Ops →
+            {session.authenticated && session.tier_subscribed === false && (
+              <Link
+                href="/onboarding/plan"
+                className="acct-action-btn acct-action-btn--primary"
+                style={{ padding: '6px 12px', fontSize: 13 }}
+              >
+                Choose Workspace Tier →
+              </Link>
+            )}
+            <CommandPalette isSolo={isSolo} />
+            <Link
+              href={isSolo && !finopsEnabled && current !== 'insights' ? '/account/insights' : '/ops'}
+              className="acct-action-btn"
+              style={{ padding: '6px 12px', fontSize: 13 }}
+            >
+              {isSolo && !finopsEnabled && current !== 'insights'
+                ? 'My Insights →'
+                : isSolo && !finopsEnabled
+                  ? 'Ops (Optional) →'
+                  : 'Intelligence Ops →'}
             </Link>
           </div>
         </div>

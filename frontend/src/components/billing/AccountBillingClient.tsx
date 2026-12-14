@@ -189,6 +189,7 @@ export function AccountBillingClient() {
         promo_code: promoApplied || undefined,
         success_url: '/account/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}',
         cancel_url: '/account/billing?checkout=canceled',
+        skip_finops: tier === 'solo',
       });
       if (res.activated && res.summary) {
         setSummary(res.summary);
@@ -300,10 +301,16 @@ export function AccountBillingClient() {
     }
   };
 
-  const activeTier: AccountTier = summary?.billing.plan_tier ?? 'studio';
+  const activeWs =
+    auth.session.workspaces.find((w) => w.org_id === auth.session.active_org_id) ??
+    auth.session.workspaces[0] ??
+    null;
+  const activeTier: AccountTier = summary?.billing.plan_tier ?? activeWs?.tier ?? 'solo';
   const hasPaidSub =
     summary?.billing.subscription_status === 'active' ||
     summary?.billing.subscription_status === 'trialing';
+  const activeFinopsEnabled =
+    typeof activeWs?.finops_enabled === 'boolean' ? activeWs.finops_enabled : activeTier !== 'solo';
 
   return (
     <>
@@ -349,23 +356,44 @@ export function AccountBillingClient() {
             <section className="bill-hero" aria-label="Active subscription overview">
               <div className="bill-hero__copy">
                 <span className="bill-eyebrow">
-                  {summary?.org_name ?? 'ACTIVE WORKSPACE'} ·{' '}
-                  {summary?.cost_center_code ?? 'GL-6420-AI'}
+                  {summary?.org_name ?? activeWs?.name ?? 'LOADING WORKSPACE…'}
+                  {activeFinopsEnabled && (summary?.cost_center_code ?? activeWs?.cost_center_code)
+                    ? ` · ${summary?.cost_center_code ?? activeWs?.cost_center_code}`
+                    : activeTier === 'solo'
+                      ? ' · FINOPS OPTIONAL'
+                      : ''}
                 </span>
-                <h1>{summary?.plan.name ?? 'Small Studio'}</h1>
+                <h1>
+                  {summary
+                    ? summary.plan.name
+                    : activeTier === 'solo'
+                      ? 'Solo Maker'
+                      : activeTier === 'enterprise'
+                        ? 'Enterprise'
+                        : 'Small Studio'}
+                </h1>
                 <p>
-                  Status:{' '}
-                  <strong style={{ textTransform: 'uppercase' }}>
-                    {summary?.billing.subscription_status ?? 'active'}
-                  </strong>{' '}
-                  · {summary?.seats_used ?? 1} / {summary?.seat_limit ?? 15} seats active ·{' '}
-                  {summary?.native_permissions.max_concurrent_workspaces ?? 6} concurrent Mac
-                  windows ·{' '}
-                  {summary?.billing.cancel_at_period_end
-                    ? 'Cancels at period end'
-                    : summary?.billing.current_period_end
-                      ? `Renews ${new Date(summary.billing.current_period_end).toLocaleDateString()}`
-                      : 'No card lock-in'}
+                  {summary ? (
+                    <>
+                      Status:{' '}
+                      <strong style={{ textTransform: 'uppercase' }}>
+                        {summary.billing.subscription_status}
+                      </strong>{' '}
+                      · {summary.seats_used} / {summary.seat_limit} seat
+                      {summary.seat_limit === 1 ? '' : 's'} active ·{' '}
+                      {summary.native_permissions.max_concurrent_workspaces} concurrent Mac windows
+                      {' · '}
+                      {summary.billing.cancel_at_period_end
+                        ? 'Cancels at period end'
+                        : summary.billing.current_period_end
+                          ? `Renews ${new Date(summary.billing.current_period_end).toLocaleDateString()}`
+                          : activeTier === 'solo'
+                            ? 'Free forever · FinOps optional'
+                            : 'No card lock-in'}
+                    </>
+                  ) : (
+                    'Loading live workspace subscription details…'
+                  )}
                 </p>
               </div>
 

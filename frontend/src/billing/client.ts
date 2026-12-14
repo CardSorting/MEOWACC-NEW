@@ -84,7 +84,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
       '1 active seat & 2 concurrent MEOWACC workspaces',
       '0% markup on OpenAI, Anthropic, and Gemini BYOK keys',
       'Plan, Ask & Accept-Edits execution postures with Turn Undo',
-      'Public Tape benchmarks & personal monthly spend ledger',
+      'Personal Usage & Insights — FinOps & spend caps optional (zero GL setup)',
     ],
     native_permissions: {
       tier: 'solo',
@@ -215,6 +215,7 @@ export async function subscribeToPlan(req: {
   promo_code?: string;
   success_url?: string;
   cancel_url?: string;
+  skip_finops?: boolean;
 }): Promise<SubscribePlanResponse> {
   const res = await fetch('/api/billing/subscribe', {
     method: 'POST',

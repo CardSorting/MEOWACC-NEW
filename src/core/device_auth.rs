@@ -501,7 +501,10 @@ impl StudioService {
             })
             .unwrap_or((0.0, false));
 
-        let native_permissions = org.tier.native_permissions(seat.role, cap_breached);
+        let effective_cap_breached = org.finops_enabled && cap_breached;
+        let native_permissions = org
+            .tier
+            .native_permissions(seat.role, effective_cap_breached);
         Ok(ClientEntitlementResponse {
             account_id: user.account_id.clone(),
             email: user.email.clone(),
@@ -517,7 +520,7 @@ impl StudioService {
             client_install_hash: seat.install_hash,
             monthly_budget_cap_usd: seat.monthly_budget_cap_usd,
             current_month_spend_usd: spend,
-            cap_breached,
+            cap_breached: effective_cap_breached,
             telemetry_opt_in: user.settings.telemetry_contributor_opt_in,
             pro_desk_unlocked: principal.permissions.iter().any(|p| p == "rankings:pro"),
             legal_consent: user.legal_consent.clone(),

@@ -50,8 +50,6 @@ export function OpsAuditClient() {
         statement={statement}
         period={ops.period}
         onPeriodChange={ops.setPeriod}
-        demoTier={ops.demoTier}
-        onDemoTierChange={ops.setDemoTier}
         onSwitchWorkspace={ops.switchAuthWorkspace}
         busy={busy}
       />

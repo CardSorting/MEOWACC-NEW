@@ -166,8 +166,8 @@ export function AuthPageClient() {
     password?: string;
   }>({});
 
-  // Plan attribution carried cleanly from /pricing
-  const [tier, setTier] = useState<AccountTier>('studio');
+  // Plan attribution carried cleanly from /pricing (defaults to Solo $0 for zero-friction start)
+  const [tier, setTier] = useState<AccountTier>('solo');
   const [hasExplicitPlan, setHasExplicitPlan] = useState(false);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('annual');
   const [promoCode, setPromoCode] = useState('');
@@ -428,9 +428,10 @@ export function AuthPageClient() {
             <li className="auth-step">
               <span className="auth-step__num">3</span>
               <div className="auth-step__body">
-                <span className="auth-step__title">Name your workspace &amp; connect MEOWACC</span>
+                <span className="auth-step__title">Start coding — FinOps is optional on Solo</span>
                 <span className="auth-step__desc">
-                  Set budget guardrails, invite teammates, and link your Mac with one click.
+                  Jump straight to your Usage &amp; Insights on Solo ($0), or configure team budgets
+                  and seats on Studio &amp; Enterprise.
                 </span>
               </div>
             </li>

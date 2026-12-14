@@ -52,10 +52,28 @@ impl StudioService {
 
     /// Provisions a new Solo, Small Studio, or Enterprise org account,
     /// creates its initial Owner seat, and returns a one-time Desk Key (stored only as SHA-256).
+    /// FinOps budgets, GL cost centers, and spend caps are optional (off by default) for Solo.
     pub fn create_org(&self, req: CreateOrgRequest) -> Result<CreatedOrgResponse, StudioError> {
         let name = validate_safe_label("organization name", &req.name, 80)?;
+        let explicit_cost_center = req
+            .cost_center_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let finops_enabled = req.finops_enabled.unwrap_or_else(|| {
+            req.tier.finops_enabled_by_default()
+                || req.monthly_budget_usd.is_some_and(|b| b > 0.0)
+                || explicit_cost_center.is_some_and(|cc| !cc.eq_ignore_ascii_case("PERSONAL"))
+        });
+
         let budget = req.monthly_budget_usd.unwrap_or(match req.tier {
-            crate::domain::AccountTier::Solo => 150.0,
+            crate::domain::AccountTier::Solo => {
+                if finops_enabled {
+                    150.0
+                } else {
+                    0.0
+                }
+            }
             crate::domain::AccountTier::Studio => 1_200.0,
             crate::domain::AccountTier::Enterprise => 12_000.0,
         });
@@ -65,15 +83,15 @@ impl StudioService {
             ));
         }
 
-        let cost_center = match req.cost_center_code.as_deref() {
-            Some(cc) if !cc.trim().is_empty() => validate_safe_label("cost_center_code", cc, 32)?,
-            _ => "R&D-6240".to_string(),
+        let cost_center = match explicit_cost_center {
+            Some(cc) => validate_safe_label("cost_center_code", cc, 32)?,
+            None => req.tier.default_cost_center_code().to_string(),
         };
         let category = match req.accounting_category.as_deref() {
             Some(cat) if !cat.trim().is_empty() => {
                 validate_safe_label("accounting_category", cat, 96)?
             }
-            _ => "R&D Software Compute — OPEX".to_string(),
+            _ => req.tier.default_accounting_category().to_string(),
         };
 
         let suffix = &Uuid::new_v4().simple().to_string()[..10];
@@ -94,6 +112,7 @@ impl StudioService {
             accounting_category: category,
             monthly_budget_usd: budget,
             seat_limit: req.tier.default_seat_limit(),
+            finops_enabled,
             desk_key_sha256,
             created_at: now,
         };
@@ -111,8 +130,18 @@ impl StudioService {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("Core Engineering")
+            .unwrap_or(if req.tier == crate::domain::AccountTier::Solo {
+                "Personal Engineering"
+            } else {
+                "Core Engineering"
+            })
             .to_string();
+
+        let owner_cap = if finops_enabled && budget > 0.0 {
+            Some((budget * 0.5).max(50.0))
+        } else {
+            None
+        };
 
         let owner_seat = self.create_seat_internal(
             &org,
@@ -120,7 +149,7 @@ impl StudioService {
                 display_handle: owner_handle.clone(),
                 role: SeatRole::Owner,
                 department: Some(owner_dept),
-                monthly_budget_cap_usd: Some((budget * 0.5).max(50.0)),
+                monthly_budget_cap_usd: owner_cap,
                 install_hash: None,
             },
             SeatStatus::Active,
@@ -130,13 +159,21 @@ impl StudioService {
             &org_id,
             "org_created",
             &owner_handle,
-            format!(
-                "Provisioned {} ({}, cost center {}, budget ${:.2}/mo)",
-                name,
-                req.tier.label(),
-                cost_center,
-                budget
-            ),
+            if finops_enabled {
+                format!(
+                    "Provisioned {} ({}, cost center {}, budget ${:.2}/mo)",
+                    name,
+                    req.tier.label(),
+                    cost_center,
+                    budget
+                )
+            } else {
+                format!(
+                    "Provisioned {} ({}, FinOps optional/off)",
+                    name,
+                    req.tier.label()
+                )
+            },
         );
 
         Ok(CreatedOrgResponse {
@@ -206,6 +243,32 @@ impl StudioService {
         let mut org = self.ledger().get_org(org_id)?;
         let mut changes = Vec::new();
 
+        if let Some(enabled) = req.finops_enabled {
+            if org.finops_enabled != enabled {
+                org.finops_enabled = enabled;
+                changes.push(format!("finops_enabled={enabled}"));
+            }
+            if !enabled {
+                if req.monthly_budget_usd.is_none() && org.monthly_budget_usd > 0.0 {
+                    org.monthly_budget_usd = 0.0;
+                    changes.push("budget=$0.00/mo".to_string());
+                }
+                if org.tier == crate::domain::AccountTier::Solo {
+                    for mut seat in self.ledger().list_seats(org_id) {
+                        if seat.role == SeatRole::Owner && seat.monthly_budget_cap_usd.is_some() {
+                            seat.monthly_budget_cap_usd = None;
+                            let _ = self.ledger().save_seat(seat);
+                        }
+                    }
+                }
+            } else if org.cost_center_code.eq_ignore_ascii_case("PERSONAL")
+                && req.cost_center_code.is_none()
+            {
+                org.cost_center_code = "GL-6420-SOLO".to_string();
+                changes.push("cost_center=GL-6420-SOLO".to_string());
+            }
+        }
+
         if let Some(budget) = req.monthly_budget_usd {
             if !budget.is_finite() || !(0.0..=10_000_000.0).contains(&budget) {
                 return Err(StudioError::BadRequest(
@@ -214,6 +277,9 @@ impl StudioService {
                 ));
             }
             org.monthly_budget_usd = (budget * 100.0).round() / 100.0;
+            if budget > 0.0 && req.finops_enabled.is_none() {
+                org.finops_enabled = true;
+            }
             changes.push(format!("budget=${:.2}/mo", org.monthly_budget_usd));
         }
 
@@ -691,6 +757,7 @@ impl StudioService {
         let now_ms = Utc::now().timestamp_millis().max(0) as u64;
         let mut active_seats = 0usize;
         let mut idle_seats = 0usize;
+        let mut non_owner_idle_seats = 0usize;
         let mut suspended_seats = 0usize;
         let mut reclaimable_seats = 0usize;
         let mut breached_cap_handles: Vec<String> = Vec::new();
@@ -727,14 +794,18 @@ impl StudioService {
                 SeatStatus::Active
             } else {
                 idle_seats += 1;
+                if seat.role != SeatRole::Owner {
+                    non_owner_idle_seats += 1;
+                }
                 SeatStatus::Idle
             };
 
             let age_ms = now_ms.saturating_sub(
                 last_active.unwrap_or_else(|| seat.created_at.timestamp_millis().max(0) as u64),
             );
-            let reclamation_recommended =
-                effective_status == SeatStatus::Idle && age_ms >= THIRTY_DAYS_MS;
+            let reclamation_recommended = seat.role != SeatRole::Owner
+                && effective_status == SeatStatus::Idle
+                && age_ms >= THIRTY_DAYS_MS;
             if reclamation_recommended {
                 reclaimable_seats += 1;
             }
@@ -743,7 +814,8 @@ impl StudioService {
             let budget_utilization_pct = period_cap
                 .filter(|&c| c > 0.0)
                 .map(|c| (metered_usd / c) * 100.0);
-            let cap_breached = budget_utilization_pct.is_some_and(|pct| pct > 100.0);
+            let cap_breached =
+                org.finops_enabled && budget_utilization_pct.is_some_and(|pct| pct > 100.0);
             if cap_breached {
                 breached_cap_handles.push(seat.display_handle.clone());
             }
@@ -838,7 +910,7 @@ impl StudioService {
 
         // Automated operational & FinOps governance guardrails
         let mut guardrails = Vec::new();
-        if !breached_cap_handles.is_empty() {
+        if org.finops_enabled && !breached_cap_handles.is_empty() {
             guardrails.push(OpsGuardrailAlert {
                 kind: "seat_cap_breached".to_string(),
                 severity: "warn".to_string(),
@@ -862,12 +934,12 @@ impl StudioService {
                     .to_string(),
             });
         }
-        if reclaimable_seats > 0 || idle_seats > 0 {
+        if reclaimable_seats > 0 || non_owner_idle_seats > 0 {
             guardrails.push(OpsGuardrailAlert {
                 kind: "idle_seat_reclamation".to_string(),
                 severity: "info".to_string(),
                 headline: format!(
-                    "{idle_seats} idle seat(s) recorded zero turns in {}",
+                    "{non_owner_idle_seats} idle seat(s) recorded zero turns in {}",
                     period.label(year)
                 ),
                 action: "Reclaim inactive seats before next billing renewal.".to_string(),
@@ -884,7 +956,7 @@ impl StudioService {
                     .to_string(),
             });
         }
-        if budget_utilization_pct >= 90.0 {
+        if org.finops_enabled && period_budget_usd > 0.0 && budget_utilization_pct >= 90.0 {
             guardrails.push(OpsGuardrailAlert {
                 kind: "budget_overrun_risk".to_string(),
                 severity: "warn".to_string(),
@@ -897,10 +969,17 @@ impl StudioService {
         }
 
         let (progress_status, progress_headline) = if turns_total == 0 {
-            (
-                "steady".to_string(),
-                "Provisioned and ready — connect team installs to begin attributing quarterly spend and verified shipped outcomes.".to_string(),
-            )
+            if org.tier == crate::domain::AccountTier::Solo {
+                (
+                    "steady".to_string(),
+                    "Personal workspace ready — connect MEOWACC or any MCP coding harness to track sessions and insights. FinOps caps remain optional.".to_string(),
+                )
+            } else {
+                (
+                    "steady".to_string(),
+                    "Provisioned and ready — connect team installs to begin attributing quarterly spend and verified shipped outcomes.".to_string(),
+                )
+            }
         } else if verified_ship_rate >= 0.80 && failure_waste_pct <= 20.0 {
             let delta_note = prior_verified_ship_rate
                 .map(|p| {
@@ -988,6 +1067,7 @@ impl StudioService {
             org_id: org.org_id,
             org_name: org.name,
             tier: org.tier,
+            finops_enabled: org.finops_enabled,
             cost_center_code: org.cost_center_code,
             accounting_category: org.accounting_category,
             period_label: period.label(year),

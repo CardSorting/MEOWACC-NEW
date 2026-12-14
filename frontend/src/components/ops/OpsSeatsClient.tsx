@@ -1,6 +1,7 @@
 // [LAYER: UI]
 'use client';
 
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import type { SeatRole } from '@/ops/types';
 import { useOrgOps } from '@/ops/useOrgOps';
@@ -16,6 +17,7 @@ function fmtMoney(val: number): string {
 export function OpsSeatsClient() {
   const ops = useOrgOps();
   const { statement, busy, feedback } = ops;
+  const isSolo = statement.tier === 'solo';
 
   const [filter, setFilter] = useState<SeatFilter>('all');
   const [search, setSearch] = useState('');
@@ -78,23 +80,28 @@ export function OpsSeatsClient() {
         statement={statement}
         period={ops.period}
         onPeriodChange={ops.setPeriod}
-        demoTier={ops.demoTier}
-        onDemoTierChange={ops.setDemoTier}
         onSwitchWorkspace={ops.switchAuthWorkspace}
         busy={busy}
       />
 
       <div className="ops-subpage-head">
         <div>
-          <h1>Team seats &amp; spend guardrails.</h1>
+          <h1>{isSolo ? 'Your personal Solo seat.' : 'Team seats & spend guardrails.'}</h1>
           <p>
-            Enforce per-engineer monthly API caps, reclaim ghost seats before renewal, and keep
-            every seat mapped to a non-PII install hash.
+            {isSolo
+              ? 'Solo Maker ($0/mo) includes 1 owner seat with optional personal spend caps. Upgrade to Small Studio (up to 15 seats flat) whenever you invite teammates.'
+              : 'Enforce per-engineer monthly API caps, reclaim ghost seats before renewal, and keep every seat mapped to a non-PII install hash.'}
           </p>
         </div>
-        <a href="#provision-seat" className="btn btn--pink">
-          + Provision Seat
-        </a>
+        {isSolo ? (
+          <Link href="/account/billing" className="btn btn--pink">
+            Compare Team Plans →
+          </Link>
+        ) : (
+          <a href="#provision-seat" className="btn btn--pink">
+            + Provision Seat
+          </a>
+        )}
       </div>
 
       <section className="seats-section" style={{ paddingTop: 12 }} aria-label="Seat management">
@@ -271,50 +278,71 @@ export function OpsSeatsClient() {
             </table>
           </div>
 
-          <form id="provision-seat" className="seat-add-form" onSubmit={handleAddSeat}>
-            <div className="seat-add-form__head">
-              <strong>Provision a new team seat</strong>
-              <span>Assigns a salted non-PII install hash and enforceable monthly API cap.</span>
+          {isSolo ? (
+            <div className="ops-solo-banner" style={{ marginTop: 22 }}>
+              <div className="ops-solo-banner__copy">
+                <strong>Solo Maker includes 1 personal seat ($0/mo)</strong>
+                <p>
+                  No multi-seat provisioning or idle-seat reclamation needed for solo builders. Need
+                  to add collaborators or finance reviewers? Small Studio covers up to 15 seats for
+                  one flat fee.
+                </p>
+              </div>
+              <div className="ops-solo-banner__actions">
+                <Link href="/account/billing" className="btn btn--pink">
+                  Upgrade to Small Studio →
+                </Link>
+                <Link href="/account/insights" className="btn btn--ghost-plum">
+                  My Usage &amp; Insights
+                </Link>
+              </div>
             </div>
-            <div className="seat-add-form__grid">
-              <input
-                type="text"
-                value={seatHandle}
-                onChange={(e) => setSeatHandle(e.target.value)}
-                placeholder="Seat handle (e.g. jordan-core)"
-                aria-label="Seat handle"
-                required
-              />
-              <select
-                value={seatRole}
-                onChange={(e) => setSeatRole(e.target.value as SeatRole)}
-                aria-label="Seat role"
-              >
-                <option value="engineer">Engineer</option>
-                <option value="lead">Engineering Lead</option>
-                <option value="finance">Finance / FinOps</option>
-              </select>
-              <input
-                type="text"
-                value={seatDept}
-                onChange={(e) => setSeatDept(e.target.value)}
-                placeholder="Department"
-                aria-label="Department"
-              />
-              <input
-                type="number"
-                min={0}
-                step={25}
-                value={seatCap}
-                onChange={(e) => setSeatCap(e.target.value)}
-                placeholder="Monthly cap ($)"
-                aria-label="Monthly budget cap USD"
-              />
-              <button type="submit" className="btn btn--pink seat-submit-btn" disabled={busy}>
-                Add seat
-              </button>
-            </div>
-          </form>
+          ) : (
+            <form id="provision-seat" className="seat-add-form" onSubmit={handleAddSeat}>
+              <div className="seat-add-form__head">
+                <strong>Provision a new team seat</strong>
+                <span>Assigns a salted non-PII install hash and enforceable monthly API cap.</span>
+              </div>
+              <div className="seat-add-form__grid">
+                <input
+                  type="text"
+                  value={seatHandle}
+                  onChange={(e) => setSeatHandle(e.target.value)}
+                  placeholder="Seat handle (e.g. jordan-core)"
+                  aria-label="Seat handle"
+                  required
+                />
+                <select
+                  value={seatRole}
+                  onChange={(e) => setSeatRole(e.target.value as SeatRole)}
+                  aria-label="Seat role"
+                >
+                  <option value="engineer">Engineer</option>
+                  <option value="lead">Engineering Lead</option>
+                  <option value="finance">Finance / FinOps</option>
+                </select>
+                <input
+                  type="text"
+                  value={seatDept}
+                  onChange={(e) => setSeatDept(e.target.value)}
+                  placeholder="Department"
+                  aria-label="Department"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step={25}
+                  value={seatCap}
+                  onChange={(e) => setSeatCap(e.target.value)}
+                  placeholder="Monthly cap ($)"
+                  aria-label="Monthly budget cap USD"
+                />
+                <button type="submit" className="btn btn--pink seat-submit-btn" disabled={busy}>
+                  Add seat
+                </button>
+              </div>
+            </form>
+          )}
 
           {feedback && (
             <p className={`ops-feedback ops-feedback--${feedback.tone}`} role="status">

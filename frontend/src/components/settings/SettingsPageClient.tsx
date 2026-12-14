@@ -217,9 +217,10 @@ export function SettingsPageClient() {
                       }))
                     }
                   >
-                    <option value="ops">Org Ops &amp; OPEX (/ops)</option>
+                    <option value="insights">My Usage &amp; Insights (/account/insights)</option>
                     <option value="rankings">Velocity Rankings (/rankings)</option>
                     <option value="account">Account Command Hub (/account)</option>
+                    <option value="ops">Ops &amp; FinOps (/ops)</option>
                   </select>
                 </div>
 
@@ -280,10 +281,11 @@ export function SettingsPageClient() {
             {/* Band 3: FinOps & Governance Guardrails */}
             <form id="finops" className="set-band" onSubmit={(e) => void handleSaveFinops(e)}>
               <div className="set-band__head">
-                <h2>FinOps &amp; Governance Thresholds</h2>
+                <h2>FinOps &amp; Governance Thresholds (Optional on Solo)</h2>
                 <p>
-                  Zero hidden ROI constants—these exact numbers seed your CFO Break-Even Stress Test
-                  and seat reclamation alerts on <code>/ops</code>.
+                  Completely optional for Solo Maker accounts. When FinOps is enabled on your
+                  workspace, these thresholds seed your CFO Break-Even Stress Test and seat
+                  reclamation alerts on <code>/ops</code>.
                 </p>
               </div>
 

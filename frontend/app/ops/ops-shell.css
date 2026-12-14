@@ -66,6 +66,90 @@
   color: var(--plum-700);
 }
 
+.ws-tier-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 45, 141, 0.13);
+  color: var(--pink-700);
+}
+
+.ws-tier-pill--soft {
+  background: rgba(51, 9, 31, 0.08);
+  color: var(--plum-700);
+}
+
+.ws-shell-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(51, 9, 31, 0.16);
+  background: #fff;
+  color: var(--plum-900);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: border-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
+}
+
+.ws-shell-link:hover {
+  border-color: var(--pink-500);
+  color: var(--pink-700);
+}
+
+.ws-subnav__tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(51, 9, 31, 0.08);
+  color: var(--plum-700);
+}
+
+.ops-solo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 45, 141, 0.24);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 14px 32px -24px rgba(51, 9, 31, 0.28);
+}
+
+.ops-solo-banner__copy {
+  max-width: 62ch;
+}
+
+.ops-solo-banner__copy strong {
+  font-family: var(--font-studio);
+  font-size: 17px;
+  color: var(--plum-900);
+}
+
+.ops-solo-banner__copy p {
+  font-size: 14px;
+  color: var(--plum-700);
+  margin-top: 4px;
+  line-height: 1.5;
+}
+
+.ops-solo-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .ws-context-right {
   display: flex;
   align-items: center;

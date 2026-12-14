@@ -17,9 +17,9 @@ import type { BillingInterval, BillingPlanCatalogItem } from '@/billing/types';
 
 const PRICING_FAQS: Array<{ question: string; answer: string }> = [
   {
-    question: 'Is Solo Maker really $0/month with no credit card required?',
+    question: 'Is Solo Maker really $0/month with no FinOps or credit card required?',
     answer:
-      'Yes. Sign in, accept the telemetry & privacy terms, and launch MEOWACC on Solo Maker ($0/mo) with 1 seat, 2 concurrent workspaces, and 0% BYOK API token markup—no card required.',
+      'Yes. Sign in and launch MEOWACC on Solo Maker ($0/mo) with 1 seat, 2 concurrent workspaces, personal Usage & Insights, and 0% BYOK markup—no card, no GL cost center, and no spend cap required. Personal FinOps is completely opt-in if you ever want it.',
   },
   {
     question: 'Why flat org-tier pricing instead of $40/seat/month?',
@@ -101,7 +101,7 @@ export function PricingPageClient() {
       router.push(`/auth?mode=signup&plan=${tier}&interval=${interval}`);
       return;
     }
-    if (auth.session.onboarding_stage && auth.session.onboarding_stage !== 'complete') {
+    if (auth.session.tier_subscribed === false) {
       router.push(`/onboarding/plan?plan=${tier}&interval=${interval}`);
       return;
     }
@@ -113,9 +113,10 @@ export function PricingPageClient() {
         interval,
         success_url: '/account/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}',
         cancel_url: '/pricing?checkout=canceled',
+        skip_finops: tier === 'solo',
       });
       if (res.activated) {
-        router.push('/account/billing?activated=solo');
+        router.push(tier === 'solo' ? '/account/insights' : '/account/billing?activated=solo');
         return;
       }
       if (res.requires_checkout && res.checkout_url && isSafeCheckoutRedirect(res.checkout_url)) {
@@ -437,8 +438,8 @@ export function PricingPageClient() {
                 <td className="mono">0%</td>
               </tr>
               <tr>
-                <td>Finance Read-Only Seats &amp; GL OPEX Statements</td>
-                <td>Personal ledger</td>
+                <td>FinOps Guardrails, Finance Seats &amp; GL OPEX Statements</td>
+                <td>Optional (off by default — zero GL setup)</td>
                 <td>Quarterly &amp; Annual SHA-256</td>
                 <td>Multi-Dept GL + Priority SLA</td>
               </tr>

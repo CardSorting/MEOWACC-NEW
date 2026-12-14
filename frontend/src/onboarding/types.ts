@@ -24,6 +24,7 @@ export interface OnboardingDraft {
   workspaceName?: string;
   costCenterCode?: string;
   monthlyBudgetUsd?: number;
+  finopsEnabled?: boolean;
   archetype?: string;
   intendedPlan?: AccountTier;
   billingInterval?: BillingInterval;
@@ -50,6 +51,7 @@ export interface OnboardingStatusResponse {
   billing_interval: BillingInterval;
   org_id: string;
   org_name: string;
+  finops_enabled?: boolean;
   cost_center_code: string;
   monthly_budget_usd: number;
   seats_used: number;
@@ -64,6 +66,8 @@ export interface CompleteOnboardingPayload {
   archetype?: string;
   cost_center_code?: string;
   monthly_budget_usd?: number;
+  finops_enabled?: boolean;
+  skip_finops?: boolean;
   initial_teammate_handle?: string;
   initial_teammate_role?: SeatRole;
   initial_teammate_department?: string;

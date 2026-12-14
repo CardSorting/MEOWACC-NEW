@@ -19,6 +19,9 @@ function parseIsoDay(iso: string): number {
 export function OpsBudgetsClient() {
   const ops = useOrgOps();
   const { statement, monthlyBudgetUsd, quarterHistory, isLive, busy, feedback } = ops;
+  const isSolo = statement.tier === 'solo';
+  const finopsEnabled =
+    typeof statement.finops_enabled === 'boolean' ? statement.finops_enabled : !isSolo;
 
   const [budgetDraft, setBudgetDraft] = useState(String(monthlyBudgetUsd));
   const [ccDraft, setCcDraft] = useState(statement.cost_center_code);
@@ -32,12 +35,13 @@ export function OpsBudgetsClient() {
 
   const handleSaveFinops = async (e: FormEvent) => {
     e.preventDefault();
-    const num = Number(budgetDraft);
+    const num = budgetDraft.trim() === '' ? 0 : Number(budgetDraft);
     if (!Number.isFinite(num) || num < 0) return;
     await ops.updateOrgFinops({
       monthlyBudgetUsd: num,
-      costCenterCode: ccDraft,
-      accountingCategory: catDraft,
+      costCenterCode: ccDraft.trim() || undefined,
+      accountingCategory: catDraft.trim() || undefined,
+      finopsEnabled: isSolo ? true : undefined,
     });
   };
 
@@ -51,14 +55,16 @@ export function OpsBudgetsClient() {
   const remainingDays = Math.max(0, totalDays - elapsedDays);
   const elapsedPct = Math.min(100, (elapsedDays / totalDays) * 100);
 
+  const hasBudgetCap = finopsEnabled && statement.period_budget_usd > 0;
   const dailyBurnUsd = statement.total_metered_api_usd / elapsedDays;
   const projectedPeriodEndUsd = dailyBurnUsd * totalDays;
   const varianceUsd = statement.period_budget_usd - projectedPeriodEndUsd;
-  const isOverrun = varianceUsd < 0;
+  const isOverrun = hasBudgetCap && varianceUsd < 0;
   const remainingBudgetUsd = Math.max(0, statement.period_budget_usd - statement.total_metered_api_usd);
-  const daysToExhaustion = dailyBurnUsd > 0 ? Math.floor(remainingBudgetUsd / dailyBurnUsd) : null;
+  const daysToExhaustion =
+    hasBudgetCap && dailyBurnUsd > 0 ? Math.floor(remainingBudgetUsd / dailyBurnUsd) : null;
 
-  const actualBurnPct = Math.min(100, Math.max(0, statement.budget_utilization_pct));
+  const actualBurnPct = hasBudgetCap ? Math.min(100, Math.max(0, statement.budget_utilization_pct)) : 0;
 
   // QoQ compression from Q1 -> Q4
   const qFirst = quarterHistory[0];
@@ -82,26 +88,38 @@ export function OpsBudgetsClient() {
         statement={statement}
         period={ops.period}
         onPeriodChange={ops.setPeriod}
-        demoTier={ops.demoTier}
-        onDemoTierChange={ops.setDemoTier}
         onSwitchWorkspace={ops.switchAuthWorkspace}
         busy={busy}
       />
 
       <div className="ops-subpage-head">
         <div>
-          <h1>FinOps budgets, forecast &amp; chargebacks.</h1>
+          <h1>{isSolo ? 'Personal FinOps & optional spend caps.' : 'FinOps budgets, forecast & chargebacks.'}</h1>
           <p>
-            Track daily API burn against period budget pacing, update GL cost-center controls, and
-            compare unit cost per 1,000 verified lines across departments.
+            {isSolo
+              ? 'Completely optional on Solo Maker. Set a personal monthly cap or client GL code whenever useful, or keep FinOps turned off with zero caps.'
+              : 'Track daily API burn against period budget pacing, update GL cost-center controls, and compare unit cost per 1,000 verified lines across departments.'}
           </p>
         </div>
         <div className="ops-hero__actions" style={{ marginTop: 0 }}>
+          {isSolo && (
+            <button
+              type="button"
+              className="btn btn--ghost-plum"
+              disabled={busy}
+              onClick={() =>
+                void ops.updateOrgFinops(
+                  finopsEnabled
+                    ? { finopsEnabled: false, monthlyBudgetUsd: 0 }
+                    : { finopsEnabled: true, monthlyBudgetUsd: 150, costCenterCode: 'GL-6420-SOLO' },
+                )
+              }
+            >
+              {finopsEnabled ? 'Turn Off Optional FinOps' : 'Enable Personal FinOps'}
+            </button>
+          )}
           <Link href="/ops/statements" className="btn btn--pink">
             Open OPEX Packet
-          </Link>
-          <Link href="/ops/guardrails" className="btn btn--ghost-plum">
-            Guardrails
           </Link>
         </div>
       </div>
@@ -127,7 +145,7 @@ export function OpsBudgetsClient() {
                 </p>
               </div>
               <span className={`ops-severity ${isOverrun ? 'ops-severity--action' : 'ops-severity--ok'}`}>
-                {isOverrun ? 'PROJECTED OVERRUN' : 'ON PACE'}
+                {!hasBudgetCap ? 'NO CAP (TRACKING)' : isOverrun ? 'PROJECTED OVERRUN' : 'ON PACE'}
               </span>
             </div>
 
@@ -145,19 +163,23 @@ export function OpsBudgetsClient() {
               <div>
                 <dt>Projected Variance</dt>
                 <dd className={isOverrun ? 'val-warn' : 'val-good'}>
-                  {isOverrun
-                    ? `+${fmtMoney(Math.abs(varianceUsd))} over`
-                    : `${fmtMoney(varianceUsd)} under`}
+                  {!hasBudgetCap
+                    ? 'Uncapped'
+                    : isOverrun
+                      ? `+${fmtMoney(Math.abs(varianceUsd))} over`
+                      : `${fmtMoney(varianceUsd)} under`}
                 </dd>
               </div>
               <div>
                 <dt>Budget Runway</dt>
                 <dd>
-                  {daysToExhaustion === null
-                    ? 'Zero burn'
-                    : daysToExhaustion >= remainingDays
-                      ? 'Funded to close'
-                      : `${daysToExhaustion}d left`}
+                  {!hasBudgetCap
+                    ? 'Optional (Off)'
+                    : daysToExhaustion === null
+                      ? 'Zero burn'
+                      : daysToExhaustion >= remainingDays
+                        ? 'Funded to close'
+                        : `${daysToExhaustion}d left`}
                 </dd>
               </div>
             </dl>
@@ -214,13 +236,14 @@ export function OpsBudgetsClient() {
 
             <div className="finops-form">
               <div className="finops-field">
-                <label htmlFor="finops-budget">Monthly API OPEX budget ($ USD/mo)</label>
+                <label htmlFor="finops-budget">
+                  Monthly API OPEX budget ($ USD/mo, 0 = no cap)
+                </label>
                 <input
                   id="finops-budget"
                   type="number"
                   min={0}
-                  step={50}
-                  required
+                  step={25}
                   className="finops-input finops-input--mono"
                   value={budgetDraft}
                   onChange={(e) => setBudgetDraft(e.target.value)}
@@ -228,24 +251,29 @@ export function OpsBudgetsClient() {
               </div>
 
               <div className="finops-field">
-                <label htmlFor="finops-cc">GL Cost Center code</label>
+                <label htmlFor="finops-cc">
+                  GL Cost Center code {isSolo ? '(Optional)' : ''}
+                </label>
                 <input
                   id="finops-cc"
                   type="text"
-                  required
+                  required={!isSolo}
                   maxLength={40}
                   className="finops-input finops-input--mono"
+                  placeholder={isSolo ? 'PERSONAL or GL-6420-SOLO' : 'GL-6420-ENG'}
                   value={ccDraft}
                   onChange={(e) => setCcDraft(e.target.value)}
                 />
               </div>
 
               <div className="finops-field">
-                <label htmlFor="finops-cat">Accounting classification</label>
+                <label htmlFor="finops-cat">
+                  Accounting classification {isSolo ? '(Optional)' : ''}
+                </label>
                 <input
                   id="finops-cat"
                   type="text"
-                  required
+                  required={!isSolo}
                   maxLength={96}
                   className="finops-input"
                   value={catDraft}
@@ -254,7 +282,11 @@ export function OpsBudgetsClient() {
               </div>
 
               <button type="submit" className="btn btn--pink" disabled={busy}>
-                {busy ? 'Saving FinOps controls…' : 'Save Budget & GL Controls'}
+                {busy
+                  ? 'Saving FinOps controls…'
+                  : isSolo && !finopsEnabled
+                    ? 'Save & Enable Personal FinOps'
+                    : 'Save Budget & GL Controls'}
               </button>
             </div>
           </form>

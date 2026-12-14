@@ -161,7 +161,8 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
                 "1 active seat & 2 concurrent MEOWACC workspaces".to_string(),
                 "0% markup on OpenAI, Anthropic, and Gemini BYOK keys".to_string(),
                 "Plan, Ask & Accept-Edits execution postures with Turn Undo".to_string(),
-                "Public Tape benchmarks & personal monthly spend ledger".to_string(),
+                "Personal Usage & Insights — FinOps & spend caps optional (zero GL setup)"
+                    .to_string(),
             ],
             native_permissions: perms,
         },
@@ -432,11 +433,12 @@ pub fn list_workspace_archetypes() -> Vec<WorkspaceArchetypePreset> {
         WorkspaceArchetypePreset {
             id: "solo_hacker".to_string(),
             label: "Solo Maker".to_string(),
-            tagline: "Personal shipping desk with 0% BYOK markup & spend guardrails.".to_string(),
+            tagline: "Personal shipping desk with 0% BYOK markup — FinOps & spend caps optional."
+                .to_string(),
             recommended_tier: AccountTier::Solo,
-            default_cost_center: "GL-6420-SOLO".to_string(),
-            default_monthly_budget_usd: 150,
-            default_department: "Founder Engineering".to_string(),
+            default_cost_center: "PERSONAL".to_string(),
+            default_monthly_budget_usd: 0,
+            default_department: "Personal Engineering".to_string(),
         },
         WorkspaceArchetypePreset {
             id: "product_studio".to_string(),
@@ -482,6 +484,10 @@ pub struct CompleteOnboardingRequest {
     #[serde(default)]
     pub monthly_budget_usd: Option<f64>,
     #[serde(default)]
+    pub finops_enabled: Option<bool>,
+    #[serde(default)]
+    pub skip_finops: bool,
+    #[serde(default)]
     pub initial_teammate_handle: Option<String>,
     #[serde(default)]
     pub initial_teammate_role: Option<SeatRole>,
@@ -499,6 +505,8 @@ pub struct OnboardingStatusResponse {
     pub billing_interval: BillingInterval,
     pub org_id: String,
     pub org_name: String,
+    #[serde(default)]
+    pub finops_enabled: bool,
     pub cost_center_code: String,
     pub monthly_budget_usd: f64,
     pub seats_used: usize,
@@ -637,6 +645,10 @@ pub struct SubscribePlanRequest {
     pub success_url: Option<String>,
     #[serde(default)]
     pub cancel_url: Option<String>,
+    /// When true on Solo Maker ($0/mo), finishes onboarding immediately without requiring
+    /// FinOps GL codes or monthly spend caps (FinOps stays opt-in from /ops or /settings).
+    #[serde(default)]
+    pub skip_finops: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
