@@ -38,7 +38,7 @@ async function main() {
     '/harnesses/trends/cache',
     '/harnesses/trends/volume',
     '/harnesses/trends/ecosystem',
-    '/harnesses/heav3ns-code',
+    '/harnesses/meowacc',
     '/harnesses/claude-code',
     '/providers/openai',
     '/providers/ollama',
@@ -243,24 +243,24 @@ async function main() {
     throw new Error(`POST /oauth/register did not return stateless signed client_id: ${JSON.stringify(okDcrJson)}`);
   }
 
-  const harnessDetailResp = await assertOk('/api/market/v1/harnesses/heav3ns-code');
+  const harnessDetailResp = await assertOk('/api/market/v1/harnesses/meowacc');
   const harnessDetailJson = await harnessDetailResp.json();
   if (
-    harnessDetailJson.harness?.id !== 'heav3ns-code' ||
+    harnessDetailJson.harness?.id !== 'meowacc' ||
     !Array.isArray(harnessDetailJson.harness?.provider_breakdown) ||
     harnessDetailJson.harness.provider_breakdown.length === 0 ||
     !Array.isArray(harnessDetailJson.harness?.provider_model_matrix) ||
     harnessDetailJson.harness.provider_model_matrix.length === 0
   ) {
     throw new Error(
-      `/api/market/v1/harnesses/heav3ns-code missing provider_breakdown or provider_model_matrix`,
+      `/api/market/v1/harnesses/meowacc missing provider_breakdown or provider_model_matrix`,
     );
   }
 
-  const harnessBadgeResp = await assertOk('/api/market/v1/badge/harness/heav3ns-code.svg');
+  const harnessBadgeResp = await assertOk('/api/market/v1/badge/harness/meowacc.svg');
   const harnessBadgeSvg = await harnessBadgeResp.text();
-  if (!harnessBadgeSvg.includes('<svg') || !harnessBadgeSvg.includes('HEAV3NS-CODE')) {
-    throw new Error(`/api/market/v1/badge/harness/heav3ns-code.svg invalid SVG: ${harnessBadgeSvg.slice(0, 140)}`);
+  if (!harnessBadgeSvg.includes('<svg') || !harnessBadgeSvg.includes('MEOWACC')) {
+    throw new Error(`/api/market/v1/badge/harness/meowacc.svg invalid SVG: ${harnessBadgeSvg.slice(0, 140)}`);
   }
 
   const mcpDiscResp = await assertOk('/.well-known/mcp.json');
