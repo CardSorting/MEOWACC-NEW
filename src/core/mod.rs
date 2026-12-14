@@ -4,12 +4,17 @@
 
 mod auth_service;
 mod billing_service;
+pub mod chess;
 pub mod creditwatch;
 mod device_auth;
 mod org_ops;
 pub mod studio_service;
 pub mod telemetry;
 
+pub use self::chess::{
+    ChessArenaOverview, ChessArenaService, ChessMatchView, ChessPlayerProfileView,
+    ChessQueueStatusView,
+};
 pub use self::creditwatch::CreditWatchService;
 pub use self::studio_service::StudioService;
 pub use self::telemetry::kernel as telemetry_kernel;

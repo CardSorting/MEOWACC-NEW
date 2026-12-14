@@ -4,6 +4,7 @@
 pub mod cloudflare_d1;
 pub mod heav3ns_collector;
 pub mod ledger;
+pub mod ledger_chess_sql;
 pub mod ledger_d1_mirror;
 pub mod ledger_wal;
 pub mod r2_coherence;

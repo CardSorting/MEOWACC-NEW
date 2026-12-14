@@ -4,6 +4,7 @@
 
 pub mod auth;
 pub mod billing;
+pub mod chess;
 pub mod creditwatch;
 pub mod errors;
 pub mod interfaces;
@@ -13,6 +14,7 @@ pub mod types;
 
 pub use self::auth::*;
 pub use self::billing::*;
+pub use self::chess::*;
 pub use self::creditwatch::*;
 pub use self::errors::StudioError;
 pub use self::interfaces::{

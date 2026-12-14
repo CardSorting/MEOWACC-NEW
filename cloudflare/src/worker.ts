@@ -532,6 +532,11 @@ export default {
       (request.method === "GET" || request.method === "HEAD")
     ) {
       resp = await handleCreditWatchEdgeRequest(request, url, env);
+    } else if (
+      (url.pathname === "/api/chess/v1/leaderboard" || url.pathname === "/api/chess/v1/overview") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      resp = await handleChessEdgeRequest(request, url, env);
     } else if (url.pathname.startsWith("/api/")) {
       if (env.MEOWACC_CONTAINER) {
         const id = env.MEOWACC_CONTAINER.idFromName("primary");
@@ -553,6 +558,12 @@ export default {
           url.pathname.startsWith("/api/creditwatch/v1/")
         ) {
           await purgeCreditWatchEdgeCache(env.MANIFEST_CACHE);
+        } else if (
+          resp.ok &&
+          request.method === "POST" &&
+          url.pathname.startsWith("/api/chess/v1/")
+        ) {
+          await purgeChessEdgeCache(env.MANIFEST_CACHE);
         }
         if (
           resp.status >= 500 &&
@@ -922,6 +933,107 @@ async function handleCreditWatchEdgeRequest(
   }
   const hdrs = new Headers(upstream.headers);
   hdrs.set("x-creditwatch-cache", "BYPASS");
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: hdrs,
+  });
+}
+
+const CHESS_EPOCH_KEY = "chess:v1:epoch";
+let localChessEpochSeq = 0;
+
+/**
+ * O(1) atomic edge cache invalidation across public `/api/chess/v1/leaderboard` and
+ * `/api/chess/v1/overview` whenever any match move, resignation, draw, or queue action mutates state.
+ */
+async function purgeChessEdgeCache(kv?: KVNamespaceLike): Promise<void> {
+  if (!kv) return;
+  localChessEpochSeq += 1;
+  const nextEpoch = `${Date.now()}-${localChessEpochSeq}`;
+  await kv.put(CHESS_EPOCH_KEY, nextEpoch, { expirationTtl: 86_400 }).catch(() => {});
+}
+
+async function handleChessEdgeRequest(
+  request: Request,
+  url: URL,
+  env: Env
+): Promise<Response> {
+  const isHead = request.method === "HEAD";
+  const epoch = env.MANIFEST_CACHE
+    ? ((await env.MANIFEST_CACHE.get(CHESS_EPOCH_KEY).catch(() => null)) ?? "0")
+    : "0";
+  const cacheKey = `chess:v1:e${epoch}:${url.pathname}${url.search}`;
+  const cacheControl = "public, max-age=5, must-revalidate";
+
+  if (!isHead && env.MANIFEST_CACHE) {
+    const rawCached = await env.MANIFEST_CACHE.get(cacheKey).catch(() => null);
+    if (rawCached) {
+      let body = rawCached;
+      let etag: string | null = null;
+      try {
+        const parsed = JSON.parse(rawCached) as Partial<CachedMarketEnvelope>;
+        if (typeof parsed.body === "string") {
+          body = parsed.body;
+          etag = parsed.etag ?? null;
+        }
+      } catch {
+        // Legacy raw string cache entry
+      }
+
+      const inm = normalizeEtagValue(request.headers.get("if-none-match"));
+      if (etag && inm && inm === normalizeEtagValue(etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag,
+            "cache-control": cacheControl,
+            "x-chess-cache": "HIT",
+            "x-meowacc-schema": "meowacc.chess/v1",
+          },
+        });
+      }
+
+      const hdrs = new Headers({
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": cacheControl,
+        "x-chess-cache": "HIT",
+        "x-meowacc-schema": "meowacc.chess/v1",
+      });
+      if (etag) hdrs.set("etag", etag);
+      return new Response(body, { status: 200, headers: hdrs });
+    }
+  }
+
+  if (!env.MEOWACC_CONTAINER) {
+    return Response.json(
+      { error: "backend_container_not_configured", path: url.pathname },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
+
+  const id = env.MEOWACC_CONTAINER.idFromName("primary");
+  const stub = env.MEOWACC_CONTAINER.get(id);
+  const upstream = await stub.fetch(request);
+  if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
+    const body = await upstream.text();
+    const etag = upstream.headers.get("etag");
+    if (body.length > 0 && body.length <= 1_000_000) {
+      const envelope: CachedMarketEnvelope = {
+        body,
+        etag,
+        contentType: "application/json; charset=utf-8",
+      };
+      await env.MANIFEST_CACHE.put(cacheKey, JSON.stringify(envelope), {
+        expirationTtl: 10,
+      }).catch(() => {});
+    }
+    const hdrs = new Headers(upstream.headers);
+    hdrs.set("x-chess-cache", "MISS");
+    return new Response(body, { status: 200, headers: hdrs });
+  }
+  const hdrs = new Headers(upstream.headers);
+  hdrs.set("x-chess-cache", "BYPASS");
   return new Response(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,

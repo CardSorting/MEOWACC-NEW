@@ -9,6 +9,9 @@ use crate::domain::auth::{ScopedApiToken, UserAccount, UserSession};
 use crate::domain::billing::{
     BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, OrgBillingRecord,
 };
+use crate::domain::chess::{
+    ChessMatchRecord, ChessPlayerRating, ChessPool, ChessRatingHistoryEntry,
+};
 use crate::domain::creditwatch::{
     CreditPublication, CreditWatchCase, ExternalEvidenceRecord, ProviderRatingState,
     RatingActionRecord,
@@ -327,6 +330,49 @@ pub trait IReleaseLedger: Send + Sync {
         _org_id: Option<&str>,
         _limit: usize,
     ) -> Vec<SessionCrashEventRecord> {
+        Vec::new()
+    }
+
+    // Pooled Chess ELO ratings, online matches & rating history (`meowacc.chess/v1`)
+    fn save_chess_player_rating(&self, _rating: ChessPlayerRating) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_chess_player_rating(
+        &self,
+        _account_id: &str,
+        _pool: ChessPool,
+    ) -> Option<ChessPlayerRating> {
+        None
+    }
+    fn list_chess_player_ratings(&self, _pool: Option<ChessPool>) -> Vec<ChessPlayerRating> {
+        Vec::new()
+    }
+    fn save_chess_match(&self, _record: ChessMatchRecord) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn get_chess_match(&self, _match_id: &str) -> Option<ChessMatchRecord> {
+        None
+    }
+    fn list_chess_matches(
+        &self,
+        _account_id: Option<&str>,
+        _pool: Option<ChessPool>,
+        _limit: usize,
+    ) -> Vec<ChessMatchRecord> {
+        Vec::new()
+    }
+    fn record_chess_rating_history(
+        &self,
+        _entry: ChessRatingHistoryEntry,
+    ) -> Result<(), StudioError> {
+        Ok(())
+    }
+    fn list_chess_rating_history(
+        &self,
+        _account_id: &str,
+        _pool: Option<ChessPool>,
+        _limit: usize,
+    ) -> Vec<ChessRatingHistoryEntry> {
         Vec::new()
     }
 

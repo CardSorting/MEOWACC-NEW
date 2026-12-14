@@ -10,6 +10,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::core::chess::ChessArenaService;
 use crate::core::creditwatch::CreditWatchService;
 use crate::core::telemetry_kernel::{DeduplicationRing, TelemetryKernel, TelemetryKernelConfig};
 use crate::domain::{
@@ -39,6 +40,7 @@ pub struct StudioService {
     rate_limiter: Arc<dyn IRateLimitCoordinator>,
     telemetry: TelemetryKernel,
     creditwatch: CreditWatchService,
+    chess: ChessArenaService,
     ui_dist_dir: Option<PathBuf>,
     manifest_ttl: Duration,
     pro_desk_key: Option<String>,
@@ -76,6 +78,7 @@ impl StudioService {
             telemetry_config,
         );
         let creditwatch = CreditWatchService::new(Arc::clone(&ledger), telemetry.clone());
+        let chess = ChessArenaService::new(Arc::clone(&ledger));
         let pro_desk_key = std::env::var("MEOWACC_PRO_API_KEY")
             .ok()
             .or_else(|| std::env::var("MEOWACC_INTERNAL_SECRET").ok())
@@ -88,6 +91,7 @@ impl StudioService {
             rate_limiter,
             telemetry,
             creditwatch,
+            chess,
             ui_dist_dir: None,
             manifest_ttl: Duration::from_secs(DEFAULT_MANIFEST_TTL_SECS),
             pro_desk_key,
@@ -117,6 +121,10 @@ impl StudioService {
 
     pub fn creditwatch(&self) -> &CreditWatchService {
         &self.creditwatch
+    }
+
+    pub fn chess(&self) -> &ChessArenaService {
+        &self.chess
     }
 
     pub(crate) fn ledger(&self) -> &Arc<dyn IReleaseLedger> {

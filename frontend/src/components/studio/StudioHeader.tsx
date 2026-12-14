@@ -20,6 +20,7 @@ export type StudioHeaderCurrent =
   | 'rankings'
   | 'providers'
   | 'creditwatch'
+  | 'chess'
   | 'harnesses'
   | 'analytics'
   | 'pricing'

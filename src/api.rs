@@ -18,6 +18,7 @@ use crate::core::StudioService;
 use crate::domain::VerificationRequest;
 use crate::ui::auth_api::auth_router;
 use crate::ui::billing_api::billing_router;
+use crate::ui::chess_api::chess_router;
 use crate::ui::creditwatch_api::creditwatch_router;
 use crate::ui::http_helpers::{
     extract_client_ip, map_error, resolve_request_id, validate_resource_id,
@@ -48,6 +49,7 @@ pub fn build_router(service: StudioService) -> Router {
         .merge(telemetry_router())
         .merge(market_router())
         .merge(creditwatch_router())
+        .merge(chess_router())
         .merge(mcp_router())
         .merge(mcp_oauth_router())
         .merge(orgs_router())

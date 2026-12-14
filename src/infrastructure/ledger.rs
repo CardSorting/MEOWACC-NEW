@@ -18,18 +18,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, CatalogEntry,
-    CrashStage, CreditPublication, CreditRating, CreditWatchCase, CreditWatchCaseStatus,
-    CreditWatchDirection, CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1PersistenceStats,
-    DecisionAuthority, ErrorCodeSource, ErrorResolutionStatus, ErrorSeverity, EvidenceItem,
-    EvidenceSufficiency, ExternalEvidenceRecord, IReleaseLedger, OrgAccount, OrgAuditEntry,
-    OrgBillingRecord, PillarId, ProviderRatingState, PublicationKind, PublicationParagraph,
-    RatingActionRecord, RatingActionType, RatingOutlook, RatingStatus, ReleaseAuditEvent,
-    ReleaseBoxFuture, ReleaseManifestRecord, ScopedApiToken, SessionCrashEventRecord,
-    SessionLifecycleStatus, StoredOrgAccount, StoredUserAccount, StudioError, TeamSeat,
-    TelemetryShardDescriptor, UserAccount, UserDailyActivityRecord, UserErrorCodeRecord,
-    UserSession, UserTelemetrySessionRecord,
+    ChessMatchRecord, ChessPlayerRating, ChessPool, ChessRatingHistoryEntry, CrashStage,
+    CreditPublication, CreditRating, CreditWatchCase, CreditWatchCaseStatus, CreditWatchDirection,
+    CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1PersistenceStats, DecisionAuthority,
+    ErrorCodeSource, ErrorResolutionStatus, ErrorSeverity, EvidenceItem, EvidenceSufficiency,
+    ExternalEvidenceRecord, IReleaseLedger, OrgAccount, OrgAuditEntry, OrgBillingRecord, PillarId,
+    ProviderRatingState, PublicationKind, PublicationParagraph, RatingActionRecord,
+    RatingActionType, RatingOutlook, RatingStatus, ReleaseAuditEvent, ReleaseBoxFuture,
+    ReleaseManifestRecord, ScopedApiToken, SessionCrashEventRecord, SessionLifecycleStatus,
+    StoredOrgAccount, StoredUserAccount, StudioError, TeamSeat, TelemetryShardDescriptor,
+    UserAccount, UserDailyActivityRecord, UserErrorCodeRecord, UserSession,
+    UserTelemetrySessionRecord,
 };
 use crate::infrastructure::cloudflare_d1::CloudflareD1Client;
+use crate::infrastructure::ledger_chess_sql::{
+    parse_chess_match_row, parse_chess_player_rating_row, parse_chess_rating_history_row,
+    sql_record_chess_rating_history, sql_save_chess_match, sql_save_chess_player_rating,
+};
 use crate::infrastructure::ledger_d1_mirror::{
     enqueue_mirror_batch, replay_unresolved_batches, D1MirrorState, MirrorBatchItem,
     UnresolvedMirrorBatch,
@@ -96,6 +101,12 @@ struct LedgerSnapshot {
     user_error_codes: HashMap<String, UserErrorCodeRecord>,
     #[serde(default)]
     session_crash_events: Vec<SessionCrashEventRecord>,
+    #[serde(default)]
+    chess_player_ratings: HashMap<String, ChessPlayerRating>,
+    #[serde(default)]
+    chess_matches: HashMap<String, ChessMatchRecord>,
+    #[serde(default)]
+    chess_rating_history: Vec<ChessRatingHistoryEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,6 +222,19 @@ enum LedgerWalEntry {
     RecordSessionCrashEvent {
         crash: SessionCrashEventRecord,
     },
+    SaveChessPlayerRating {
+        rating: ChessPlayerRating,
+    },
+    SaveChessMatch {
+        record: Box<ChessMatchRecord>,
+    },
+    RecordChessRatingHistory {
+        entry: ChessRatingHistoryEntry,
+    },
+}
+
+fn chess_rating_key(account_id: &str, pool: ChessPool) -> String {
+    format!("{account_id}::{}", pool.as_str())
 }
 
 fn user_session_key(account_id: &str, session_id: &str) -> String {
@@ -417,6 +441,23 @@ fn apply_wal_entry(snap: &mut LedgerSnapshot, entry: LedgerWalEntry) {
                 .sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
             if snap.session_crash_events.len() > 5000 {
                 snap.session_crash_events.truncate(5000);
+            }
+        }
+        LedgerWalEntry::SaveChessPlayerRating { rating } => {
+            let key = chess_rating_key(&rating.account_id, rating.pool);
+            snap.chess_player_ratings.insert(key, rating);
+        }
+        LedgerWalEntry::SaveChessMatch { record } => {
+            snap.chess_matches.insert(record.match_id.clone(), *record);
+        }
+        LedgerWalEntry::RecordChessRatingHistory { entry } => {
+            snap.chess_rating_history
+                .retain(|h| h.history_id != entry.history_id);
+            snap.chess_rating_history.push(entry);
+            snap.chess_rating_history
+                .sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+            if snap.chess_rating_history.len() > 20_000 {
+                snap.chess_rating_history.truncate(20_000);
             }
         }
     }
@@ -759,6 +800,20 @@ impl D1Ledger {
             ),
             d1.query(
                 "SELECT crash_event_id, account_id, org_id, session_id, occurred_at_ms, stage, component, signal, error_code, fatal, recovered_via, provider, model, harness FROM session_crash_events ORDER BY occurred_at_ms DESC LIMIT 5000",
+                vec![],
+            ),
+        );
+        let (chess_ratings_res, chess_matches_res, chess_history_res) = tokio::join!(
+            d1.query(
+                "SELECT account_id, pool, display_name, rating, rd, volatility, games, wins, draws, losses, streak, best_streak, peak_rating, color_balance, last_opponent_id, last_match_at_ms, updated_at_ms FROM chess_player_ratings",
+                vec![],
+            ),
+            d1.query(
+                "SELECT payload_json FROM chess_matches ORDER BY created_at_ms DESC LIMIT 2000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT history_id, account_id, pool, match_id, opponent_account_id, opponent_name, opponent_rating, rating_before, rating_after, delta, outcome, termination, created_at_ms FROM chess_rating_history ORDER BY created_at_ms DESC LIMIT 10000",
                 vec![],
             ),
         );
@@ -1741,6 +1796,39 @@ impl D1Ledger {
                 .session_crash_events
                 .sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
             guard.session_crash_events.truncate(5000);
+        }
+
+        if let Ok(rows) = chess_ratings_res {
+            for row in rows {
+                if let Some(rec) = parse_chess_player_rating_row(&row) {
+                    let key = chess_rating_key(&rec.account_id, rec.pool);
+                    guard.chess_player_ratings.insert(key, rec);
+                    hydrated += 1;
+                }
+            }
+        }
+        if let Ok(rows) = chess_matches_res {
+            for row in rows {
+                if let Some(rec) = parse_chess_match_row(&row) {
+                    guard.chess_matches.insert(rec.match_id.clone(), rec);
+                    hydrated += 1;
+                }
+            }
+        }
+        if let Ok(rows) = chess_history_res {
+            for row in rows {
+                if let Some(rec) = parse_chess_rating_history_row(&row) {
+                    guard
+                        .chess_rating_history
+                        .retain(|h| h.history_id != rec.history_id);
+                    guard.chess_rating_history.push(rec);
+                    hydrated += 1;
+                }
+            }
+            guard
+                .chess_rating_history
+                .sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+            guard.chess_rating_history.truncate(20_000);
         }
 
         Ok(hydrated)
@@ -2995,6 +3083,118 @@ impl IReleaseLedger for D1Ledger {
             .collect();
         items.sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
         items.truncate(limit.clamp(1, 2000));
+        items
+    }
+
+    fn save_chess_player_rating(&self, rating: ChessPlayerRating) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        let key = chess_rating_key(&rating.account_id, rating.pool);
+        guard.chess_player_ratings.insert(key, rating.clone());
+        let stmts = vec![sql_save_chess_player_rating(&rating)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::SaveChessPlayerRating { rating },
+            stmts,
+        )
+    }
+
+    fn get_chess_player_rating(
+        &self,
+        account_id: &str,
+        pool: ChessPool,
+    ) -> Option<ChessPlayerRating> {
+        let key = chess_rating_key(account_id, pool);
+        self.state.read().chess_player_ratings.get(&key).cloned()
+    }
+
+    fn list_chess_player_ratings(&self, pool: Option<ChessPool>) -> Vec<ChessPlayerRating> {
+        self.state
+            .read()
+            .chess_player_ratings
+            .values()
+            .filter(|r| pool.is_none_or(|p| r.pool == p))
+            .cloned()
+            .collect()
+    }
+
+    fn save_chess_match(&self, record: ChessMatchRecord) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .chess_matches
+            .insert(record.match_id.clone(), record.clone());
+        let stmts = vec![sql_save_chess_match(&record)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::SaveChessMatch {
+                record: Box::new(record),
+            },
+            stmts,
+        )
+    }
+
+    fn get_chess_match(&self, match_id: &str) -> Option<ChessMatchRecord> {
+        self.state.read().chess_matches.get(match_id).cloned()
+    }
+
+    fn list_chess_matches(
+        &self,
+        account_id: Option<&str>,
+        pool: Option<ChessPool>,
+        limit: usize,
+    ) -> Vec<ChessMatchRecord> {
+        let guard = self.state.read();
+        let mut items: Vec<ChessMatchRecord> = guard
+            .chess_matches
+            .values()
+            .filter(|m| {
+                account_id.is_none_or(|aid| m.white_account_id == aid || m.black_account_id == aid)
+                    && pool.is_none_or(|p| m.pool == p)
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+        items.truncate(limit.clamp(1, 500));
+        items
+    }
+
+    fn record_chess_rating_history(
+        &self,
+        entry: ChessRatingHistoryEntry,
+    ) -> Result<(), StudioError> {
+        let mut guard = self.state.write();
+        guard
+            .chess_rating_history
+            .retain(|h| h.history_id != entry.history_id);
+        guard.chess_rating_history.push(entry.clone());
+        guard
+            .chess_rating_history
+            .sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+        if guard.chess_rating_history.len() > 20_000 {
+            guard.chess_rating_history.truncate(20_000);
+        }
+        let stmts = vec![sql_record_chess_rating_history(&entry)];
+        self.commit_wal_and_mirror(
+            &mut guard,
+            LedgerWalEntry::RecordChessRatingHistory { entry },
+            stmts,
+        )
+    }
+
+    fn list_chess_rating_history(
+        &self,
+        account_id: &str,
+        pool: Option<ChessPool>,
+        limit: usize,
+    ) -> Vec<ChessRatingHistoryEntry> {
+        let guard = self.state.read();
+        let mut items: Vec<ChessRatingHistoryEntry> = guard
+            .chess_rating_history
+            .iter()
+            .filter(|h| h.account_id == account_id && pool.is_none_or(|p| h.pool == p))
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+        items.truncate(limit.clamp(1, 200));
         items
     }
 

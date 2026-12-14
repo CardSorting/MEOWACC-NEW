@@ -609,3 +609,97 @@ test("static asset _headers and attachSecurityHeaders enforce clickjacking, MIME
   assert.match(secured.headers.get("strict-transport-security") ?? "", /max-age=/);
   assert.ok(secured.headers.get("permissions-policy"));
 });
+
+test("D1 migration 0012_chess_elo_arena.sql defines pooled Glicko-2 ratings, online matches, and rating history", () => {
+  const sql = fs.readFileSync(
+    path.resolve("cloudflare/migrations/0012_chess_elo_arena.sql"),
+    "utf8"
+  );
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS chess_player_ratings/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS chess_matches/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS chess_rating_history/);
+  assert.match(sql, /idx_chess_ratings_pool_leaderboard/);
+  assert.match(sql, /idx_chess_matches_status_pool/);
+});
+
+test("worker caches /api/chess/v1/leaderboard with ETag 304 and invalidates on match POST mutation", async () => {
+  const workerMod = await import("../src/worker.ts");
+  const worker = workerMod.default;
+  const kvStore = new Map();
+  let lbFetches = 0;
+
+  const env = {
+    MANIFEST_CACHE: {
+      async get(key) {
+        return kvStore.has(key) ? kvStore.get(key) : null;
+      },
+      async put(key, value) {
+        kvStore.set(key, value);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: () => "primary",
+      get: () => ({
+        async fetch(req) {
+          const url = new URL(req.url);
+          if (url.pathname === "/api/chess/v1/leaderboard") {
+            lbFetches += 1;
+            return new Response(JSON.stringify({ pool: "blitz", entries: [] }), {
+              status: 200,
+              headers: {
+                "content-type": "application/json; charset=utf-8",
+                etag: '"chess-lb-1"',
+              },
+            });
+          }
+          if (url.pathname === "/api/chess/v1/matches/cm_1/move" && req.method === "POST") {
+            return Response.json({ status: "active" }, { status: 200 });
+          }
+          return Response.json({ ok: true }, { status: 200 });
+        },
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+
+  const r1 = await worker.fetch(
+    new Request("https://meowacc.com/api/chess/v1/leaderboard?pool=blitz"),
+    env
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-chess-cache"), "MISS");
+  assert.equal(lbFetches, 1);
+
+  const r2 = await worker.fetch(
+    new Request("https://meowacc.com/api/chess/v1/leaderboard?pool=blitz"),
+    env
+  );
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("x-chess-cache"), "HIT");
+  assert.equal(lbFetches, 1);
+
+  const r3 = await worker.fetch(
+    new Request("https://meowacc.com/api/chess/v1/leaderboard?pool=blitz", {
+      headers: { "if-none-match": '"chess-lb-1"' },
+    }),
+    env
+  );
+  assert.equal(r3.status, 304);
+  assert.equal(lbFetches, 1);
+
+  const mut = await worker.fetch(
+    new Request("https://meowacc.com/api/chess/v1/matches/cm_1/move", {
+      method: "POST",
+      body: JSON.stringify({ uci: "e2e4" }),
+    }),
+    env
+  );
+  assert.equal(mut.status, 200);
+
+  const r4 = await worker.fetch(
+    new Request("https://meowacc.com/api/chess/v1/leaderboard?pool=blitz"),
+    env
+  );
+  assert.equal(r4.headers.get("x-chess-cache"), "MISS");
+  assert.equal(lbFetches, 2);
+});
