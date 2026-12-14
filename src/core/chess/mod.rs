@@ -2,6 +2,8 @@
 //! Pooled Chess ELO & Automated Matchmaking Arena orchestration module.
 
 pub mod coordinator;
+pub mod match_ops;
+pub mod queries;
 pub mod service;
 pub mod settlement;
 pub mod types;
