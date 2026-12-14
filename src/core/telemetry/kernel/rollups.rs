@@ -56,12 +56,18 @@ pub(crate) struct ModelAccum {
     pub(crate) total_completion_tokens: u64,
     pub(crate) total_reasoning_tokens: u64,
     pub(crate) exact_token_turns: u64,
+    pub(crate) exact_prompt_tokens: u64,
+    pub(crate) exact_cached_prompt_tokens: u64,
+    pub(crate) exact_completion_tokens: u64,
     pub(crate) prefix_checked_turns: u64,
     pub(crate) prefix_stable_turns: u64,
     pub(crate) prefix_drift_turns: u64,
     pub(crate) verified_lines_changed: u64,
     pub(crate) friction_events: u64,
     pub(crate) metered_usd_total: f64,
+    pub(crate) metered_waste_usd_total: f64,
+    pub(crate) metered_turns: u64,
+    pub(crate) metered_verified_shipped_turns: u64,
     pub(crate) local_no_bill_turns: u64,
     pub(crate) subscription_turns: u64,
     pub(crate) unknown_billing_turns: u64,
@@ -84,6 +90,7 @@ pub(crate) struct ErrorCodeAccum {
 pub(crate) struct LiveTelemetryRollups {
     pub(crate) total_turns: u64,
     pub(crate) completed_turns: u64,
+    pub(crate) verified_shipped_turns: u64,
     pub(crate) cancelled_turns: u64,
     pub(crate) failed_turns: u64,
     pub(crate) rolled_back_turns: u64,
@@ -102,6 +109,13 @@ pub(crate) struct LiveTelemetryRollups {
     pub(crate) total_completion_tokens: u64,
     pub(crate) total_reasoning_tokens: u64,
     pub(crate) exact_token_turns: u64,
+    pub(crate) exact_prompt_tokens: u64,
+    pub(crate) exact_cached_prompt_tokens: u64,
+    pub(crate) exact_completion_tokens: u64,
+    pub(crate) metered_usd_total: f64,
+    pub(crate) metered_waste_usd_total: f64,
+    pub(crate) metered_turns: u64,
+    pub(crate) metered_verified_shipped_turns: u64,
     pub(crate) prefix_checked_turns: u64,
     pub(crate) prefix_stable_turns: u64,
     pub(crate) total_tools_run: u64,
@@ -176,12 +190,13 @@ impl LiveTelemetryRollups {
             }
         }
 
+        let cached_clamped = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
         self.total_prompt_tokens = self
             .total_prompt_tokens
             .saturating_add(ev.tokens.prompt_tokens);
         self.total_cached_prompt_tokens = self
             .total_cached_prompt_tokens
-            .saturating_add(ev.tokens.cached_prompt_tokens);
+            .saturating_add(cached_clamped);
         self.total_completion_tokens = self
             .total_completion_tokens
             .saturating_add(ev.tokens.completion_tokens);
@@ -190,6 +205,15 @@ impl LiveTelemetryRollups {
             .saturating_add(ev.tokens.reasoning_tokens);
         if ev.tokens.tokens_exact {
             self.exact_token_turns = self.exact_token_turns.saturating_add(1);
+            self.exact_prompt_tokens = self
+                .exact_prompt_tokens
+                .saturating_add(ev.tokens.prompt_tokens);
+            self.exact_cached_prompt_tokens = self
+                .exact_cached_prompt_tokens
+                .saturating_add(cached_clamped);
+            self.exact_completion_tokens = self
+                .exact_completion_tokens
+                .saturating_add(ev.tokens.completion_tokens);
         }
 
         self.prefix_checked_turns += 1;
@@ -261,6 +285,7 @@ impl LiveTelemetryRollups {
         let changed_lines =
             (ev.safety.lines_added as u64).saturating_add(ev.safety.lines_removed as u64);
         if verified_shipped {
+            self.verified_shipped_turns = self.verified_shipped_turns.saturating_add(1);
             self.total_verified_files_changed = self
                 .total_verified_files_changed
                 .saturating_add(ev.safety.files_changed_count as u64);
@@ -342,9 +367,7 @@ impl LiveTelemetryRollups {
         m.total_prompt_tokens = m
             .total_prompt_tokens
             .saturating_add(ev.tokens.prompt_tokens);
-        m.total_cached_prompt_tokens = m
-            .total_cached_prompt_tokens
-            .saturating_add(ev.tokens.cached_prompt_tokens);
+        m.total_cached_prompt_tokens = m.total_cached_prompt_tokens.saturating_add(cached_clamped);
         m.total_completion_tokens = m
             .total_completion_tokens
             .saturating_add(ev.tokens.completion_tokens);
@@ -353,6 +376,14 @@ impl LiveTelemetryRollups {
             .saturating_add(ev.tokens.reasoning_tokens);
         if ev.tokens.tokens_exact {
             m.exact_token_turns = m.exact_token_turns.saturating_add(1);
+            m.exact_prompt_tokens = m
+                .exact_prompt_tokens
+                .saturating_add(ev.tokens.prompt_tokens);
+            m.exact_cached_prompt_tokens =
+                m.exact_cached_prompt_tokens.saturating_add(cached_clamped);
+            m.exact_completion_tokens = m
+                .exact_completion_tokens
+                .saturating_add(ev.tokens.completion_tokens);
         }
         m.prefix_checked_turns += 1;
         match ev.tokens.prefix_status {
@@ -384,15 +415,43 @@ impl LiveTelemetryRollups {
             });
         m.friction_events = m.friction_events.saturating_add(friction);
 
+        let metered_usd_opt = if ev.tokens.billing_kind == BillingKind::Metered {
+            ev.tokens
+                .estimated_usd
+                .filter(|u| u.is_finite() && *u >= 0.0)
+        } else {
+            None
+        };
         match ev.tokens.billing_kind {
             BillingKind::Metered => {
-                if let Some(usd) = ev.tokens.estimated_usd {
+                m.metered_turns = m.metered_turns.saturating_add(1);
+                if verified_shipped {
+                    m.metered_verified_shipped_turns =
+                        m.metered_verified_shipped_turns.saturating_add(1);
+                }
+                if let Some(usd) = metered_usd_opt {
                     m.metered_usd_total += usd;
+                    if !verified_shipped {
+                        m.metered_waste_usd_total += usd;
+                    }
                 }
             }
             BillingKind::LocalNoBill => m.local_no_bill_turns += 1,
             BillingKind::Subscription => m.subscription_turns += 1,
             BillingKind::Unknown => m.unknown_billing_turns += 1,
+        }
+        if ev.tokens.billing_kind == BillingKind::Metered {
+            self.metered_turns = self.metered_turns.saturating_add(1);
+            if verified_shipped {
+                self.metered_verified_shipped_turns =
+                    self.metered_verified_shipped_turns.saturating_add(1);
+            }
+            if let Some(usd) = metered_usd_opt {
+                self.metered_usd_total += usd;
+                if !verified_shipped {
+                    self.metered_waste_usd_total += usd;
+                }
+            }
         }
 
         // Pillar 8: Fleet-level session active duration, crash stages, and error-code counts

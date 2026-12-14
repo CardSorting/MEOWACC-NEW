@@ -82,6 +82,15 @@ pub(super) fn merge_model_accum(dst: &mut ModelAccum, src: &ModelAccum) {
         .total_reasoning_tokens
         .saturating_add(src.total_reasoning_tokens);
     dst.exact_token_turns = dst.exact_token_turns.saturating_add(src.exact_token_turns);
+    dst.exact_prompt_tokens = dst
+        .exact_prompt_tokens
+        .saturating_add(src.exact_prompt_tokens);
+    dst.exact_cached_prompt_tokens = dst
+        .exact_cached_prompt_tokens
+        .saturating_add(src.exact_cached_prompt_tokens);
+    dst.exact_completion_tokens = dst
+        .exact_completion_tokens
+        .saturating_add(src.exact_completion_tokens);
     dst.prefix_checked_turns = dst
         .prefix_checked_turns
         .saturating_add(src.prefix_checked_turns);
@@ -96,6 +105,11 @@ pub(super) fn merge_model_accum(dst: &mut ModelAccum, src: &ModelAccum) {
         .saturating_add(src.verified_lines_changed);
     dst.friction_events = dst.friction_events.saturating_add(src.friction_events);
     dst.metered_usd_total += src.metered_usd_total;
+    dst.metered_waste_usd_total += src.metered_waste_usd_total;
+    dst.metered_turns = dst.metered_turns.saturating_add(src.metered_turns);
+    dst.metered_verified_shipped_turns = dst
+        .metered_verified_shipped_turns
+        .saturating_add(src.metered_verified_shipped_turns);
     dst.local_no_bill_turns = dst
         .local_no_bill_turns
         .saturating_add(src.local_no_bill_turns);
@@ -117,7 +131,14 @@ pub(super) fn build_ranking_entry(
     let ttft_lat = m.ttft_latency.snapshot();
     let verified_ship_rate = ratio(m.verified_shipped_turns, m.turns);
     let ci_gate_pass_rate = (m.ci_gate_ran > 0).then(|| ratio(m.ci_gate_passed, m.ci_gate_ran));
-    let kv_cache_hit_rate = ratio(m.total_cached_prompt_tokens, m.total_prompt_tokens);
+    let cached_prompt_tokens = m.total_cached_prompt_tokens.min(m.total_prompt_tokens);
+    let kv_cache_hit_rate = ratio(cached_prompt_tokens, m.total_prompt_tokens);
+    let exact_kv_cache_hit_rate = (m.exact_prompt_tokens > 0).then(|| {
+        ratio(
+            m.exact_cached_prompt_tokens.min(m.exact_prompt_tokens),
+            m.exact_prompt_tokens,
+        )
+    });
     let kv_prefix_stability_rate = ratio(m.prefix_stable_turns, m.prefix_checked_turns);
     let drift_rate = ratio(m.prefix_drift_turns, m.prefix_checked_turns);
 
@@ -195,11 +216,14 @@ pub(super) fn build_ranking_entry(
     let workday_shipped = (verified_ship_rate * f64::from(WORKDAY_TURNS)).round() as u32;
     let workday_interruptions =
         ((friction_per_100 / 100.0) * f64::from(WORKDAY_TURNS)).round() as u32;
-    let metered_turns = m
-        .turns
-        .saturating_sub(m.local_no_bill_turns)
-        .saturating_sub(m.subscription_turns)
-        .saturating_sub(m.unknown_billing_turns);
+    let metered_turns = if m.metered_turns > 0 {
+        m.metered_turns
+    } else {
+        m.turns
+            .saturating_sub(m.local_no_bill_turns)
+            .saturating_sub(m.subscription_turns)
+            .saturating_sub(m.unknown_billing_turns)
+    };
     let estimated_daily_usd = (metered_turns > 0 && m.metered_usd_total > 0.0)
         .then(|| (m.metered_usd_total / metered_turns as f64) * f64::from(WORKDAY_TURNS));
     let workday_40_turns = WorkdayProjection {
@@ -257,6 +281,7 @@ pub(super) fn build_ranking_entry(
         rank_delta_vs_tokens: 0,
         turns: m.turns,
         completed_turns: m.completed_turns,
+        verified_shipped_turns: m.verified_shipped_turns,
         sample_confidence,
         confidence_tier,
         verified_ship_rate,
@@ -274,15 +299,19 @@ pub(super) fn build_ranking_entry(
         avg_max_parallel_tools,
         coalesced_reads_per_turn,
         total_prompt_tokens: m.total_prompt_tokens,
-        total_cached_prompt_tokens: m.total_cached_prompt_tokens,
+        total_cached_prompt_tokens: cached_prompt_tokens,
         total_completion_tokens: m.total_completion_tokens,
         avg_total_tokens_per_turn,
         kv_cache_hit_rate,
+        exact_kv_cache_hit_rate,
         kv_prefix_stability_rate,
         verified_lines_changed: m.verified_lines_changed,
         tokens_per_verified_line,
         ergonomic_friction_per_100_turns: friction_per_100,
         metered_usd_total: m.metered_usd_total,
+        metered_waste_usd_total: m.metered_waste_usd_total,
+        metered_turns,
+        metered_verified_shipped_turns: m.metered_verified_shipped_turns,
         local_no_bill_turns: m.local_no_bill_turns,
         subscription_turns: m.subscription_turns,
         unknown_billing_turns: m.unknown_billing_turns,

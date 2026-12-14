@@ -13,7 +13,7 @@ mod query;
 mod rollups;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -68,6 +68,7 @@ pub(crate) struct CachedMarketSnapshot {
     pub(crate) revision: u64,
     pub(crate) observed_turns: u64,
     pub(crate) last_ingest_at_ms: Option<u64>,
+    pub(crate) mutation_seq: u64,
     pub(crate) computed_at_ms: u64,
     pub(crate) snapshot: crate::domain::MarketSnapshotResponse,
 }
@@ -92,6 +93,8 @@ pub struct TelemetryKernel {
     pub(super) batches_ingested: Arc<AtomicU64>,
     pub(super) events_coalesced_in_batches: Arc<AtomicU64>,
     pub(super) auto_seals_triggered: Arc<AtomicU64>,
+    pub(crate) mutation_seq: Arc<AtomicU64>,
+    pub(crate) bundled_seed_only: Arc<AtomicBool>,
     pub(super) stream_tx: broadcast::Sender<TelemetryEvent>,
 }
 
@@ -126,6 +129,8 @@ impl TelemetryKernel {
             batches_ingested: Arc::new(AtomicU64::new(0)),
             events_coalesced_in_batches: Arc::new(AtomicU64::new(0)),
             auto_seals_triggered: Arc::new(AtomicU64::new(0)),
+            mutation_seq: Arc::new(AtomicU64::new(0)),
+            bundled_seed_only: Arc::new(AtomicBool::new(false)),
             stream_tx,
         };
         kernel.hydrate_from_sealed_shards();
@@ -175,6 +180,19 @@ impl TelemetryKernel {
             auto_seals_triggered: self.auto_seals_triggered.load(Ordering::Relaxed),
             live_stream_subscribers: self.stream_tx.receiver_count(),
         }
+    }
+
+    /// Monotonic counter incremented on every accepted batch, late-arrival enrichment, restore, or publication.
+    pub fn mutation_seq(&self) -> u64 {
+        self.mutation_seq.load(Ordering::Acquire)
+    }
+
+    pub fn mark_bundled_seed_only(&self, seed_only: bool) {
+        self.bundled_seed_only.store(seed_only, Ordering::Release);
+    }
+
+    pub fn has_unsynced_bundled_seed(&self) -> bool {
+        self.bundled_seed_only.load(Ordering::Acquire)
     }
 
     /// Canonical `RankingProviderFactory` managing all registered providers & model descriptors.
@@ -289,6 +307,7 @@ impl TelemetryKernel {
         if let Ok(bytes) = serde_json::to_vec_pretty(&record) {
             let _ = self.r2.put_bytes(CURATED_PUBLICATION_R2_KEY, &bytes);
         }
+        self.mutation_seq.fetch_add(1, Ordering::AcqRel);
         Ok(record)
     }
 
@@ -467,6 +486,7 @@ impl TelemetryKernel {
             schema: TELEMETRY_SCHEMA_V2.to_string(),
             total_turns: r.total_turns,
             completed_turns: r.completed_turns,
+            verified_shipped_turns: r.verified_shipped_turns,
             cancelled_turns: r.cancelled_turns,
             failed_turns: r.failed_turns,
             rolled_back_turns: r.rolled_back_turns,
@@ -476,9 +496,19 @@ impl TelemetryKernel {
             tool_exec_latency: r.tool_exec_latency.snapshot(),
             cas_latency: r.cas_latency.snapshot(),
             total_prompt_tokens: r.total_prompt_tokens,
-            total_cached_prompt_tokens: r.total_cached_prompt_tokens,
+            total_cached_prompt_tokens: r.total_cached_prompt_tokens.min(r.total_prompt_tokens),
             total_completion_tokens: r.total_completion_tokens,
-            kv_cache_hit_rate: ratio(r.total_cached_prompt_tokens, r.total_prompt_tokens),
+            kv_cache_hit_rate: ratio(
+                r.total_cached_prompt_tokens.min(r.total_prompt_tokens),
+                r.total_prompt_tokens,
+            ),
+            exact_kv_cache_hit_rate: (r.exact_prompt_tokens > 0).then(|| {
+                ratio(
+                    r.exact_cached_prompt_tokens.min(r.exact_prompt_tokens),
+                    r.exact_prompt_tokens,
+                )
+            }),
+            exact_token_metering_rate: ratio(r.exact_token_turns, r.total_turns),
             kv_prefix_stability_rate: ratio(r.prefix_stable_turns, r.prefix_checked_turns),
             total_tools_run: r.total_tools_run,
             total_coalesced_reads: r.total_coalesced_reads,

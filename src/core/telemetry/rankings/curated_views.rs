@@ -33,20 +33,7 @@ impl TelemetryKernel {
         let trends = self.telemetry_trends();
         let pub_count = self.publication_history(64).len();
 
-        let verified_ship_rate = if all_rankings.is_empty() {
-            ratio(summary.completed_turns, summary.total_turns)
-        } else {
-            let total_t: u64 = all_rankings.iter().map(|r| r.turns).sum();
-            let weighted: f64 = all_rankings
-                .iter()
-                .map(|r| r.verified_ship_rate * r.turns as f64)
-                .sum();
-            if total_t > 0 {
-                (weighted / total_t as f64).clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
-        };
+        let verified_ship_rate = ratio(summary.verified_shipped_turns, summary.total_turns);
 
         let podium: Vec<serde_json::Value> = all_rankings
             .iter()
@@ -88,7 +75,7 @@ impl TelemetryKernel {
             let r = self.rollups.read();
             (
                 r.total_prompt_tokens,
-                r.total_cached_prompt_tokens,
+                r.total_cached_prompt_tokens.min(r.total_prompt_tokens),
                 r.total_completion_tokens,
                 r.total_reasoning_tokens,
                 r.exact_token_turns,
@@ -167,15 +154,22 @@ impl TelemetryKernel {
         let mut split_tok_sub = 0u64;
 
         for r in rankings {
-            let model_shipped = r.verified_ship_rate * (r.turns as f64);
+            let model_shipped = if r.verified_shipped_turns > 0 || r.verified_ship_rate == 0.0 {
+                r.verified_shipped_turns as f64
+            } else {
+                r.verified_ship_rate * (r.turns as f64)
+            };
             let model_tokens = r
                 .total_prompt_tokens
                 .saturating_add(r.total_completion_tokens);
-            let metered_turns = r
-                .turns
-                .saturating_sub(r.local_no_bill_turns)
-                .saturating_sub(r.subscription_turns)
-                .saturating_sub(r.unknown_billing_turns);
+            let metered_turns = if r.metered_turns > 0 {
+                r.metered_turns
+            } else {
+                r.turns
+                    .saturating_sub(r.local_no_bill_turns)
+                    .saturating_sub(r.subscription_turns)
+                    .saturating_sub(r.unknown_billing_turns)
+            };
 
             total_shipped += model_shipped;
             total_tokens = total_tokens.saturating_add(model_tokens);

@@ -166,14 +166,16 @@ fn schedule_etag_seed(
     route: &str,
     window: &str,
     schedule: &crate::domain::CuratedScheduleMetadata,
+    mutation_seq: u64,
 ) -> String {
     format!(
-        "{MARKET_SNAPSHOT_SCHEMA_V1}:{route}:{window}:{}:{}:{}:{}:{}",
+        "{MARKET_SNAPSHOT_SCHEMA_V1}:{route}:{window}:{}:{}:{}:{}:{}:{}",
         schedule.revision,
         schedule.observed_turns,
         schedule.observed_models,
         schedule.last_ingest_at_ms.unwrap_or(0),
         schedule.snapshot_sha256.as_deref().unwrap_or("none"),
+        mutation_seq,
     )
 }
 
@@ -185,7 +187,12 @@ async fn market_snapshot_handler(
     let snap = service
         .telemetry()
         .market_snapshot(parse_window(q.window.as_deref()));
-    let seed = schedule_etag_seed("snapshot", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "snapshot",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(&headers, &snap, &seed)
 }
 
@@ -197,7 +204,12 @@ async fn market_global_handler(
     let snap = service
         .telemetry()
         .market_snapshot(parse_window(q.window.as_deref()));
-    let seed = schedule_etag_seed("global", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "global",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -218,7 +230,12 @@ async fn market_assets_handler(
     let snap = service
         .telemetry()
         .market_snapshot(parse_window(q.window.as_deref()));
-    let seed = schedule_etag_seed("assets", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "assets",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -242,7 +259,12 @@ async fn market_asset_detail_handler(
     let win = parse_window(q.window.as_deref());
     let snap = service.telemetry().market_snapshot(win);
     let needle = crate::domain::canonical_model_slug(&slug);
-    let seed = schedule_etag_seed(&format!("asset:{needle}"), &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        &format!("asset:{needle}"),
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     match snap
         .assets
         .into_iter()
@@ -278,7 +300,12 @@ async fn market_providers_handler(
     let snap = service
         .telemetry()
         .market_snapshot(parse_window(q.window.as_deref()));
-    let seed = schedule_etag_seed("providers", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "providers",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -301,7 +328,12 @@ async fn market_provider_detail_handler(
     let win = parse_window(q.window.as_deref());
     let snap = service.telemetry().market_snapshot(win);
     let norm = crate::domain::global_ranking_provider_factory().normalize_provider_id(&id);
-    let seed = schedule_etag_seed(&format!("provider:{norm}"), &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        &format!("provider:{norm}"),
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     match snap
         .exchanges
         .into_iter()
@@ -337,7 +369,12 @@ async fn market_harnesses_handler(
     let payload = service
         .telemetry()
         .market_harnesses(parse_window(q.window.as_deref()));
-    let seed = schedule_etag_seed("harnesses", &payload.window, &payload.schedule);
+    let seed = schedule_etag_seed(
+        "harnesses",
+        &payload.window,
+        &payload.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(&headers, &payload, &seed)
 }
 
@@ -349,7 +386,12 @@ async fn market_harness_trends_handler(
     let payload = service
         .telemetry()
         .market_harness_trends(parse_window(q.window.as_deref()), None);
-    let seed = schedule_etag_seed("harnesses:trends", &payload.window, &payload.schedule);
+    let seed = schedule_etag_seed(
+        "harnesses:trends",
+        &payload.window,
+        &payload.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(&headers, &payload, &seed)
 }
 
@@ -379,6 +421,7 @@ async fn market_harness_trend_detail_handler(
         &format!("harnesses:trends:{slug}"),
         &payload.window,
         &payload.schedule,
+        service.telemetry().mutation_seq(),
     );
     cached_json_response(&headers, &payload, &seed)
 }
@@ -396,6 +439,7 @@ async fn market_harness_detail_handler(
         &format!("harness:{needle}"),
         &payload.window,
         &payload.schedule,
+        service.telemetry().mutation_seq(),
     );
     match payload.harnesses.into_iter().find(|h| h.id == needle) {
         Some(harness) => cached_json_response(
@@ -428,7 +472,12 @@ async fn market_methods_handler(
     let payload = service
         .telemetry()
         .market_methods(parse_window(q.window.as_deref()));
-    let seed = schedule_etag_seed("methods", &payload.window, &payload.schedule);
+    let seed = schedule_etag_seed(
+        "methods",
+        &payload.window,
+        &payload.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(&headers, &payload, &seed)
 }
 
@@ -636,7 +685,12 @@ async fn market_categories_handler(
     let snap = service
         .telemetry()
         .market_snapshot(parse_window(q.window.as_deref()));
-    let seed = schedule_etag_seed("categories", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "categories",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -658,7 +712,12 @@ async fn market_movers_handler(
     let win = parse_window(q.window.as_deref());
     let snap = service.telemetry().market_snapshot(win);
     let movers = service.telemetry().market_movers(win);
-    let seed = schedule_etag_seed("movers", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "movers",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -680,7 +739,12 @@ async fn market_signals_handler(
     let win = parse_window(q.window.as_deref());
     let snap = service.telemetry().market_snapshot(win);
     let signals = service.telemetry().market_signals(win);
-    let seed = schedule_etag_seed("signals", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "signals",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -702,7 +766,12 @@ async fn market_protocols_handler(
     let win = parse_window(q.window.as_deref());
     let snap = service.telemetry().market_snapshot(win);
     let protocols = service.telemetry().market_protocols(win);
-    let seed = schedule_etag_seed("protocols", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "protocols",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -724,7 +793,12 @@ async fn market_index_handler(
     let win = parse_window(q.window.as_deref());
     let snap = service.telemetry().market_snapshot(win);
     let index = service.telemetry().meow_benchmark_index(win);
-    let seed = schedule_etag_seed("index", &snap.window, &snap.schedule);
+    let seed = schedule_etag_seed(
+        "index",
+        &snap.window,
+        &snap.schedule,
+        service.telemetry().mutation_seq(),
+    );
     cached_json_response(
         &headers,
         &json!({
@@ -748,7 +822,12 @@ async fn market_snapshots_handler(
     let persistence = service.telemetry().d1_persistence_stats();
     let seed = format!(
         "{}:pubs={}:shards={}",
-        schedule_etag_seed("snapshots", &snap.window, &snap.schedule),
+        schedule_etag_seed(
+            "snapshots",
+            &snap.window,
+            &snap.schedule,
+            service.telemetry().mutation_seq(),
+        ),
         publications.len(),
         glxb_shards.len()
     );

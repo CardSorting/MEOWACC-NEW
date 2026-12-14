@@ -109,6 +109,7 @@ impl TelemetryKernel {
                     list.push(ev);
                 }
             }
+            self.mutation_seq.fetch_add(1, Ordering::AcqRel);
         }
         if fresh.is_empty() {
             return (report, Vec::new());
@@ -124,6 +125,7 @@ impl TelemetryKernel {
                 rollups.record(ev);
             }
         }
+        self.mutation_seq.fetch_add(1, Ordering::AcqRel);
 
         // Phase 4: Broadcast to live SSE subscribers (lock-free channel send).
         for ev in &fresh {
@@ -429,6 +431,9 @@ impl TelemetryKernel {
                     DedupDecision::Duplicate => {}
                 }
             }
+        }
+        if restored > 0 {
+            self.mutation_seq.fetch_add(1, Ordering::AcqRel);
         }
         Ok(restored)
     }

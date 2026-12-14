@@ -14,8 +14,8 @@ use crate::core::telemetry::market::{
 };
 use crate::domain::{
     canonical_model_display_name, canonical_model_slug, derive_model_ticker,
-    global_ranking_provider_factory, normalize_canonical_model_key, BillingKind,
-    CanonicalModelAsset, ConfidenceTier, DataTier, EfficiencyQuadrant, MarketChartPoint,
+    global_ranking_harness_factory, global_ranking_provider_factory, normalize_canonical_model_key,
+    BillingKind, CanonicalModelAsset, ConfidenceTier, EfficiencyQuadrant, MarketChartPoint,
     MarketDominanceSlice, MarketGlobalPulse, MarketSnapshotResponse, ModelRunEconomics,
     ModelTrendSummary, ModelVenueMarket, ProviderExchangeEntry, RankingWindow, RankingsQuery,
     ScoreBreakdown, SeasonIndex, TurnOutcome, VelocitySentimentIndex, VenueArbitrageSummary,
@@ -23,27 +23,48 @@ use crate::domain::{
 };
 
 #[derive(Default)]
+struct AssetEventMetrics {
+    durations_ms: Vec<u64>,
+    ttfts_ms: Vec<u64>,
+    exact_prompt_tokens: u64,
+    exact_cached_prompt_tokens: u64,
+    metered_usd: f64,
+    metered_waste_usd: f64,
+    metered_raw_tokens: u64,
+}
+
+#[derive(Default)]
 struct ProviderEventMetrics {
     durations_ms: Vec<u64>,
     ttfts_ms: Vec<u64>,
     prompt_tokens: u64,
     cached_prompt_tokens: u64,
+    metered_usd: f64,
+    metered_waste_usd: f64,
 }
 
 #[derive(Default)]
 struct WindowEventMetrics {
     turns: u64,
-    completed_turns: u64,
+    raw_completed_turns: u64,
+    verified_shipped_turns: u64,
     verified_lines: u64,
     prompt_tokens: u64,
     cached_prompt_tokens: u64,
     completion_tokens: u64,
+    reasoning_tokens: u64,
+    exact_token_turns: u64,
+    exact_prompt_tokens: u64,
+    exact_cached_prompt_tokens: u64,
     durations_ms: Vec<u64>,
     metered_usd: f64,
     waste_usd: f64,
     cloud_ships: u64,
     subscription_ships: u64,
     local_ships: u64,
+    last_event_at_ms: Option<u64>,
+    observed_harnesses: BTreeSet<String>,
+    native_heav3ns_turns: u64,
 }
 
 fn exact_percentile_u64(sorted: &[u64], pct: f64) -> u64 {
@@ -61,12 +82,14 @@ impl TelemetryKernel {
     pub fn market_snapshot(&self, window: RankingWindow) -> MarketSnapshotResponse {
         let now_ms = Utc::now().timestamp_millis().max(0) as u64;
         let schedule = self.schedule_metadata();
+        let current_mutation_seq = self.mutation_seq();
         {
             let cache = self.market_cache.read();
             if let Some(hit) = cache.get(&window) {
                 let state_unchanged = hit.revision == schedule.revision
                     && hit.observed_turns == schedule.observed_turns
-                    && hit.last_ingest_at_ms == schedule.last_ingest_at_ms;
+                    && hit.last_ingest_at_ms == schedule.last_ingest_at_ms
+                    && hit.mutation_seq == current_mutation_seq;
                 let window_fresh = window == RankingWindow::All
                     || now_ms.saturating_sub(hit.computed_at_ms) < 60_000;
                 if state_unchanged && window_fresh {
@@ -78,10 +101,9 @@ impl TelemetryKernel {
         }
 
         let factory = global_ranking_provider_factory();
-        let overview = self.curated_overview(DataTier::ProDesk, false);
-        let economics = self.curated_economics(DataTier::ProDesk);
-        let org_econ = self.org_economics();
-        let trends = self.telemetry_trends();
+        let harness_factory = global_ranking_harness_factory();
+        let org_econ = self.org_economics_for_window(window);
+        let trends = self.telemetry_trends_for_window(window);
 
         let rankings = self.rankings_with_query(&RankingsQuery {
             window,
@@ -135,6 +157,7 @@ impl TelemetryKernel {
         let mut prov_24h: HashMap<String, BTreeMap<u64, BucketAccum>> = HashMap::new();
         let mut prov_fine: HashMap<String, BTreeMap<u64, BucketAccum>> = HashMap::new();
         let mut asset_seen_bounds: HashMap<String, (u64, u64)> = HashMap::new();
+        let mut asset_raw_metrics: HashMap<String, AssetEventMetrics> = HashMap::new();
         let mut prov_raw_metrics: HashMap<String, ProviderEventMetrics> = HashMap::new();
         let mut win_metrics = WindowEventMetrics::default();
 
@@ -143,14 +166,31 @@ impl TelemetryKernel {
             let norm_m = factory.resolve_model(&norm_p, &ev.model).model_id;
             let vkey = (norm_p.to_ascii_lowercase(), norm_m.to_ascii_lowercase());
             let cslug = canonical_model_slug(&norm_m);
+            let norm_h = harness_factory.normalize_harness_id(&ev.harness);
 
             let ci_ok = !ev.safety.ci_gate_ran || ev.safety.ci_gate_passed;
             let verified_shipped = ev.execution.outcome == TurnOutcome::Completed
                 && !ev.safety.cas_undo_invoked
                 && ci_ok;
             let cached_clamped = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
+            let raw_tok = ev
+                .tokens
+                .prompt_tokens
+                .saturating_add(ev.tokens.completion_tokens);
 
             win_metrics.turns += 1;
+            if ev.execution.outcome == TurnOutcome::Completed {
+                win_metrics.raw_completed_turns += 1;
+            }
+            win_metrics.observed_harnesses.insert(norm_h.clone());
+            if norm_h == "meowacc" {
+                win_metrics.native_heav3ns_turns += 1;
+            }
+            win_metrics.last_event_at_ms = Some(
+                win_metrics
+                    .last_event_at_ms
+                    .map_or(ev.timestamp_ms, |prev| prev.max(ev.timestamp_ms)),
+            );
             win_metrics.prompt_tokens = win_metrics
                 .prompt_tokens
                 .saturating_add(ev.tokens.prompt_tokens);
@@ -160,9 +200,21 @@ impl TelemetryKernel {
             win_metrics.completion_tokens = win_metrics
                 .completion_tokens
                 .saturating_add(ev.tokens.completion_tokens);
+            win_metrics.reasoning_tokens = win_metrics
+                .reasoning_tokens
+                .saturating_add(ev.tokens.reasoning_tokens);
+            if ev.tokens.tokens_exact {
+                win_metrics.exact_token_turns += 1;
+                win_metrics.exact_prompt_tokens = win_metrics
+                    .exact_prompt_tokens
+                    .saturating_add(ev.tokens.prompt_tokens);
+                win_metrics.exact_cached_prompt_tokens = win_metrics
+                    .exact_cached_prompt_tokens
+                    .saturating_add(cached_clamped);
+            }
             win_metrics.durations_ms.push(ev.execution.duration_ms);
             if verified_shipped {
-                win_metrics.completed_turns += 1;
+                win_metrics.verified_shipped_turns += 1;
                 win_metrics.verified_lines = win_metrics.verified_lines.saturating_add(
                     (ev.safety.lines_added as u64).saturating_add(ev.safety.lines_removed as u64),
                 );
@@ -173,12 +225,40 @@ impl TelemetryKernel {
                     BillingKind::Unknown => {}
                 }
             }
-            if let Some(usd) = ev.tokens.estimated_usd {
-                if usd.is_finite() && usd > 0.0 {
-                    win_metrics.metered_usd += usd;
-                    if !verified_shipped {
-                        win_metrics.waste_usd += usd;
-                    }
+            let metered_usd = if ev.tokens.billing_kind == BillingKind::Metered {
+                ev.tokens
+                    .estimated_usd
+                    .filter(|u| u.is_finite() && *u > 0.0)
+                    .unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            if metered_usd > 0.0 {
+                win_metrics.metered_usd += metered_usd;
+                if !verified_shipped {
+                    win_metrics.waste_usd += metered_usd;
+                }
+            }
+
+            let am = asset_raw_metrics.entry(cslug.clone()).or_default();
+            am.durations_ms.push(ev.execution.duration_ms);
+            if let Some(ttft) = ev.execution.ttft_ms {
+                if ttft > 0 {
+                    am.ttfts_ms.push(ttft);
+                }
+            }
+            if ev.tokens.tokens_exact {
+                am.exact_prompt_tokens = am
+                    .exact_prompt_tokens
+                    .saturating_add(ev.tokens.prompt_tokens);
+                am.exact_cached_prompt_tokens =
+                    am.exact_cached_prompt_tokens.saturating_add(cached_clamped);
+            }
+            if metered_usd > 0.0 {
+                am.metered_usd += metered_usd;
+                am.metered_raw_tokens = am.metered_raw_tokens.saturating_add(raw_tok);
+                if !verified_shipped {
+                    am.metered_waste_usd += metered_usd;
                 }
             }
 
@@ -191,6 +271,12 @@ impl TelemetryKernel {
             }
             pm.prompt_tokens = pm.prompt_tokens.saturating_add(ev.tokens.prompt_tokens);
             pm.cached_prompt_tokens = pm.cached_prompt_tokens.saturating_add(cached_clamped);
+            if metered_usd > 0.0 {
+                pm.metered_usd += metered_usd;
+                if !verified_shipped {
+                    pm.metered_waste_usd += metered_usd;
+                }
+            }
 
             let day_bucket = (ev.timestamp_ms / (24 * 3_600_000)) * (24 * 3_600_000);
             let hour_bucket = (ev.timestamp_ms / 3_600_000) * 3_600_000;
@@ -304,17 +390,24 @@ impl TelemetryKernel {
 
             let (billing_mode, billing_badge) = classify_billing(entry, econ);
             let unit_ship_cost_usd = econ.and_then(|e| e.cost_per_shipped_run_usd).or_else(|| {
-                if entry.metered_usd_total > 0.0 && entry.completed_turns > 0 {
-                    Some(entry.metered_usd_total / entry.completed_turns as f64)
-                } else if entry.metered_usd_total > 0.0 && entry.turns > 0 {
-                    Some(entry.metered_usd_total / entry.turns as f64)
+                if entry.metered_usd_total > 0.0 && entry.metered_verified_shipped_turns > 0 {
+                    Some(entry.metered_usd_total / entry.metered_verified_shipped_turns as f64)
+                } else if entry.metered_usd_total > 0.0 && entry.verified_shipped_turns > 0 {
+                    Some(entry.metered_usd_total / entry.verified_shipped_turns as f64)
+                } else if entry.metered_usd_total > 0.0 && entry.metered_turns > 0 {
+                    Some(entry.metered_usd_total / entry.metered_turns as f64)
                 } else {
                     None
                 }
             });
             let cost_per_run_usd = econ.and_then(|e| e.cost_per_run_usd).or_else(|| {
-                if entry.metered_usd_total > 0.0 && entry.turns > 0 {
-                    Some(entry.metered_usd_total / entry.turns as f64)
+                let denom = if entry.metered_turns > 0 {
+                    entry.metered_turns
+                } else {
+                    entry.turns
+                };
+                if entry.metered_usd_total > 0.0 && denom > 0 {
+                    Some(entry.metered_usd_total / denom as f64)
                 } else {
                     None
                 }
@@ -325,6 +418,16 @@ impl TelemetryKernel {
                 } else {
                     None
                 };
+            let failure_waste_tax_pct = econ.map(|e| e.failure_waste_tax_pct).or_else(|| {
+                if entry.metered_usd_total > 0.0 {
+                    Some(
+                        ((entry.metered_waste_usd_total / entry.metered_usd_total).clamp(0.0, 1.0))
+                            * 100.0,
+                    )
+                } else {
+                    None
+                }
+            });
 
             let momentum_delta = mover
                 .map(|m| m.score_delta)
@@ -432,6 +535,7 @@ impl TelemetryKernel {
                 sample_confidence: entry.sample_confidence,
                 turns: entry.turns,
                 completed_turns: entry.completed_turns,
+                verified_shipped_turns: entry.verified_shipped_turns,
                 verified_token_cap,
                 verified_cap_share_pct: 0.0,
                 raw_token_volume,
@@ -441,12 +545,15 @@ impl TelemetryKernel {
                 completion_tokens,
                 reasoning_tokens,
                 kv_cache_hit_rate: entry.kv_cache_hit_rate,
+                exact_kv_cache_hit_rate: entry.exact_kv_cache_hit_rate,
                 kv_prefix_stability_rate: entry.kv_prefix_stability_rate,
                 exact_token_metering_rate: entry.exact_token_metering_rate,
                 unit_ship_cost_usd,
                 cost_per_run_usd,
                 effective_cost_per_1m_tok_usd,
-                failure_waste_tax_pct: econ.map(|e| e.failure_waste_tax_pct),
+                failure_waste_tax_pct,
+                metered_usd_total: entry.metered_usd_total,
+                metered_waste_usd_total: entry.metered_waste_usd_total,
                 billing_mode: billing_mode.to_string(),
                 billing_badge: billing_badge.to_string(),
                 efficiency_quadrant: infer_quadrant(entry, econ),
@@ -501,6 +608,7 @@ impl TelemetryKernel {
             let lead = group[0].clone();
             let turns: u64 = group.iter().map(|v| v.turns).sum();
             let completed_turns: u64 = group.iter().map(|v| v.completed_turns).sum();
+            let verified_shipped_turns: u64 = group.iter().map(|v| v.verified_shipped_turns).sum();
             let verified_token_cap: u64 = group.iter().map(|v| v.verified_token_cap).sum();
             let raw_token_volume: u64 = group.iter().map(|v| v.raw_token_volume).sum();
             let fresh_prompt_tokens: u64 = group.iter().map(|v| v.fresh_prompt_tokens).sum();
@@ -508,6 +616,7 @@ impl TelemetryKernel {
             let completion_tokens: u64 = group.iter().map(|v| v.completion_tokens).sum();
             let reasoning_tokens: u64 = group.iter().map(|v| v.reasoning_tokens).sum();
             let verified_lines_changed: u64 = group.iter().map(|v| v.verified_lines_changed).sum();
+            let asset_rm = asset_raw_metrics.get(&canonical_key);
 
             let total_prompt = fresh_prompt_tokens.saturating_add(cached_prompt_tokens);
             let kv_cache_hit_rate = if total_prompt > 0 {
@@ -515,17 +624,25 @@ impl TelemetryKernel {
             } else {
                 lead.kv_cache_hit_rate
             };
+            let exact_kv_cache_hit_rate = asset_rm
+                .filter(|am| am.exact_prompt_tokens > 0)
+                .map(|am| {
+                    (am.exact_cached_prompt_tokens.min(am.exact_prompt_tokens) as f64
+                        / am.exact_prompt_tokens as f64)
+                        .clamp(0.0, 1.0)
+                })
+                .or(lead.exact_kv_cache_hit_rate);
             let w_sum = turns.max(1) as f64;
             let zenith_velocity_score = group
                 .iter()
                 .map(|v| v.zenith_velocity_score * (v.turns as f64))
                 .sum::<f64>()
                 / w_sum;
-            let verified_ship_rate = group
-                .iter()
-                .map(|v| v.verified_ship_rate * (v.turns as f64))
-                .sum::<f64>()
-                / w_sum;
+            let verified_ship_rate = if turns > 0 {
+                (verified_shipped_turns as f64 / turns as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             let kv_prefix_stability_rate = group
                 .iter()
                 .map(|v| v.kv_prefix_stability_rate * (v.turns as f64))
@@ -541,19 +658,46 @@ impl TelemetryKernel {
                 .map(|v| v.momentum_delta * (v.turns as f64))
                 .sum::<f64>()
                 / w_sum;
-            let p50_ms = (group
-                .iter()
-                .map(|v| (v.p50_ms as f64) * (v.turns as f64))
-                .sum::<f64>()
-                / w_sum)
-                .round() as u64;
-            let p95_ms = group.iter().map(|v| v.p95_ms).max().unwrap_or(lead.p95_ms);
-            let ttft_p50_ms = (group
-                .iter()
-                .map(|v| (v.ttft_p50_ms as f64) * (v.turns as f64))
-                .sum::<f64>()
-                / w_sum)
-                .round() as u64;
+            // Exact empirical percentiles across all raw events belonging to this canonical asset
+            // (eliminates statistically invalid weighted-median averaging and max-of-p95 inflation).
+            let (p50_ms, p95_ms) = if let Some(am) = asset_rm.filter(|a| !a.durations_ms.is_empty())
+            {
+                let mut sorted = am.durations_ms.clone();
+                sorted.sort_unstable();
+                (
+                    exact_percentile_u64(&sorted, 0.50),
+                    exact_percentile_u64(&sorted, 0.95),
+                )
+            } else {
+                (lead.p50_ms, lead.p95_ms)
+            };
+            let ttft_p50_ms = if let Some(am) = asset_rm.filter(|a| !a.ttfts_ms.is_empty()) {
+                let mut sorted = am.ttfts_ms.clone();
+                sorted.sort_unstable();
+                exact_percentile_u64(&sorted, 0.50)
+            } else {
+                lead.ttft_p50_ms
+            };
+            let asset_metered_usd_total: f64 = asset_rm
+                .filter(|am| am.metered_usd > 0.0)
+                .map(|am| am.metered_usd)
+                .unwrap_or_else(|| group.iter().map(|v| v.metered_usd_total).sum());
+            let asset_metered_waste_usd_total: f64 = asset_rm
+                .filter(|am| am.metered_usd > 0.0)
+                .map(|am| am.metered_waste_usd)
+                .unwrap_or_else(|| group.iter().map(|v| v.metered_waste_usd_total).sum());
+            let asset_effective_cost_per_1m_tok_usd = asset_rm
+                .filter(|am| am.metered_usd > 0.0 && am.metered_raw_tokens > 0)
+                .map(|am| (am.metered_usd / am.metered_raw_tokens as f64) * 1_000_000.0)
+                .or(lead.effective_cost_per_1m_tok_usd);
+            let asset_failure_waste_tax_pct = if asset_metered_usd_total > 0.0 {
+                Some(
+                    ((asset_metered_waste_usd_total / asset_metered_usd_total).clamp(0.0, 1.0))
+                        * 100.0,
+                )
+            } else {
+                lead.failure_waste_tax_pct
+            };
 
             // Cross-Provider Arbitrage & Spread summary
             let metered_costs: Vec<(&ModelVenueMarket, f64)> = group
@@ -740,6 +884,7 @@ impl TelemetryKernel {
                 sample_confidence,
                 turns,
                 completed_turns,
+                verified_shipped_turns,
                 verified_token_cap,
                 verified_cap_share_pct: if total_verified_token_cap > 0 {
                     (verified_token_cap as f64 / total_verified_token_cap as f64) * 100.0
@@ -757,11 +902,14 @@ impl TelemetryKernel {
                 completion_tokens,
                 reasoning_tokens,
                 kv_cache_hit_rate,
+                exact_kv_cache_hit_rate,
                 kv_prefix_stability_rate,
                 exact_token_metering_rate,
                 best_unit_ship_cost_usd: arbitrage.cheapest_ship_cost_usd,
-                effective_cost_per_1m_tok_usd: lead.effective_cost_per_1m_tok_usd,
-                failure_waste_tax_pct: lead.failure_waste_tax_pct,
+                effective_cost_per_1m_tok_usd: asset_effective_cost_per_1m_tok_usd,
+                failure_waste_tax_pct: asset_failure_waste_tax_pct,
+                metered_usd_total: asset_metered_usd_total,
+                metered_waste_usd_total: asset_metered_waste_usd_total,
                 billing_mode: lead.billing_mode.clone(),
                 billing_badge: if group.len() > 1 {
                     format!("{} Venues", group.len())
@@ -805,7 +953,7 @@ impl TelemetryKernel {
             venues_by_provider.entry(norm).or_default().push(v.clone());
         }
 
-        let total_fleet_ships: u64 = venues.iter().map(|v| v.completed_turns).sum();
+        let total_fleet_ships: u64 = venues.iter().map(|v| v.verified_shipped_turns).sum();
         let catalog = factory.catalog();
         let mut seen_providers = BTreeSet::new();
         let mut exchanges: Vec<ProviderExchangeEntry> = Vec::with_capacity(catalog.len());
@@ -915,17 +1063,22 @@ impl TelemetryKernel {
             })
             .collect();
 
-        let use_window_events = window != RankingWindow::All;
-        let pulse = &overview.fleet_pulse;
-        let split = &overview.market_share.deployment_split;
-
+        // Phase D: Global Market Pulse — computed directly from exact single-pass window events
+        // (eliminating all-time leakage into windowed queries and 8.8x waste USD overstatement).
         let (
             global_total_turns,
             global_completed_turns,
+            global_verified_shipped_turns,
             global_verified_lines,
+            global_prompt_tokens,
+            global_cached_prompt_tokens,
+            global_completion_tokens,
+            global_reasoning_tokens,
             global_raw_volume,
             global_ship_rate,
             global_cache_rate,
+            global_exact_cache_rate,
+            global_exact_metering_rate,
             global_median_ms,
             global_p95_ms,
             global_metered_usd,
@@ -933,15 +1086,32 @@ impl TelemetryKernel {
             cloud_ship_share_pct,
             subscription_ship_share_pct,
             local_ship_share_pct,
-        ) = if use_window_events {
+        ) = if win_metrics.turns > 0 || window != RankingWindow::All {
             win_metrics.durations_ms.sort_unstable();
             let w_ship = if win_metrics.turns > 0 {
-                win_metrics.completed_turns as f64 / win_metrics.turns as f64
+                (win_metrics.verified_shipped_turns as f64 / win_metrics.turns as f64)
+                    .clamp(0.0, 1.0)
             } else {
                 0.0
             };
             let w_cache = if win_metrics.prompt_tokens > 0 {
-                win_metrics.cached_prompt_tokens as f64 / win_metrics.prompt_tokens as f64
+                (win_metrics
+                    .cached_prompt_tokens
+                    .min(win_metrics.prompt_tokens) as f64
+                    / win_metrics.prompt_tokens as f64)
+                    .clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let w_exact_cache = (win_metrics.exact_prompt_tokens > 0).then(|| {
+                (win_metrics
+                    .exact_cached_prompt_tokens
+                    .min(win_metrics.exact_prompt_tokens) as f64
+                    / win_metrics.exact_prompt_tokens as f64)
+                    .clamp(0.0, 1.0)
+            });
+            let w_exact_metering = if win_metrics.turns > 0 {
+                (win_metrics.exact_token_turns as f64 / win_metrics.turns as f64).clamp(0.0, 1.0)
             } else {
                 0.0
             };
@@ -960,20 +1130,25 @@ impl TelemetryKernel {
             } else {
                 (0.0, 0.0, 0.0)
             };
-            let w_raw = if total_raw_token_volume > 0 {
-                total_raw_token_volume
-            } else {
-                win_metrics
-                    .prompt_tokens
-                    .saturating_add(win_metrics.completion_tokens)
-            };
+            let w_raw = win_metrics
+                .prompt_tokens
+                .saturating_add(win_metrics.completion_tokens);
             (
                 win_metrics.turns,
-                win_metrics.completed_turns,
+                win_metrics.raw_completed_turns,
+                win_metrics.verified_shipped_turns,
                 win_metrics.verified_lines,
+                win_metrics.prompt_tokens,
+                win_metrics
+                    .cached_prompt_tokens
+                    .min(win_metrics.prompt_tokens),
+                win_metrics.completion_tokens,
+                win_metrics.reasoning_tokens,
                 w_raw,
                 w_ship,
                 w_cache,
+                w_exact_cache,
+                w_exact_metering,
                 w_p50,
                 w_p95,
                 win_metrics.metered_usd,
@@ -983,47 +1158,53 @@ impl TelemetryKernel {
                 l_pct,
             )
         } else {
+            let sum = self.summary();
+            let raw = sum
+                .total_prompt_tokens
+                .saturating_add(sum.total_completion_tokens);
+            let ship_rate = if sum.total_turns > 0 {
+                (sum.verified_shipped_turns as f64 / sum.total_turns as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let metered_usd: f64 = rankings.iter().map(|r| r.metered_usd_total).sum();
+            let waste_usd: f64 = rankings.iter().map(|r| r.metered_waste_usd_total).sum();
             (
-                pulse.total_turns,
-                pulse.completed_turns,
-                pulse.total_verified_lines_changed,
-                if total_raw_token_volume > 0 {
-                    total_raw_token_volume
-                } else {
-                    pulse
-                        .total_prompt_tokens
-                        .saturating_add(pulse.total_completion_tokens)
-                },
-                pulse.verified_ship_rate,
-                pulse.kv_cache_hit_rate,
-                pulse.median_turn_ms,
-                pulse.p95_turn_ms,
-                economics
-                    .fleet_economics
-                    .total_metered_usd
-                    .unwrap_or_else(|| rankings.iter().map(|r| r.metered_usd_total).sum()),
-                economics
-                    .fleet_economics
-                    .estimated_failure_waste_usd
-                    .unwrap_or(0.0),
-                split.cloud_metered_ship_share * 100.0,
-                split.subscription_ship_share * 100.0,
-                split.local_zero_cost_ship_share * 100.0,
+                sum.total_turns,
+                sum.completed_turns,
+                sum.verified_shipped_turns,
+                sum.total_verified_lines_changed,
+                sum.total_prompt_tokens,
+                sum.total_cached_prompt_tokens.min(sum.total_prompt_tokens),
+                sum.total_completion_tokens,
+                0,
+                raw,
+                ship_rate,
+                sum.kv_cache_hit_rate,
+                sum.exact_kv_cache_hit_rate,
+                sum.exact_token_metering_rate,
+                sum.turn_latency.p50_ms,
+                sum.turn_latency.p95_ms,
+                metered_usd,
+                waste_usd,
+                0.0,
+                0.0,
+                0.0,
             )
         };
 
-        let global_sparkline: Vec<f64> = if !use_window_events && trends.points.len() >= 2 {
+        let global_chart_series =
+            select_adaptive_chart_series(Some(&global_day), Some(&global_hour), Some(&global_fine));
+        // Strictly chronological global sparkline: never substitute unrelated cross-model scores
+        // as a fake time series.
+        let global_sparkline: Vec<f64> = if trends.points.len() >= 2 {
             trends
                 .points
                 .iter()
                 .map(|p| p.zenith_velocity_score)
                 .collect()
-        } else if !assets.is_empty() {
-            assets
-                .iter()
-                .take(6)
-                .map(|a| a.zenith_velocity_score)
-                .collect()
+        } else if global_chart_series.len() >= 2 {
+            global_chart_series.iter().map(|p| p.velocity).collect()
         } else {
             Vec::new()
         };
@@ -1108,13 +1289,24 @@ impl TelemetryKernel {
             observed_venues: venues.len(),
             observed_providers: exchanges.iter().filter(|e| e.observed_live).count(),
             factory_providers_count: exchanges.len(),
+            registered_providers_count: factory.registered_count(),
             total_verified_token_cap,
             total_raw_token_volume: global_raw_volume,
+            total_prompt_tokens: global_prompt_tokens,
+            total_cached_prompt_tokens: global_cached_prompt_tokens,
+            total_completion_tokens: global_completion_tokens,
+            total_reasoning_tokens: global_reasoning_tokens,
             total_turns: global_total_turns,
             total_completed_turns: global_completed_turns,
+            total_verified_shipped_turns: global_verified_shipped_turns,
             total_verified_lines: global_verified_lines,
             blended_ship_rate_pct: global_ship_rate * 100.0,
             blended_cache_hit_pct: global_cache_rate * 100.0,
+            exact_cache_hit_pct: global_exact_cache_rate.map(|r| r * 100.0),
+            exact_token_metering_rate_pct: global_exact_metering_rate * 100.0,
+            last_event_at_ms: win_metrics.last_event_at_ms.or(schedule.last_ingest_at_ms),
+            observed_harnesses_count: win_metrics.observed_harnesses.len(),
+            native_heav3ns_turns: win_metrics.native_heav3ns_turns,
             median_turn_ms: global_median_ms,
             p95_turn_ms: global_p95_ms,
             total_metered_usd: global_metered_usd,
@@ -1128,11 +1320,7 @@ impl TelemetryKernel {
             meow_composite_index,
             global_sparkline,
             global_sparkline_delta,
-            chart_series: select_adaptive_chart_series(
-                Some(&global_day),
-                Some(&global_hour),
-                Some(&global_fine),
-            ),
+            chart_series: global_chart_series,
             efficiency_leaders_count: venues
                 .iter()
                 .filter(|v| v.efficiency_quadrant == EfficiencyQuadrant::EfficiencyLeader)
@@ -1170,6 +1358,7 @@ impl TelemetryKernel {
                 revision: schedule.revision,
                 observed_turns: schedule.observed_turns,
                 last_ingest_at_ms: schedule.last_ingest_at_ms,
+                mutation_seq: current_mutation_seq,
                 computed_at_ms: now_ms,
                 snapshot: snapshot.clone(),
             },
@@ -1280,17 +1469,14 @@ fn build_exchange_entry(
     listed_models.sort_by_key(|v| v.rank_verified_cap);
     let turns: u64 = listed_models.iter().map(|v| v.turns).sum();
     let completed_turns: u64 = listed_models.iter().map(|v| v.completed_turns).sum();
+    let verified_shipped_turns: u64 = listed_models.iter().map(|v| v.verified_shipped_turns).sum();
     let observed_live = turns > 0;
     let verified_token_cap: u64 = listed_models.iter().map(|v| v.verified_token_cap).sum();
     let raw_token_volume: u64 = listed_models.iter().map(|v| v.raw_token_volume).sum();
 
     let w_sum = turns.max(1) as f64;
     let verified_ship_rate = if observed_live {
-        listed_models
-            .iter()
-            .map(|v| v.verified_ship_rate * v.turns as f64)
-            .sum::<f64>()
-            / w_sum
+        (verified_shipped_turns as f64 / w_sum).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -1355,7 +1541,7 @@ fn build_exchange_entry(
     };
 
     let verified_ship_share_pct = if total_fleet_ships > 0 {
-        (completed_turns as f64 / total_fleet_ships as f64) * 100.0
+        (verified_shipped_turns as f64 / total_fleet_ships as f64) * 100.0
     } else {
         0.0
     };
@@ -1366,18 +1552,25 @@ fn build_exchange_entry(
     };
     let share_illusion_delta_pct = verified_ship_share_pct - raw_token_share_pct;
 
-    let metered_usd_total: f64 = listed_models
-        .iter()
-        .filter_map(|v| v.cost_per_run_usd.map(|c| c * v.turns as f64))
-        .sum();
-    let waste_vals: Vec<f64> = listed_models
-        .iter()
-        .filter_map(|v| v.failure_waste_tax_pct)
-        .collect();
-    let failure_waste_tax_pct = if waste_vals.is_empty() {
-        None
+    let metered_usd_total: f64 = raw_metrics
+        .filter(|rm| rm.metered_usd > 0.0)
+        .map(|rm| rm.metered_usd)
+        .unwrap_or_else(|| listed_models.iter().map(|v| v.metered_usd_total).sum());
+    let metered_waste_usd_total: f64 = raw_metrics
+        .filter(|rm| rm.metered_usd > 0.0)
+        .map(|rm| rm.metered_waste_usd)
+        .unwrap_or_else(|| {
+            listed_models
+                .iter()
+                .map(|v| v.metered_waste_usd_total)
+                .sum()
+        });
+    let failure_waste_tax_pct = if metered_usd_total > 0.0 {
+        Some(((metered_waste_usd_total / metered_usd_total).clamp(0.0, 1.0)) * 100.0)
+    } else if observed_live {
+        Some(((1.0 - verified_ship_rate).clamp(0.0, 1.0)) * 100.0)
     } else {
-        Some(waste_vals.iter().sum::<f64>() / waste_vals.len() as f64)
+        None
     };
 
     let sparkline_7d = if real_sparkline_7d.len() >= 2 {
@@ -1413,6 +1606,7 @@ fn build_exchange_entry(
         verified_ship_rate,
         turns,
         completed_turns,
+        verified_shipped_turns,
         active_models_count: listed_models.len(),
         catalog_models_count: catalog_model_ids.len(),
         verified_token_cap,
@@ -1424,6 +1618,7 @@ fn build_exchange_entry(
         median_p50_ms,
         median_ttft_ms,
         metered_usd_total,
+        metered_waste_usd_total,
         failure_waste_tax_pct,
         sparkline_7d,
         sparkline_tone: tone.to_string(),

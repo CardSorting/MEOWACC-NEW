@@ -172,13 +172,21 @@ fn persist_sync_cursors(workspaces_dir: &Path) -> bool {
 fn event_richness_score(ev: &TelemetryEvent) -> usize {
     let tools = ev.dag.tool_summaries.len() * 8;
     let ttft = usize::from(ev.execution.ttft_ms.is_some()) * 4;
+    let waterfall = usize::from(ev.resolved_timing().precision.has_split()) * 4;
     let rt = usize::from(
-        ev.ergonomics.fresh_cache_hits > 0
+        ev.ergonomics.direct_fast_path_hits > 0
+            || ev.ergonomics.fresh_cache_hits > 0
+            || ev.ergonomics.not_modified_304_hits > 0
+            || ev.ergonomics.negative_cache_hits > 0
+            || ev.ergonomics.single_flight_coalesced > 0
             || ev.ergonomics.subprocesses_avoided > 0
             || ev.ergonomics.origin_loads > 0,
     ) * 2;
+    let reasoning = usize::from(ev.tokens.reasoning_tokens > 0) * 2;
+    let exact = usize::from(ev.tokens.tokens_exact) * 2;
+    let diag = usize::from(ev.diagnostics.has_any_signal()) * 2;
     let comp = usize::from(ev.tokens.compaction_triggered);
-    tools + ttft + rt + comp
+    tools + ttft + waterfall + rt + reasoning + exact + diag + comp
 }
 
 fn is_local_test_artifact_event(ev: &TelemetryEvent, is_local_provider: bool) -> bool {
@@ -235,8 +243,13 @@ pub fn sync_heav3ns_receipts_from_dir(
     workspaces_dir: &Path,
     kernel: &TelemetryKernel,
 ) -> Result<Heav3nsSyncReport, StudioError> {
-    let use_incremental = kernel.summary().total_turns > 0;
-    sync_heav3ns_receipts_inner(workspaces_dir, kernel, use_incremental)
+    // If the kernel only contains bundled cold-start seed shards (never synced live receipts yet),
+    // force a full scan so persisted `.meowacc_sync_cursors.jsonb` from prior runs cannot hide
+    // receipts newer than the bundled seed.
+    let use_incremental = kernel.summary().total_turns > 0 && !kernel.has_unsynced_bundled_seed();
+    let report = sync_heav3ns_receipts_inner(workspaces_dir, kernel, use_incremental)?;
+    kernel.mark_bundled_seed_only(false);
+    Ok(report)
 }
 
 /// Performs a full scan ignoring incremental cursors (useful for fresh snapshot exports).
@@ -553,6 +566,15 @@ fn sync_heav3ns_receipts_inner(
                                 }
                                 ev.provider = resolved.provider_id;
                                 ev.model = resolved.model_id;
+                                if !ev.event_id.starts_with("hm-") {
+                                    ev.event_id = canonical_heav3ns_event_id(
+                                        &ev.turn_id,
+                                        ev.frame_index,
+                                        ev.timestamp_ms,
+                                        &ev.provider,
+                                        &ev.model,
+                                    );
+                                }
                                 report.spool_events_ingested += 1;
                                 insert_event(ev, &mut report.canonical_dedup_coalesced);
                             }
@@ -785,6 +807,18 @@ fn project_receipt_json_to_telemetry(
     } else {
         0
     };
+    let raw_cache_creation = usage
+        .and_then(|u| {
+            u.get("cacheCreationTokens")
+                .or_else(|| u.get("cache_creation_tokens"))
+        })
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cache_creation_tokens = if prompt_tokens > 0 {
+        raw_cache_creation.min(prompt_tokens)
+    } else {
+        0
+    };
     let tokens_exact = usage
         .and_then(|u| u.get("isExact"))
         .and_then(Value::as_bool)
@@ -809,9 +843,15 @@ fn project_receipt_json_to_telemetry(
     };
 
     let estimated_usd = if billing_kind == BillingKind::Metered {
-        v.get("billingDisplay")
-            .and_then(Value::as_str)
-            .and_then(parse_usd_display)
+        v.get("estimatedUsd")
+            .or_else(|| v.get("estimated_usd"))
+            .and_then(Value::as_f64)
+            .filter(|u| u.is_finite() && *u >= 0.0)
+            .or_else(|| {
+                v.get("billingDisplay")
+                    .and_then(Value::as_str)
+                    .and_then(parse_usd_display)
+            })
     } else {
         None
     };
@@ -1091,6 +1131,7 @@ fn project_receipt_json_to_telemetry(
         tokens: TokenAndCacheMetrics {
             prompt_tokens,
             cached_prompt_tokens,
+            cache_creation_tokens,
             completion_tokens,
             reasoning_tokens,
             tokens_exact,
@@ -1519,6 +1560,7 @@ mod tests {
             tokens: TokenAndCacheMetrics {
                 prompt_tokens: 20_000,
                 cached_prompt_tokens: 10_000,
+                cache_creation_tokens: 0,
                 completion_tokens: 1_200,
                 reasoning_tokens: 0,
                 tokens_exact: true,

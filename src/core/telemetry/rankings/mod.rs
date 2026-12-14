@@ -325,7 +325,14 @@ impl TelemetryKernel {
 
     /// Computes chronological trend series, period-over-period movers, and automatic regression alerts.
     pub fn telemetry_trends(&self) -> TelemetryTrendsResponse {
-        let mut events = self.merged_events_since(None).unwrap_or_default();
+        self.telemetry_trends_for_window(RankingWindow::All)
+    }
+
+    /// Computes window-isolated chronological trend series, movers, and regression alerts.
+    pub fn telemetry_trends_for_window(&self, window: RankingWindow) -> TelemetryTrendsResponse {
+        let now_ms = Utc::now().timestamp_millis().max(0) as u64;
+        let from_ms = window.duration_ms().map(|d| now_ms.saturating_sub(d));
+        let mut events = self.merged_events_since(from_ms).unwrap_or_default();
 
         if events.is_empty() {
             return TelemetryTrendsResponse {
@@ -505,7 +512,15 @@ impl TelemetryKernel {
     /// Computes decision-maker run economics: effective cost per run, true cost per verified
     /// shipped run (exposing the failure waste tax), trend momentum, and org efficiency quadrants.
     pub fn org_economics(&self) -> OrgEconomicsResponse {
-        let rankings = self.rankings();
+        self.org_economics_for_window(RankingWindow::All)
+    }
+
+    /// Computes window-isolated run economics so `24h`/`7d`/`30d` snapshots never leak all-time costs.
+    pub fn org_economics_for_window(&self, window: RankingWindow) -> OrgEconomicsResponse {
+        let rankings = self.rankings_with_query(&RankingsQuery {
+            window,
+            ..Default::default()
+        });
         if rankings.is_empty() {
             return OrgEconomicsResponse {
                 schema: TELEMETRY_SCHEMA_V2.to_string(),
@@ -514,7 +529,7 @@ impl TelemetryKernel {
             };
         }
 
-        let trends = self.telemetry_trends();
+        let trends = self.telemetry_trends_for_window(window);
         let mover_map: HashMap<(String, String), f64> = trends
             .movers
             .into_iter()
@@ -524,11 +539,14 @@ impl TelemetryKernel {
         let models = rankings
             .into_iter()
             .map(|r| {
-                let metered_turns = r
-                    .turns
-                    .saturating_sub(r.local_no_bill_turns)
-                    .saturating_sub(r.subscription_turns)
-                    .saturating_sub(r.unknown_billing_turns);
+                let metered_turns = if r.metered_turns > 0 {
+                    r.metered_turns
+                } else {
+                    r.turns
+                        .saturating_sub(r.local_no_bill_turns)
+                        .saturating_sub(r.subscription_turns)
+                        .saturating_sub(r.unknown_billing_turns)
+                };
 
                 let billing_mode = if r.local_no_bill_turns == r.turns && r.turns > 0 {
                     "local_no_bill".to_string()
@@ -548,17 +566,30 @@ impl TelemetryKernel {
                     None
                 };
 
-                let cost_per_shipped_run_usd = cost_per_run_usd.map(|c| {
-                    if c == 0.0 {
-                        0.0
-                    } else if r.verified_ship_rate > 0.05 {
-                        c / r.verified_ship_rate
-                    } else {
-                        c * 20.0
-                    }
-                });
+                let cost_per_shipped_run_usd = if billing_mode == "local_no_bill" {
+                    Some(0.0)
+                } else if r.metered_usd_total > 0.0 && r.metered_verified_shipped_turns > 0 {
+                    // Exact observed total metered spend divided by exact metered verified ships.
+                    Some(r.metered_usd_total / r.metered_verified_shipped_turns as f64)
+                } else {
+                    cost_per_run_usd.map(|c| {
+                        if c == 0.0 {
+                            0.0
+                        } else if r.verified_ship_rate > 0.05 {
+                            c / r.verified_ship_rate
+                        } else {
+                            c * 20.0
+                        }
+                    })
+                };
 
-                let failure_waste_tax_pct = ((1.0 - r.verified_ship_rate).clamp(0.0, 1.0)) * 100.0;
+                // When metered spend is observed, report the exact share of USD burned on non-shipped
+                // turns instead of assuming zero-token pre-inference failures cost the same as ships.
+                let failure_waste_tax_pct = if r.metered_usd_total > 0.0 {
+                    ((r.metered_waste_usd_total / r.metered_usd_total).clamp(0.0, 1.0)) * 100.0
+                } else {
+                    ((1.0 - r.verified_ship_rate).clamp(0.0, 1.0)) * 100.0
+                };
                 let trend_score_delta = mover_map
                     .get(&(r.provider.clone(), r.model.clone()))
                     .copied()

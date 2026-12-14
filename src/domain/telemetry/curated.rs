@@ -576,11 +576,14 @@ pub fn compute_fleet_economics_summary(
     let mut waste_usd = 0.0f64;
 
     for r in rankings {
-        let metered_turns = r
-            .turns
-            .saturating_sub(r.local_no_bill_turns)
-            .saturating_sub(r.subscription_turns)
-            .saturating_sub(r.unknown_billing_turns);
+        let metered_turns = if r.metered_turns > 0 {
+            r.metered_turns
+        } else {
+            r.turns
+                .saturating_sub(r.local_no_bill_turns)
+                .saturating_sub(r.subscription_turns)
+                .saturating_sub(r.unknown_billing_turns)
+        };
         summary.total_turns = summary.total_turns.saturating_add(r.turns);
         summary.metered_turns = summary.metered_turns.saturating_add(metered_turns);
         summary.local_no_bill_turns = summary
@@ -592,9 +595,18 @@ pub fn compute_fleet_economics_summary(
         summary.unknown_billing_turns = summary
             .unknown_billing_turns
             .saturating_add(r.unknown_billing_turns);
-        weighted_ship += r.verified_ship_rate * (r.turns as f64);
+        let shipped_turns = if r.verified_shipped_turns > 0 || r.verified_ship_rate == 0.0 {
+            r.verified_shipped_turns as f64
+        } else {
+            r.verified_ship_rate * (r.turns as f64)
+        };
+        weighted_ship += shipped_turns;
         metered_usd += r.metered_usd_total;
-        waste_usd += r.metered_usd_total * (1.0 - r.verified_ship_rate).clamp(0.0, 1.0);
+        // Exact observed USD burned on non-shipped metered turns (never assume 0-token pre-inference
+        // failures burned the same USD as full shipped turns).
+        waste_usd += r
+            .metered_waste_usd_total
+            .clamp(0.0, r.metered_usd_total.max(0.0));
     }
 
     if summary.total_turns > 0 {

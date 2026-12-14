@@ -98,13 +98,24 @@ export interface MarketGlobalPulse {
   observed_venues: number;
   observed_providers: number;
   factory_providers_count: number;
+  registered_providers_count?: number;
   total_verified_token_cap: number;
   total_raw_token_volume: number;
+  total_prompt_tokens?: number;
+  total_cached_prompt_tokens?: number;
+  total_completion_tokens?: number;
+  total_reasoning_tokens?: number;
   total_turns: number;
   total_completed_turns: number;
+  total_verified_shipped_turns?: number;
   total_verified_lines: number;
   blended_ship_rate_pct: number;
   blended_cache_hit_pct: number;
+  exact_cache_hit_pct?: number | null;
+  exact_token_metering_rate_pct?: number;
+  last_event_at_ms?: number | null;
+  observed_harnesses_count?: number;
+  native_heav3ns_turns?: number;
   median_turn_ms: number;
   p95_turn_ms: number;
   total_metered_usd: number;
@@ -161,6 +172,7 @@ export interface ModelVenueMarket {
   sample_confidence: number;
   turns: number;
   completed_turns: number;
+  verified_shipped_turns?: number;
 
   verified_token_cap: number;
   verified_cap_share_pct: number;
@@ -172,6 +184,7 @@ export interface ModelVenueMarket {
   completion_tokens: number;
   reasoning_tokens: number;
   kv_cache_hit_rate: number;
+  exact_kv_cache_hit_rate?: number | null;
   kv_prefix_stability_rate: number;
   exact_token_metering_rate: number;
 
@@ -179,6 +192,8 @@ export interface ModelVenueMarket {
   cost_per_run_usd: number | null;
   effective_cost_per_1m_tok_usd: number | null;
   failure_waste_tax_pct: number | null;
+  metered_usd_total?: number;
+  metered_waste_usd_total?: number;
   billing_mode: 'metered' | 'local_no_bill' | 'subscription' | 'unknown' | string;
   billing_badge: string;
   efficiency_quadrant: EfficiencyQuadrant;
@@ -230,6 +245,7 @@ export interface CanonicalModelAsset {
   sample_confidence: number;
   turns: number;
   completed_turns: number;
+  verified_shipped_turns?: number;
 
   verified_token_cap: number;
   verified_cap_share_pct: number;
@@ -241,12 +257,15 @@ export interface CanonicalModelAsset {
   completion_tokens: number;
   reasoning_tokens: number;
   kv_cache_hit_rate: number;
+  exact_kv_cache_hit_rate?: number | null;
   kv_prefix_stability_rate: number;
   exact_token_metering_rate: number;
 
   best_unit_ship_cost_usd: number | null;
   effective_cost_per_1m_tok_usd: number | null;
   failure_waste_tax_pct: number | null;
+  metered_usd_total?: number;
+  metered_waste_usd_total?: number;
   billing_mode: string;
   billing_badge: string;
   efficiency_quadrant: EfficiencyQuadrant;
@@ -292,6 +311,7 @@ export interface ProviderExchangeEntry {
   verified_ship_rate: number;
   turns: number;
   completed_turns: number;
+  verified_shipped_turns?: number;
   active_models_count: number;
   catalog_models_count: number;
 
@@ -305,6 +325,7 @@ export interface ProviderExchangeEntry {
   median_p50_ms: number;
   median_ttft_ms: number;
   metered_usd_total: number;
+  metered_waste_usd_total?: number;
   failure_waste_tax_pct: number | null;
 
   sparkline_7d: number[];
@@ -608,13 +629,24 @@ export function buildEmptyMarketSnapshot(): MarketSnapshotResponse {
       observed_venues: 0,
       observed_providers: 0,
       factory_providers_count: guides.length,
+      registered_providers_count: guides.length,
       total_verified_token_cap: 0,
       total_raw_token_volume: 0,
+      total_prompt_tokens: 0,
+      total_cached_prompt_tokens: 0,
+      total_completion_tokens: 0,
+      total_reasoning_tokens: 0,
       total_turns: 0,
       total_completed_turns: 0,
+      total_verified_shipped_turns: 0,
       total_verified_lines: 0,
       blended_ship_rate_pct: 0,
       blended_cache_hit_pct: 0,
+      exact_cache_hit_pct: null,
+      exact_token_metering_rate_pct: 0,
+      last_event_at_ms: null,
+      observed_harnesses_count: 0,
+      native_heav3ns_turns: 0,
       median_turn_ms: 0,
       p95_turn_ms: 0,
       total_metered_usd: 0,

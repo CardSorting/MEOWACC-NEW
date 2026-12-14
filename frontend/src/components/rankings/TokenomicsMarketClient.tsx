@@ -37,6 +37,19 @@ import {
   TrendTriangle,
 } from './TokenomicsPrimitives';
 
+const UTC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatTelemetryUtcStamp(ms: number | null | undefined): string | null {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return null;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return null;
+  const mon = UTC_MONTHS[d.getUTCMonth()] ?? 'UTC';
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${mon} ${day}, ${hh}:${mm} UTC`;
+}
+
 const COLUMNS_STORAGE_KEY = 'meowacc.rankings.cmcColumns.v1';
 
 const LEGACY_HASH_ROUTES: Record<string, string> = {
@@ -590,6 +603,28 @@ export function TokenomicsMarketClient() {
   );
 
   const visibleColCount = 3 + Object.values(visibleCols).filter(Boolean).length;
+  const verifiedShipsCount =
+    typeof pulse.total_verified_shipped_turns === 'number' &&
+    (pulse.total_verified_shipped_turns > 0 || pulse.blended_ship_rate_pct === 0)
+      ? pulse.total_verified_shipped_turns
+      : Math.round((pulse.blended_ship_rate_pct / 100) * pulse.total_turns);
+  const latestTelemetryStamp = formatTelemetryUtcStamp(
+    pulse.last_event_at_ms ?? schedule.last_ingest_at_ms,
+  );
+  const showExactCacheDelta =
+    typeof pulse.exact_cache_hit_pct === 'number' &&
+    Number.isFinite(pulse.exact_cache_hit_pct) &&
+    Math.abs(pulse.exact_cache_hit_pct - pulse.blended_cache_hit_pct) >= 0.5;
+  const showExactMeteringDisclosure =
+    typeof pulse.exact_token_metering_rate_pct === 'number' &&
+    Number.isFinite(pulse.exact_token_metering_rate_pct) &&
+    pulse.total_turns > 0 &&
+    pulse.exact_token_metering_rate_pct < 99.5;
+  const isMultiHarness =
+    typeof pulse.observed_harnesses_count === 'number' &&
+    pulse.observed_harnesses_count > 1 &&
+    typeof pulse.native_heav3ns_turns === 'number' &&
+    pulse.native_heav3ns_turns < pulse.total_turns;
 
   const inspectRow = (rowKey: string) => {
     setExpandedKey((curr) => (curr === rowKey ? null : rowKey));
@@ -622,7 +657,7 @@ export function TokenomicsMarketClient() {
                 {pulse.observed_models}
               </span>
               <Link href="/providers" className="cmc-ribbon__k cmc-ribbon__link-inline">
-                / {pulse.factory_providers_count} providers
+                · {pulse.observed_providers}/{pulse.factory_providers_count} active providers
               </Link>
             </span>
 
@@ -631,8 +666,11 @@ export function TokenomicsMarketClient() {
               <span className="cmc-ribbon__v">
                 {formatCompactTokens(pulse.total_verified_token_cap)}
               </span>
-              <span className="cmc-ribbon__v cmc-ribbon__v--up">
-                {Math.round(pulse.blended_ship_rate_pct)}% ship
+              <span
+                className="cmc-ribbon__v cmc-ribbon__v--up"
+                title={`${verifiedShipsCount.toLocaleString()} verified ships / ${pulse.total_turns.toLocaleString()} turns`}
+              >
+                {pulse.blended_ship_rate_pct.toFixed(1)}% ship
               </span>
             </span>
 
@@ -658,8 +696,15 @@ export function TokenomicsMarketClient() {
 
             <span className="cmc-ribbon__stat">
               <span className="cmc-ribbon__k">KV Cache:</span>
-              <span className="cmc-ribbon__v">
-                {Math.round(pulse.blended_cache_hit_pct)}%
+              <span
+                className="cmc-ribbon__v"
+                title={
+                  showExactCacheDelta && pulse.exact_cache_hit_pct != null
+                    ? `Exact provider-metered KV cache hit rate: ${pulse.exact_cache_hit_pct.toFixed(1)}%`
+                    : undefined
+                }
+              >
+                {pulse.blended_cache_hit_pct.toFixed(1)}%
               </span>
               <span className="cmc-ribbon__k">· p50 {formatLatencyMs(pulse.median_turn_ms)}</span>
             </span>
@@ -702,16 +747,55 @@ export function TokenomicsMarketClient() {
               </h1>
               <p className="cmc-head__lede">
                 Global observed volume is{' '}
-                <span className="cmc-mono">{formatCompactTokens(pulse.total_raw_token_volume)} tok</span>{' '}
+                <span className="cmc-mono">
+                  {formatCompactTokens(pulse.total_raw_token_volume)} tok
+                </span>
+                {showExactMeteringDisclosure && (
+                  <> ({pulse.exact_token_metering_rate_pct?.toFixed(0)}% provider-metered)</>
+                )}{' '}
                 across{' '}
-                <span className="cmc-mono">{pulse.total_turns.toLocaleString()}</span> real{' '}
-                <code>HEAV3NS-MICRO</code> turns and{' '}
+                <span className="cmc-mono">{pulse.total_turns.toLocaleString()}</span>{' '}
+                {isMultiHarness ? (
+                  <>
+                    verified turns ({pulse.observed_harnesses_count} harnesses)
+                  </>
+                ) : (
+                  <>
+                    real <code>HEAV3NS-MICRO</code> turns
+                  </>
+                )}{' '}
+                on{' '}
                 <Link href="/providers" className="cmc-inline-link">
-                  {pulse.factory_providers_count} tracked providers
+                  {pulse.observed_providers} active of {pulse.factory_providers_count} tracked
+                  providers
                 </Link>
-                , with <strong>{pulse.blended_ship_rate_pct.toFixed(1)}%</strong> verified ship
-                efficiency and <strong>{pulse.blended_cache_hit_pct.toFixed(1)}%</strong> KV-cache
-                supply reuse.
+                , with{' '}
+                <strong
+                  title={`${verifiedShipsCount.toLocaleString()} verified ships out of ${pulse.total_turns.toLocaleString()} observed turns`}
+                >
+                  {pulse.blended_ship_rate_pct.toFixed(1)}%
+                </strong>{' '}
+                verified ship efficiency and{' '}
+                <strong
+                  title={
+                    showExactCacheDelta && pulse.exact_cache_hit_pct != null
+                      ? `Exact provider-metered prompts: ${pulse.exact_cache_hit_pct.toFixed(1)}% KV-cache reuse`
+                      : undefined
+                  }
+                >
+                  {pulse.blended_cache_hit_pct.toFixed(1)}%
+                </strong>{' '}
+                KV-cache supply reuse
+                {showExactCacheDelta && pulse.exact_cache_hit_pct != null && (
+                  <> ({pulse.exact_cache_hit_pct.toFixed(1)}% exact-metered)</>
+                )}
+                {latestTelemetryStamp && (
+                  <>
+                    {' '}
+                    · latest turn <span className="cmc-mono">{latestTelemetryStamp}</span>
+                  </>
+                )}
+                .
               </p>
             </div>
 
@@ -830,8 +914,17 @@ export function TokenomicsMarketClient() {
             </div>
 
             <div className="cmc-plate__foot">
-              <span>
+              <span
+                title={
+                  pulse.estimated_waste_usd > 0
+                    ? `Exact observed non-shipped metered spend: ${formatUsdPrice(pulse.estimated_waste_usd, 'metered')}`
+                    : 'Zero observed non-shipped metered spend'
+                }
+              >
                 Metered <strong>${pulse.total_metered_usd.toFixed(2)}</strong>
+                {pulse.estimated_waste_usd > 0 && (
+                  <> · {formatUsdPrice(pulse.estimated_waste_usd, 'metered')} waste</>
+                )}
               </span>
               <span>
                 Diff <strong>{pulse.total_verified_lines.toLocaleString()} ln</strong>

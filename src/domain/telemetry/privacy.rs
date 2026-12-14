@@ -288,9 +288,7 @@ pub fn validate_zero_pii_event(event: &TelemetryEvent) -> Result<(), StudioError
         }
     }
 
-    if event.tokens.cached_prompt_tokens > event.tokens.prompt_tokens
-        && event.tokens.prompt_tokens > 0
-    {
+    if event.tokens.cached_prompt_tokens > event.tokens.prompt_tokens {
         return Err(StudioError::BadRequest(
             "cachedPromptTokens cannot exceed promptTokens".to_string(),
         ));

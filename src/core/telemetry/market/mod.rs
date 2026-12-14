@@ -44,10 +44,9 @@ impl BucketAccum {
         if shipped {
             self.verified_ships += 1;
         }
+        let cached_clamped = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
         self.prompt_tokens = self.prompt_tokens.saturating_add(ev.tokens.prompt_tokens);
-        self.cached_tokens = self
-            .cached_tokens
-            .saturating_add(ev.tokens.cached_prompt_tokens);
+        self.cached_tokens = self.cached_tokens.saturating_add(cached_clamped);
         self.completion_tokens = self
             .completion_tokens
             .saturating_add(ev.tokens.completion_tokens);

@@ -1448,7 +1448,12 @@ fn build_turn_event_from_args(
         },
         tokens: TokenAndCacheMetrics {
             prompt_tokens,
-            cached_prompt_tokens,
+            cached_prompt_tokens: cached_prompt_tokens.min(prompt_tokens),
+            cache_creation_tokens: args
+                .get("cache_creation_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                .min(prompt_tokens),
             completion_tokens,
             reasoning_tokens,
             tokens_exact: args

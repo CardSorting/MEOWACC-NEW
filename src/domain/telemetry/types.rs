@@ -325,6 +325,10 @@ pub struct DagAndToolsMetrics {
     pub tool_summaries: Vec<ToolMetricSummary>,
 }
 
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 /// Pillar 3: KV-Cache Economics & Honest Token Metering.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,6 +337,8 @@ pub struct TokenAndCacheMetrics {
     pub prompt_tokens: u64,
     #[serde(default)]
     pub cached_prompt_tokens: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub cache_creation_tokens: u64,
     #[serde(default)]
     pub completion_tokens: u64,
     #[serde(default)]
@@ -997,6 +1003,16 @@ pub struct ModelRankingEntry {
     pub tokens_per_verified_ship: Option<f64>,
     #[serde(default)]
     pub exact_token_metering_rate: f64,
+    #[serde(default)]
+    pub verified_shipped_turns: u64,
+    #[serde(default)]
+    pub metered_turns: u64,
+    #[serde(default)]
+    pub metered_verified_shipped_turns: u64,
+    #[serde(default)]
+    pub metered_waste_usd_total: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_kv_cache_hit_rate: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1160,6 +1176,8 @@ pub struct TelemetrySummary {
     pub schema: String,
     pub total_turns: u64,
     pub completed_turns: u64,
+    #[serde(default)]
+    pub verified_shipped_turns: u64,
     pub cancelled_turns: u64,
     pub failed_turns: u64,
     pub rolled_back_turns: u64,
@@ -1172,6 +1190,10 @@ pub struct TelemetrySummary {
     pub total_cached_prompt_tokens: u64,
     pub total_completion_tokens: u64,
     pub kv_cache_hit_rate: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_kv_cache_hit_rate: Option<f64>,
+    #[serde(default)]
+    pub exact_token_metering_rate: f64,
     pub kv_prefix_stability_rate: f64,
     pub total_tools_run: u64,
     pub total_coalesced_reads: u64,

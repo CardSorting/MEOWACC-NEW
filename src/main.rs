@@ -98,6 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .ingest_sharded_jsonb_dir(&bundled_events_dir)
                 {
                     if seed.accepted > 0 {
+                        studio.telemetry().mark_bundled_seed_only(true);
                         let _ = studio
                             .telemetry()
                             .publish_curated_snapshot("bundled_glxb_seed");
@@ -120,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if let Ok(sync) =
                     sync_heav3ns_receipts_from_dir(&ws_dir, scheduler_studio.telemetry())
                 {
-                    if sync.accepted > 0 {
+                    if sync.accepted > 0 || sync.enriched > 0 {
                         let _ = scheduler_studio
                             .telemetry()
                             .publish_curated_snapshot("startup_heav3ns_sync");

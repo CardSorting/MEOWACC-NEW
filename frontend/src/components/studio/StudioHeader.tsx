@@ -46,7 +46,7 @@ type HeaderNavNode =
     }
   | {
       kind: 'link';
-      key: 'chess' | 'pricing';
+      key: 'chess' | 'download' | 'pricing';
       href: string;
       label: string;
       description: string;
@@ -54,8 +54,8 @@ type HeaderNavNode =
     };
 
 /**
- * Single consolidated top-level navigation (4 pillars: Market, Studio, Chess, Pricing).
- * Prevents header crowding and eliminates route duplication with MarketSubNav.
+ * Single consolidated top-level navigation (5 pillars: Market, Studio, Chess, Download, Pricing).
+ * Keeps MEOW/ACC Download (/code) one click away while eliminating route duplication with MarketSubNav.
  */
 const PRIMARY_NAV: readonly HeaderNavNode[] = [
   {
@@ -94,7 +94,7 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
     kind: 'group',
     key: 'studio',
     label: 'Studio',
-    matches: ['analytics', 'ops', 'code', 'releases'],
+    matches: ['analytics', 'ops'],
     items: [
       {
         key: 'analytics',
@@ -108,12 +108,6 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
         label: 'Ops & FinOps',
         description: 'Team budgets, guardrails & quarterly statements',
       },
-      {
-        key: 'code',
-        href: '/code',
-        label: 'MEOW/ACC App',
-        description: 'Native macOS IDE + Nocturne Chess (⇧⌘J)',
-      },
     ],
   },
   {
@@ -123,6 +117,14 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
     label: 'Chess',
     description: 'FIDE × IDE · Nocturne Parlor, Glicko-2 pools & Order of Six',
     matches: ['chess'],
+  },
+  {
+    kind: 'link',
+    key: 'download',
+    href: '/code',
+    label: 'Download',
+    description: 'Download MEOW/ACC for macOS (Apple Silicon) · IDE + Chess',
+    matches: ['code', 'releases'],
   },
   {
     kind: 'link',
@@ -331,6 +333,22 @@ export function StudioHeader({
                       style={{ flexShrink: 0 }}
                     >
                       <path d="M8 0.75L9.75 6.25L15.25 8L9.75 9.75L8 15.25L6.25 9.75L0.75 8L6.25 6.25L8 0.75Z" />
+                    </svg>
+                  )}
+                  {node.key === 'download' && (
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      style={{ flexShrink: 0 }}
+                    >
+                      <path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.75 13h10.5" />
                     </svg>
                   )}
                   <span>{node.label}</span>

@@ -19,10 +19,11 @@ import {
 } from './marketTypes';
 
 const WATCHLIST_STORAGE_KEY = 'meowacc.terminal.watchlist.v1';
-const SNAPSHOT_SESSION_KEY = 'meowacc.market.snapshot.v1';
-const SIGNALS_SESSION_KEY = 'meowacc.market.signals.v1';
-const SNAPSHOTS_AUDIT_SESSION_KEY = 'meowacc.market.audit.v1';
+const SNAPSHOT_SESSION_KEY = 'meowacc.market.snapshot.v2';
+const SIGNALS_SESSION_KEY = 'meowacc.market.signals.v2';
+const SNAPSHOTS_AUDIT_SESSION_KEY = 'meowacc.market.audit.v2';
 const REVALIDATE_TTL_MS = 15_000;
+const SESSION_CACHE_TTL_MS = 60_000;
 
 export interface MarketSignalRecord {
   id: string;
@@ -107,21 +108,37 @@ function readStoredWatchlist(): string[] {
   }
 }
 
-function readSessionJson<T>(key: string): T | null {
+interface SessionCacheEnvelope<T> {
+  savedAtMs: number;
+  data: T;
+}
+
+function readSessionJson<T>(key: string, maxAgeMs = SESSION_CACHE_TTL_MS): T | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw) as Partial<SessionCacheEnvelope<T>>;
+    if (
+      typeof parsed?.savedAtMs !== 'number' ||
+      !Number.isFinite(parsed.savedAtMs) ||
+      Date.now() - parsed.savedAtMs > maxAgeMs ||
+      parsed.data === undefined
+    ) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    return parsed.data;
   } catch {
     return null;
   }
 }
 
-function writeSessionJson(key: string, value: unknown): void {
+function writeSessionJson<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.setItem(key, JSON.stringify(value));
+    const envelope: SessionCacheEnvelope<T> = { savedAtMs: Date.now(), data: value };
+    window.sessionStorage.setItem(key, JSON.stringify(envelope));
   } catch {
     // Ignore storage quota errors
   }
@@ -155,6 +172,7 @@ let inFlightAudit: Promise<void> | null = null;
 
 // Ref-counted shared SSE connection with a 4-second grace window so route switches never reconnect SSE
 let sseRefCount = 0;
+let activeSseWindow: RankingWindow = 'all';
 let sharedEventSource: EventSource | null = null;
 let sseCloseGraceTimer: ReturnType<typeof setTimeout> | null = null;
 let sseDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -400,6 +418,9 @@ function retainSharedSse(): () => void {
         sseDebounceTimer = setTimeout(() => {
           setState((prev) => ({ ...prev, lastLiveFlashMs: Date.now() }));
           void fetchMarketWindow('all', { force: true });
+          if (activeSseWindow !== 'all') {
+            void fetchMarketWindow(activeSseWindow, { force: true });
+          }
           if (state.signals !== null) void fetchMarketSignals(true);
           if (state.snapshotsAudit !== null) void fetchMarketSnapshotsAudit(true);
         }, 300);
@@ -470,6 +491,7 @@ export function useMarketData(windowFilter: RankingWindow = 'all') {
   const snap = useSyncExternalStore(subscribe, getClientSnapshot, getServerSnapshot);
 
   useEffect(() => {
+    activeSseWindow = windowFilter;
     hydrateFromBrowserStorageOnce();
     void fetchMarketWindow(windowFilter);
   }, [windowFilter]);
@@ -487,12 +509,16 @@ export function useMarketData(windowFilter: RankingWindow = 'all') {
   }, [hasLiveData]);
 
   const data = useMemo<MarketSnapshotResponse>(() => {
-    if (activeLive && (activeLive.schedule?.observed_turns ?? 0) > 0) return activeLive;
+    // Respect exact windowed live API responses (e.g. 0 turns in 24h) instead of silently
+    // substituting all-time totals under a 24h/7d/30d tab.
+    if (activeLive && (windowFilter !== 'all' || (activeLive.schedule?.observed_turns ?? 0) > 0)) {
+      return activeLive;
+    }
     if (fallbackLive && (fallbackLive.schedule?.observed_turns ?? 0) > 0) return fallbackLive;
     if (snap.shardSnapshot) return snap.shardSnapshot;
     if (activeLive) return activeLive;
     return SERVER_EMPTY_SNAPSHOT;
-  }, [activeLive, fallbackLive, snap.shardSnapshot]);
+  }, [activeLive, fallbackLive, snap.shardSnapshot, windowFilter]);
 
   const isWindowPending = Boolean(snap.pendingByWindow[windowFilter]) && !activeLive;
   const loading = !snap.hasHydratedClient && data === SERVER_EMPTY_SNAPSHOT;

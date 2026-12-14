@@ -111,6 +111,7 @@ fn make_turn(
         tokens: TokenAndCacheMetrics {
             prompt_tokens: 18_000,
             cached_prompt_tokens: 12_000,
+            cache_creation_tokens: 0,
             completion_tokens: 1_200,
             reasoning_tokens: 0,
             tokens_exact: true,

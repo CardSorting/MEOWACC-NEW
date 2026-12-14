@@ -171,13 +171,35 @@ pub struct MarketGlobalPulse {
     pub observed_venues: usize,
     pub observed_providers: usize,
     pub factory_providers_count: usize,
+    #[serde(default)]
+    pub registered_providers_count: usize,
     pub total_verified_token_cap: u64,
     pub total_raw_token_volume: u64,
+    #[serde(default)]
+    pub total_prompt_tokens: u64,
+    #[serde(default)]
+    pub total_cached_prompt_tokens: u64,
+    #[serde(default)]
+    pub total_completion_tokens: u64,
+    #[serde(default)]
+    pub total_reasoning_tokens: u64,
     pub total_turns: u64,
     pub total_completed_turns: u64,
+    #[serde(default)]
+    pub total_verified_shipped_turns: u64,
     pub total_verified_lines: u64,
     pub blended_ship_rate_pct: f64,
     pub blended_cache_hit_pct: f64,
+    #[serde(default)]
+    pub exact_cache_hit_pct: Option<f64>,
+    #[serde(default)]
+    pub exact_token_metering_rate_pct: f64,
+    #[serde(default)]
+    pub last_event_at_ms: Option<u64>,
+    #[serde(default)]
+    pub observed_harnesses_count: usize,
+    #[serde(default)]
+    pub native_heav3ns_turns: u64,
     pub median_turn_ms: u64,
     pub p95_turn_ms: u64,
     pub total_metered_usd: f64,
@@ -241,6 +263,8 @@ pub struct ModelVenueMarket {
     pub sample_confidence: f64,
     pub turns: u64,
     pub completed_turns: u64,
+    #[serde(default)]
+    pub verified_shipped_turns: u64,
 
     pub verified_token_cap: u64,
     pub verified_cap_share_pct: f64,
@@ -252,6 +276,8 @@ pub struct ModelVenueMarket {
     pub completion_tokens: u64,
     pub reasoning_tokens: u64,
     pub kv_cache_hit_rate: f64,
+    #[serde(default)]
+    pub exact_kv_cache_hit_rate: Option<f64>,
     pub kv_prefix_stability_rate: f64,
     pub exact_token_metering_rate: f64,
 
@@ -259,6 +285,10 @@ pub struct ModelVenueMarket {
     pub cost_per_run_usd: Option<f64>,
     pub effective_cost_per_1m_tok_usd: Option<f64>,
     pub failure_waste_tax_pct: Option<f64>,
+    #[serde(default)]
+    pub metered_usd_total: f64,
+    #[serde(default)]
+    pub metered_waste_usd_total: f64,
     pub billing_mode: String,
     pub billing_badge: String,
     pub efficiency_quadrant: EfficiencyQuadrant,
@@ -314,6 +344,8 @@ pub struct CanonicalModelAsset {
     pub sample_confidence: f64,
     pub turns: u64,
     pub completed_turns: u64,
+    #[serde(default)]
+    pub verified_shipped_turns: u64,
 
     pub verified_token_cap: u64,
     pub verified_cap_share_pct: f64,
@@ -325,12 +357,18 @@ pub struct CanonicalModelAsset {
     pub completion_tokens: u64,
     pub reasoning_tokens: u64,
     pub kv_cache_hit_rate: f64,
+    #[serde(default)]
+    pub exact_kv_cache_hit_rate: Option<f64>,
     pub kv_prefix_stability_rate: f64,
     pub exact_token_metering_rate: f64,
 
     pub best_unit_ship_cost_usd: Option<f64>,
     pub effective_cost_per_1m_tok_usd: Option<f64>,
     pub failure_waste_tax_pct: Option<f64>,
+    #[serde(default)]
+    pub metered_usd_total: f64,
+    #[serde(default)]
+    pub metered_waste_usd_total: f64,
     pub billing_mode: String,
     pub billing_badge: String,
     pub efficiency_quadrant: EfficiencyQuadrant,
@@ -381,6 +419,8 @@ pub struct ProviderExchangeEntry {
     pub verified_ship_rate: f64,
     pub turns: u64,
     pub completed_turns: u64,
+    #[serde(default)]
+    pub verified_shipped_turns: u64,
     pub active_models_count: usize,
     pub catalog_models_count: usize,
 
@@ -394,6 +434,8 @@ pub struct ProviderExchangeEntry {
     pub median_p50_ms: u64,
     pub median_ttft_ms: u64,
     pub metered_usd_total: f64,
+    #[serde(default)]
+    pub metered_waste_usd_total: f64,
     pub failure_waste_tax_pct: Option<f64>,
 
     pub sparkline_7d: Vec<f64>,

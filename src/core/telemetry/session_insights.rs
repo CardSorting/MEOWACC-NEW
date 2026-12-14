@@ -1048,6 +1048,7 @@ impl StudioService {
             tokens: TokenAndCacheMetrics {
                 prompt_tokens: req.prompt_tokens,
                 cached_prompt_tokens: req.cached_prompt_tokens.min(req.prompt_tokens),
+                cache_creation_tokens: 0,
                 completion_tokens: req.completion_tokens,
                 reasoning_tokens: req.reasoning_tokens,
                 tokens_exact: true,
