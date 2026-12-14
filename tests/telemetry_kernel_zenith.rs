@@ -4493,6 +4493,9 @@ fn pass2_exact_token_volume_pct_categories_protocols_harnesses_and_u16_enrichmen
     e1.tokens.tokens_exact = true;
     e1.tokens.estimated_usd = Some(1.00);
     e1.execution.duration_ms = 1_000;
+    e1.execution.llm_wait_ms = 800;
+    e1.execution.tool_exec_ms = 100;
+    e1.execution.cas_ms = 50;
 
     let mut e2 = sample_event("p2-b1", now_ms - 40_000, "openai", "gpt-5.2", true);
     e2.tokens.prompt_tokens = 99_000;
@@ -4501,6 +4504,9 @@ fn pass2_exact_token_volume_pct_categories_protocols_harnesses_and_u16_enrichmen
     e2.tokens.tokens_exact = true;
     e2.tokens.estimated_usd = Some(0.50);
     e2.execution.duration_ms = 9_000;
+    e2.execution.llm_wait_ms = 8_000;
+    e2.execution.tool_exec_ms = 500;
+    e2.execution.cas_ms = 100;
 
     let mut e3 = sample_event("p2-b2", now_ms - 30_000, "openai", "gpt-5.2", true);
     e3.tokens.prompt_tokens = 99_000;
@@ -4509,15 +4515,24 @@ fn pass2_exact_token_volume_pct_categories_protocols_harnesses_and_u16_enrichmen
     e3.tokens.tokens_exact = true;
     e3.tokens.estimated_usd = Some(0.50);
     e3.execution.duration_ms = 9_500;
+    e3.execution.llm_wait_ms = 8_500;
+    e3.execution.tool_exec_ms = 500;
+    e3.execution.cas_ms = 100;
 
     let mut e_zero_fail = sample_event("p2-zf", now_ms - 20_000, "openai", "gpt-5.4", false);
     e_zero_fail.execution.outcome = TurnOutcome::Failed;
     e_zero_fail.tokens.prompt_tokens = 0;
     e_zero_fail.tokens.cached_prompt_tokens = 0;
     e_zero_fail.tokens.completion_tokens = 0;
+    e_zero_fail.tokens.reasoning_tokens = 0;
     e_zero_fail.tokens.tokens_exact = false;
     e_zero_fail.tokens.estimated_usd = Some(0.0);
     e_zero_fail.execution.duration_ms = 500;
+    e_zero_fail.execution.ttft_ms = None;
+    e_zero_fail.execution.llm_wait_ms = 400;
+    e_zero_fail.execution.tool_exec_ms = 0;
+    e_zero_fail.execution.cas_ms = 0;
+    e_zero_fail.execution.approval_wait_ms = 0;
 
     let mut e_ci_fail = sample_event("p2-cf", now_ms - 10_000, "openai", "gpt-5.4", true);
     e_ci_fail.execution.outcome = TurnOutcome::Completed;
@@ -4529,6 +4544,9 @@ fn pass2_exact_token_volume_pct_categories_protocols_harnesses_and_u16_enrichmen
     e_ci_fail.tokens.tokens_exact = true;
     e_ci_fail.tokens.estimated_usd = Some(0.25);
     e_ci_fail.execution.duration_ms = 2_000;
+    e_ci_fail.execution.llm_wait_ms = 1_500;
+    e_ci_fail.execution.tool_exec_ms = 200;
+    e_ci_fail.execution.cas_ms = 50;
 
     let ingest = kernel.ingest_batch(vec![e1, e2, e3, e_zero_fail, e_ci_fail]);
     assert_eq!(ingest.accepted, 5);
