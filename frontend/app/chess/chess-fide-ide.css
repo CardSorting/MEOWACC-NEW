@@ -546,6 +546,87 @@
   font-size: 12px;
 }
 
+/* Official Anime Launch PV Theater */
+.cw-pv-frame {
+  overflow: hidden;
+  padding: 14px;
+}
+
+.cw-pv-viewport {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #05040b;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(232, 201, 135, 0.28);
+}
+
+.cw-pv-video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  background: #05040b;
+}
+
+.cw-pv-play-overlay {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: radial-gradient(circle at center, rgba(7, 6, 15, 0.25), rgba(7, 6, 15, 0.62) 85%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  cursor: pointer;
+  color: #fffdf7;
+  transition: background-color 180ms ease;
+}
+
+.cw-pv-play-overlay:hover {
+  background: radial-gradient(circle at center, rgba(7, 6, 15, 0.14), rgba(7, 6, 15, 0.50) 85%);
+}
+
+.cw-pv-play-btn {
+  width: 74px;
+  height: 74px;
+  border-radius: 999px;
+  background: var(--cw-gold);
+  color: #141022;
+  display: grid;
+  place-items: center;
+  padding-left: 4px;
+  box-shadow: 0 0 36px rgba(232, 201, 135, 0.55);
+  transition: transform 180ms ease;
+}
+
+.cw-pv-play-overlay:hover .cw-pv-play-btn {
+  transform: scale(1.07);
+}
+
+.cw-pv-play-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(7, 6, 15, 0.86);
+  border: 1px solid var(--cw-gold-soft);
+  color: var(--cw-gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.cw-pv-chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 @media (max-width: 960px) {
   .cw-worldmap-grid,
   .cw-lab-grid,

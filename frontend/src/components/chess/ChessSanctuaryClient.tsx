@@ -18,6 +18,7 @@ import { PoolTempoIcon, RarityStars } from './ChessEmblems';
 import { ChessFaqSection } from './ChessFaqSection';
 import { ChessGameFlowStage } from './ChessGameFlowStage';
 import { ChessInteractiveBoardLab } from './ChessInteractiveBoardLab';
+import { ChessLaunchTrailerSection } from './ChessLaunchTrailerSection';
 import { ChessWorldShell } from './ChessWorldShell';
 import { FideIdeCollisionHero } from './FideIdeCollisionHero';
 import { GlickoObservatorySimulator } from './GlickoObservatorySimulator';
@@ -76,6 +77,9 @@ export function ChessSanctuaryClient() {
     <ChessWorldShell active="sanctuary">
       {/* ACT I & II — THE MISSING LETTER (IDE -> FIDE) & TWO WORLDS, ONE ARENA */}
       <FideIdeCollisionHero featuredId={featuredId} onSelectFeatured={setFeaturedId} />
+
+      {/* OFFICIAL ANIME LAUNCH PV THEATER */}
+      <ChessLaunchTrailerSection />
 
       {/* ACT III — ENTER THE NOCTURNE PARLOR (CONNECTED WORLD MAP) */}
       <NocturneWorldMap overview={overview} />

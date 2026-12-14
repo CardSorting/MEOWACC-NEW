@@ -188,6 +188,8 @@ export function FideIdeCollisionHero({
             </div>
 
             <div className="cw-quick-jump" aria-label="Jump to section on this page">
+              <a href="#launch-pv">Anime PV (0:32)</a>
+              <span aria-hidden="true">·</span>
               <a href="#world-map">World Map</a>
               <span aria-hidden="true">·</span>
               <a href="#game-flow">Clock Demo</a>
