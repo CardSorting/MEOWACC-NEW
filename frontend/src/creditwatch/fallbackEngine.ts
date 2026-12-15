@@ -587,9 +587,9 @@ function evaluateExchangeLocally(
     Math.min(
       100,
       96 -
-        Math.min(46, Math.max(0, tr - 1.6) * 11.5) -
-        Math.min(34, Math.max(0, cv - 0.18) * 48) -
-        (weightedP95 > 12000 ? 9 : weightedP95 > 6000 ? 4 : 0) -
+        Math.min(46, Math.max(0, tr - 1.8) * 11.0) -
+        Math.min(34, Math.max(0, cv - 0.22) * 46) -
+        (weightedP95 > 30000 ? 14 : weightedP95 > 18000 ? 8 : weightedP95 > 10000 ? 3 : 0) -
         p2ExtDrag,
     ),
   );
@@ -598,15 +598,16 @@ function evaluateExchangeLocally(
     (s, e) => s + severityWeight(e.severity),
     0,
   );
-  const concPenalty = ex.active_models_count <= 1 && turns >= 25 ? 14 : 0;
+  const concPenalty =
+    ex.active_models_count <= 1 && ex.catalog_models_count >= 2 && turns >= 25 ? 4 : 0;
   const p3Score = Math.max(
     0,
     Math.min(
       100,
-      54 +
+      56 +
         prefixStability * 26 +
         Math.min(14, ex.avg_kv_cache_hit_rate * 16) +
-        (buckets >= 2 ? 4 : 0) -
+        (buckets >= 4 ? 8 : buckets >= 2 ? 4 : 0) -
         concPenalty -
         p3ExtDrag,
     ),
@@ -616,17 +617,25 @@ function evaluateExchangeLocally(
   const p4ExtDrag = p4Ext.reduce((s, e) => s + severityWeight(e.severity), 0);
   const hasMaterialPricing = p4Ext.some((e) => ['high', 'critical'].includes(e.severity));
   const wasteTax = ex.failure_waste_tax_pct ?? 0;
+  const isUnmeteredCloud = !ex.is_local && (ex.metered_usd_total ?? 0) <= 0.0001;
   const p4Score = ex.is_local
     ? Math.max(0, Math.min(100, 86 + exactMetering * 8 - p4ExtDrag))
-    : Math.max(
-        0,
-        Math.min(100, 56 + exactMetering * 34 - Math.min(30, wasteTax * 0.75) - p4ExtDrag),
-      );
+    : isUnmeteredCloud
+      ? Math.max(0, Math.min(82, 54 + exactMetering * 26 - p4ExtDrag))
+      : Math.max(
+          0,
+          Math.min(100, 56 + exactMetering * 34 - Math.min(30, wasteTax * 0.75) - p4ExtDrag),
+        );
 
   const p5Ext = extFor('platform_governance');
   const p5ExtDrag = p5Ext.reduce((s, e) => s + severityWeight(e.severity), 0);
   const hasGovBreach = p5Ext.some((e) => ['high', 'critical'].includes(e.severity));
-  const p5Score = Math.max(0, Math.min(100, 82 - p5ExtDrag));
+  // Earn governance standing strictly from observed wire fidelity & delivery stability;
+  // never award free points for documentation links.
+  const p5Score = Math.max(
+    0,
+    Math.min(100, 56 + exactMetering * 12 + ex.verified_ship_rate * 12 - p5ExtDrag),
+  );
 
   let rawPenalty = 0;
   const drivers: string[] = [];
@@ -719,6 +728,7 @@ function evaluateExchangeLocally(
           ? 'positive'
           : 'stable';
 
+  const verifiedShipped = ex.verified_shipped_turns ?? ex.completed_turns;
   const pillars: PillarAssessment[] = [
     {
       pillar: 'operational_reliability',
@@ -730,7 +740,7 @@ function evaluateExchangeLocally(
       contextual_role: 'Primary Structural Floor',
       summary: `Sustained ${(ex.verified_ship_rate * 100).toFixed(1)}% verified completion across ${turns} turns.`,
       key_observations: [
-        `Verified ship rate: ${(ex.verified_ship_rate * 100).toFixed(1)}% (${ex.completed_turns}/${turns} turns).`,
+        `Verified ship rate: ${(ex.verified_ship_rate * 100).toFixed(1)}% (${verifiedShipped}/${turns} turns).`,
       ],
       limitations: buckets < 3 ? ['Limited longitudinal bucket depth.'] : [],
       evidence: [
@@ -739,7 +749,7 @@ function evaluateExchangeLocally(
           pillar: 'operational_reliability',
           label: 'Verified Ship Rate',
           value: `${(ex.verified_ship_rate * 100).toFixed(1)}%`,
-          detail: `${ex.completed_turns} completed / ${turns} total turns.`,
+          detail: `${verifiedShipped} verified shipped / ${turns} total turns.`,
           observed_at_ms: nowMs,
         },
       ],

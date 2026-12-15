@@ -48,6 +48,7 @@ const MAX_TRIGGERS: usize = 20;
 #[derive(Debug, Clone)]
 struct CachedOverview {
     telemetry_revision: u64,
+    telemetry_mutation_seq: u64,
     telemetry_turns: u64,
     telemetry_last_ingest_ms: Option<u64>,
     mutation_seq: u64,
@@ -81,9 +82,10 @@ impl CreditWatchService {
 
     pub fn etag_seed(&self, route: &str) -> String {
         let sched = self.telemetry.schedule_metadata();
+        let tmseq = self.telemetry.mutation_seq();
         let mseq = self.mutation_seq.load(Ordering::Acquire);
         format!(
-            "{CREDITWATCH_SCHEMA_V1}:{route}:m{mseq}:r{}:t{}:i{}",
+            "{CREDITWATCH_SCHEMA_V1}:{route}:m{mseq}:tm{tmseq}:r{}:t{}:i{}",
             sched.revision,
             sched.observed_turns,
             sched.last_ingest_at_ms.unwrap_or(0)
@@ -484,11 +486,13 @@ impl CreditWatchService {
 
     pub fn overview(&self) -> CreditWatchOverviewResponse {
         let sched = self.telemetry.schedule_metadata();
+        let tmseq = self.telemetry.mutation_seq();
         let mseq = self.mutation_seq.load(Ordering::Acquire);
         {
             let guard = self.overview_cache.read();
             if let Some(ref hit) = *guard {
                 if hit.telemetry_revision == sched.revision
+                    && hit.telemetry_mutation_seq == tmseq
                     && hit.telemetry_turns == sched.observed_turns
                     && hit.telemetry_last_ingest_ms == sched.last_ingest_at_ms
                     && hit.mutation_seq == mseq
@@ -504,11 +508,13 @@ impl CreditWatchService {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         let sched_after = self.telemetry.schedule_metadata();
+        let tmseq_after = self.telemetry.mutation_seq();
         let mseq_after = self.mutation_seq.load(Ordering::Acquire);
         {
             let guard = self.overview_cache.read();
             if let Some(ref hit) = *guard {
                 if hit.telemetry_revision == sched_after.revision
+                    && hit.telemetry_mutation_seq == tmseq_after
                     && hit.telemetry_turns == sched_after.observed_turns
                     && hit.telemetry_last_ingest_ms == sched_after.last_ingest_at_ms
                     && hit.mutation_seq == mseq_after
@@ -677,9 +683,11 @@ impl CreditWatchService {
         };
 
         let final_sched = self.telemetry.schedule_metadata();
+        let final_tmseq = self.telemetry.mutation_seq();
         let final_mseq = self.mutation_seq.load(Ordering::Acquire);
         *self.overview_cache.write() = Some(CachedOverview {
             telemetry_revision: final_sched.revision,
+            telemetry_mutation_seq: final_tmseq,
             telemetry_turns: final_sched.observed_turns,
             telemetry_last_ingest_ms: final_sched.last_ingest_at_ms,
             mutation_seq: final_mseq,

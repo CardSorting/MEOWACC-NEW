@@ -232,17 +232,44 @@ pub fn build_rating_action_report(
         },
         PublicationParagraph {
             heading: "4. Pillar II — Execution Consistency & Tail-Latency Regime".to_string(),
-            body: format!(
-                "Execution Consistency is assessed as {} (diagnostic indicator: {}). Observed wall-clock latency distribution stands at p50 {}ms, p95 {}ms, and p99 {}ms (TTFT p50 {}ms), yielding a p95/p50 tail expansion ratio of {} and a cross-bucket latency coefficient of variation of {}. CreditWatch emphasizes execution predictability over headline median speed: sustained narrow tail envelopes protect engineering workflows far more reliably than erratic sub-second bursts punctuated by multi-second stalls.",
-                p2.band.label(),
-                p2.signal_score.map(|s| format!("{s:.1}/100")).unwrap_or_else(|| "Unassessed".to_string()),
-                t.p50_ms,
-                t.p95_ms,
-                t.p99_ms,
-                t.ttft_p50_ms,
-                t.tail_ratio.map(|r| format!("{r:.2}x")).unwrap_or_else(|| "N/A".to_string()),
-                t.bucket_latency_cv.map(|c| format!("{c:.2}")).unwrap_or_else(|| "N/A".to_string()),
-            ),
+            body: {
+                let speed_clause = if let (Some(p50_us), Some(p95_us), true) =
+                    (t.tpot_p50_us, t.tpot_p95_us, t.tpot_sample_count >= 3)
+                {
+                    let p50_tps = 1_000_000.0 / (p50_us.max(1) as f64);
+                    let p95_tps = 1_000_000.0 / (p95_us.max(1) as f64);
+                    format!(
+                        "Workload-normalized decode throughput stands at p50 {:.1} tok/s ({:.1}ms/tok) and p95 {:.1} tok/s ({:.1}ms/tok) across {} completed generation turns (E2E turn wall-clock p50 {}ms / p95 {}ms; TTFT p50 {}ms)",
+                        p50_tps,
+                        (p50_us as f64) / 1_000.0,
+                        p95_tps,
+                        (p95_us as f64) / 1_000.0,
+                        t.tpot_sample_count,
+                        t.p50_ms,
+                        t.p95_ms,
+                        t.ttft_p50_ms
+                    )
+                } else {
+                    format!(
+                        "Harness-isolated per-round provider wait stands at p50 {}ms, p95 {}ms, and p99 {}ms across {} active inference turns (E2E turn wall-clock p50 {}ms / p95 {}ms; TTFT p50 {}ms)",
+                        t.provider_round_p50_ms,
+                        t.provider_round_p95_ms,
+                        t.provider_round_p99_ms,
+                        t.inference_turns,
+                        t.p50_ms,
+                        t.p95_ms,
+                        t.ttft_p50_ms
+                    )
+                };
+                format!(
+                    "Execution Consistency is assessed as {} (diagnostic indicator: {}). {}, yielding a p95/p50 tail expansion ratio of {} and a cross-bucket latency coefficient of variation of {}. CreditWatch emphasizes execution predictability over headline median speed: sustained narrow tail envelopes protect engineering workflows far more reliably than erratic sub-second bursts punctuated by multi-second stalls.",
+                    p2.band.label(),
+                    p2.signal_score.map(|s| format!("{s:.1}/100")).unwrap_or_else(|| "Unassessed".to_string()),
+                    speed_clause,
+                    t.tail_ratio.map(|r| format!("{r:.2}x")).unwrap_or_else(|| "N/A".to_string()),
+                    t.bucket_latency_cv.map(|c| format!("{c:.2}")).unwrap_or_else(|| "N/A".to_string()),
+                )
+            },
             origin: EvidenceOrigin::DerivedIndicator,
         },
         PublicationParagraph {

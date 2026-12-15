@@ -767,3 +767,75 @@ test("worker does not poison MANIFEST_CACHE KV with empty observed_turns=0 cold-
   assert.equal(r3.headers.get("x-market-cache"), "HIT");
   assert.equal(calls, 2);
 });
+
+test("handleCreditWatchEdgeRequest never caches cold-boot observed_turns_total=0 overview in KV", async () => {
+  const mod = await import("../src/worker.ts");
+  const worker = mod.default;
+  const kvStore = new Map();
+  let calls = 0;
+  const env = {
+    MANIFEST_CACHE: {
+      async get(key) {
+        return kvStore.get(key) ?? null;
+      },
+      async put(key, val) {
+        kvStore.set(key, val);
+      },
+      async delete(key) {
+        kvStore.delete(key);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: (n) => n,
+      get: () => ({
+        async fetch() {
+          calls += 1;
+          const observedTurns = calls === 1 ? 0 : 69;
+          return new Response(
+            JSON.stringify({
+              schema: "meowacc.creditwatch/v1",
+              observed_turns_total: observedTurns,
+              registry: [],
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json; charset=utf-8",
+                etag: `"cw-etag-${observedTurns}"`,
+              },
+            }
+          );
+        },
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+
+  // Call 1 returns cold-boot observed_turns_total=0 -> MUST bypass KV
+  const r1 = await worker.fetch(
+    new Request("https://meowacc.com/api/creditwatch/v1/overview"),
+    env
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-creditwatch-cache"), "BYPASS-EMPTY");
+  assert.equal(r1.headers.get("cache-control"), "no-store");
+  assert.equal(calls, 1);
+
+  // Call 2 hits container immediately and caches hydrated 69-turn overview
+  const r2 = await worker.fetch(
+    new Request("https://meowacc.com/api/creditwatch/v1/overview"),
+    env
+  );
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("x-creditwatch-cache"), "MISS");
+  assert.equal(calls, 2);
+
+  // Call 3 serves hydrated 69-turn overview from edge KV
+  const r3 = await worker.fetch(
+    new Request("https://meowacc.com/api/creditwatch/v1/overview"),
+    env
+  );
+  assert.equal(r3.status, 200);
+  assert.equal(r3.headers.get("x-creditwatch-cache"), "HIT");
+  assert.equal(calls, 2);
+});

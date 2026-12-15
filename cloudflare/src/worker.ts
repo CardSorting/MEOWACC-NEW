@@ -866,6 +866,42 @@ async function purgeCreditWatchEdgeCache(kv?: KVNamespaceLike): Promise<void> {
   await kv.put(CREDITWATCH_EPOCH_KEY, nextEpoch, { expirationTtl: 86_400 }).catch(() => {});
 }
 
+function shouldCacheCreditWatchEdgeBody(pathname: string, body: string): boolean {
+  // Always allow static methodology spec and SVG badges to cache normally.
+  if (
+    pathname === "/api/creditwatch/v1/methodology" ||
+    pathname.startsWith("/api/creditwatch/v1/badge/")
+  ) {
+    return true;
+  }
+  try {
+    const parsed = JSON.parse(body) as {
+      observed_turns_total?: number;
+      observed_turns?: number;
+      peers?: unknown[];
+    };
+    // Guard against cold-boot KV poisoning: never cache an unhydrated CreditWatch
+    // overview or comparative report while the container has 0 observed turns.
+    if (
+      pathname === "/api/creditwatch/v1/overview" &&
+      typeof parsed.observed_turns_total === "number" &&
+      parsed.observed_turns_total === 0
+    ) {
+      return false;
+    }
+    if (
+      pathname === "/api/creditwatch/v1/comparative" &&
+      Array.isArray(parsed.peers) &&
+      parsed.peers.length === 0
+    ) {
+      return false;
+    }
+  } catch {
+    // Non-JSON body falls through safely
+  }
+  return true;
+}
+
 async function handleCreditWatchEdgeRequest(
   request: Request,
   url: URL,
@@ -902,27 +938,29 @@ async function handleCreditWatchEdgeRequest(
         // Legacy raw string cache entry
       }
 
-      const inm = normalizeEtagValue(request.headers.get("if-none-match"));
-      if (etag && inm && inm === normalizeEtagValue(etag)) {
-        return new Response(null, {
-          status: 304,
-          headers: {
-            etag,
-            "cache-control": cacheControl,
-            "x-creditwatch-cache": "HIT",
-            "x-meowacc-schema": "meowacc.creditwatch/v1",
-          },
-        });
-      }
+      if (shouldCacheCreditWatchEdgeBody(url.pathname, body)) {
+        const inm = normalizeEtagValue(request.headers.get("if-none-match"));
+        if (etag && inm && inm === normalizeEtagValue(etag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              etag,
+              "cache-control": cacheControl,
+              "x-creditwatch-cache": "HIT",
+              "x-meowacc-schema": "meowacc.creditwatch/v1",
+            },
+          });
+        }
 
-      const hdrs = new Headers({
-        "content-type": contentType,
-        "cache-control": cacheControl,
-        "x-creditwatch-cache": "HIT",
-        "x-meowacc-schema": "meowacc.creditwatch/v1",
-      });
-      if (etag) hdrs.set("etag", etag);
-      return new Response(body, { status: 200, headers: hdrs });
+        const hdrs = new Headers({
+          "content-type": contentType,
+          "cache-control": cacheControl,
+          "x-creditwatch-cache": "HIT",
+          "x-meowacc-schema": "meowacc.creditwatch/v1",
+        });
+        if (etag) hdrs.set("etag", etag);
+        return new Response(body, { status: 200, headers: hdrs });
+      }
     }
   }
 
@@ -942,14 +980,21 @@ async function handleCreditWatchEdgeRequest(
     const contentType =
       upstream.headers.get("content-type") ??
       (isBadge ? "image/svg+xml; charset=utf-8" : "application/json; charset=utf-8");
-    if (body.length > 0 && body.length <= 2_000_000) {
+    const cacheable =
+      body.length > 0 &&
+      body.length <= 2_000_000 &&
+      shouldCacheCreditWatchEdgeBody(url.pathname, body);
+    if (cacheable) {
       const envelope: CachedMarketEnvelope = { body, etag, contentType };
       await env.MANIFEST_CACHE.put(cacheKey, JSON.stringify(envelope), {
         expirationTtl: isBadge || isMethodology ? 60 : 20,
       }).catch(() => {});
     }
     const hdrs = new Headers(upstream.headers);
-    hdrs.set("x-creditwatch-cache", "MISS");
+    hdrs.set("x-creditwatch-cache", cacheable ? "MISS" : "BYPASS-EMPTY");
+    if (!cacheable) {
+      hdrs.set("cache-control", "no-store");
+    }
     return new Response(body, { status: 200, headers: hdrs });
   }
   const hdrs = new Headers(upstream.headers);

@@ -24,6 +24,9 @@ pub struct ProviderTelemetryEvidence {
     pub rolled_back_turns: u64,
     pub deferred_turns: u64,
     pub verified_ship_rate: f64,
+    /// Provider delivery rate excluding user-initiated cancellations:
+    /// `completed_turns / (turns - cancelled_turns).max(1)`.
+    pub provider_delivery_rate: f64,
     pub total_retries: u64,
     pub retry_rate: f64,
     pub tool_calls: u64,
@@ -31,6 +34,18 @@ pub struct ProviderTelemetryEvidence {
     pub p50_ms: u64,
     pub p95_ms: u64,
     pub p99_ms: u64,
+    /// Harness-isolated per-round provider wait latency (strips tool exec, CAS, approval wait,
+    /// and 0-token pre-inference aborts) so multi-round agent loops are fairly comparable.
+    pub provider_round_p50_ms: u64,
+    pub provider_round_p95_ms: u64,
+    pub provider_round_p99_ms: u64,
+    /// Workload-invariant output decode latency in microseconds per output token (TPOT),
+    /// measured across completed generation turns (>= 50 completion tokens) so a 12,000-token
+    /// refactor is never mistaken for a latency spike relative to a 300-token reply.
+    pub tpot_p50_us: Option<u64>,
+    pub tpot_p95_us: Option<u64>,
+    pub tpot_sample_count: u64,
+    pub inference_turns: u64,
     pub ttft_p50_ms: u64,
     pub ttft_p95_ms: u64,
     pub tail_ratio: Option<f64>,
@@ -114,9 +129,11 @@ pub struct AlgorithmicProviderAssessment {
 #[derive(Default)]
 struct BucketStats {
     turns: u64,
+    non_cancelled_turns: u64,
     completed: u64,
     failed: u64,
-    durations: Vec<u64>,
+    provider_round_ms: Vec<u64>,
+    tpot_us: Vec<u64>,
 }
 
 fn percentile_u64(sorted: &[u64], pct: f64) -> u64 {
@@ -160,12 +177,12 @@ pub fn build_methodology_spec() -> MethodologySpec {
             pillar: PillarId::OperationalReliability,
             numeral: "I".to_string(),
             title: "Operational Reliability".to_string(),
-            mandate: "Evaluates historical delivery completion, incident frequency and severity, retry overhead, failure clustering, and verified recovery across observation periods.".to_string(),
+            mandate: "Evaluates historical provider delivery completion (separating user cancellations from provider faults), incident frequency, retry overhead, failure clustering, and turn-weighted recovery across observation periods.".to_string(),
             indicators: vec![
-                "Observed verified turn completion and ship rate".to_string(),
-                "Hard failure, cancellation, and transactional rollback density".to_string(),
-                "Retry amplification per turn and degraded bucket duration".to_string(),
-                "Post-incident recovery trajectory across chronological buckets".to_string(),
+                "Observed provider delivery rate (excluding user-initiated cancellations) and raw verified ship rate".to_string(),
+                "Hard failure, CI-gate rejection, and transactional rollback density".to_string(),
+                "Upstream HTTP 5xx/timeout/failover incidence, retry amplification, and multi-turn degraded bucket density".to_string(),
+                "Turn-weighted post-incident recovery trajectory across chronological buckets".to_string(),
             ],
             interaction_rule: "Acts as a primary structural floor: Impaired Operational Reliability (<36) caps creditworthiness at C/D regardless of cheap pricing or fast median latency.".to_string(),
         },
@@ -173,11 +190,11 @@ pub fn build_methodology_spec() -> MethodologySpec {
             pillar: PillarId::ExecutionConsistency,
             numeral: "II".to_string(),
             title: "Execution Consistency".to_string(),
-            mandate: "Assesses full latency distributions, tail-latency ratios (p95/p50 and p99/p50), time-to-first-token stability, and cross-bucket variance under production coding workloads.".to_string(),
+            mandate: "Assesses harness-isolated per-round provider wait latency distributions (stripping local tool builds, CAS snapshots, human approvals, and 0-token aborts), tail-latency ratios (p95/p50), TTFT stability, and cross-bucket variance.".to_string(),
             indicators: vec![
-                "Latency distribution (p50, p95, p99) and tail expansion ratio".to_string(),
-                "Cross-bucket latency coefficient of variation (CV)".to_string(),
-                "TTFT p50/p95 spread under sustained interactive and agentic turns".to_string(),
+                "Per-round provider wait distribution (p50, p95, p99) and tail expansion ratio".to_string(),
+                "Cross-bucket per-round provider latency coefficient of variation (CV)".to_string(),
+                "TTFT p50/p95 spread and multi-round intra-turn jitter on active inference turns".to_string(),
             ],
             interaction_rule: "Interacts non-linearly with Behavioral Risk: fast median speed cannot offset severe tail-latency whipsaws.".to_string(),
         },
@@ -185,35 +202,35 @@ pub fn build_methodology_spec() -> MethodologySpec {
             pillar: PillarId::InfrastructureResilience,
             numeral: "III".to_string(),
             title: "Infrastructure Resilience".to_string(),
-            mandate: "Measures capacity continuity, KV-cache prefix stability, model concentration exposure, multi-tool concurrency endurance, and operational fragility under load.".to_string(),
+            mandate: "Measures capacity continuity, exact KV-cache prefix retention and reuse (cached_prompt_tokens / prompt_tokens), HTTP 429/5xx/failover endurance, and rescue failover reliability under load.".to_string(),
             indicators: vec![
-                "KV-cache prefix stability (Pinned/Stable vs Repinned/Drift)".to_string(),
-                "Active model diversification vs single-model concentration risk".to_string(),
-                "Degradation resilience across multi-round and parallel tool workloads".to_string(),
+                "KV-cache prefix stability (Pinned/Stable vs Repinned/Drift) and exact cached-prompt hit ratio".to_string(),
+                "HTTP 429 throttling, network transport errors, upstream 5xx/timeout faults, and primary failover cascades".to_string(),
+                "Observed fallback rescue credit and multi-bucket continuity under parallel tool workloads".to_string(),
             ],
-            interaction_rule: "Reinforces or constrains the Investment Grade boundary; severe single-model concentration or persistent prefix invalidation caps Prime eligibility.".to_string(),
+            interaction_rule: "Reinforces or constrains the Investment Grade boundary; sustained throttling, primary failover cascades, or persistent prefix invalidation caps Prime eligibility.".to_string(),
         },
         MethodologyPillarSpec {
             pillar: PillarId::CommercialIntegrity,
             numeral: "IV".to_string(),
             title: "Commercial Integrity".to_string(),
-            mandate: "Examines exact token metering discipline, failure waste tax imposed on buyers, billing mode transparency, and documented pricing or SLA discrepancies.".to_string(),
+            mandate: "Examines exact volume-weighted provider token metering discipline, failure waste tax on metered turns, billing transparency (metered vs opaque subscription seats), and documented pricing or SLA discrepancies.".to_string(),
             indicators: vec![
-                "Exact provider-reported token metering rate vs estimated fallback".to_string(),
-                "Failure waste tax (% of spend consumed by non-shipped turns)".to_string(),
+                "Volume-weighted exact provider-reported token metering rate (excluding 0-token pre-inference aborts)".to_string(),
+                "Failure waste tax (% of metered spend consumed by non-shipped turns) and HTTP 402/budget errors".to_string(),
                 "External evidence ledger of pricing discrepancies or billing disputes".to_string(),
             ],
-            interaction_rule: "For Local/Self-Hosted ($0/tok) runtimes, vendor billing counterparty risk is absent and weight shifts to Pillars I–III. Confirmed material pricing discrepancies cap cloud ratings at BB.".to_string(),
+            interaction_rule: "For Local/Self-Hosted ($0/tok) runtimes, vendor billing counterparty risk is absent and weight shifts to Pillars I–III. Unmetered/subscription seats are capped below Prime until metered billing transparency is observed; confirmed material pricing discrepancies cap cloud ratings at BB.".to_string(),
         },
         MethodologyPillarSpec {
             pillar: PillarId::PlatformGovernance,
             numeral: "V".to_string(),
             title: "Platform Governance".to_string(),
-            mandate: "Tracks wire-protocol stability, undocumented breaking API changes, versioning discipline, documentation provenance, and operational communication integrity.".to_string(),
+            mandate: "Tracks concrete harness-observed wire-protocol conformance, tool-call schema reliability, HTTP 400/422 contract faults, HTTP 401/403 authentication integrity, and documented breaking API changes — awarding zero credit for unverified marketing claims or documentation URLs.".to_string(),
             indicators: vec![
-                "Canonical wire dialect stability and schema conformance".to_string(),
-                "Catalog versioning clarity and published reference documentation".to_string(),
-                "External evidence ledger of undocumented breaking changes or silent regressions".to_string(),
+                "Harness-observed wire conformance (exact usage reporting and provider delivery integrity)".to_string(),
+                "Observed tool-call schema success rate (credited only when >= 5 tool calls are observed)".to_string(),
+                "HTTP 400/422 contract/schema errors, HTTP 401/403 auth faults, and external breaking-change notices".to_string(),
             ],
             interaction_rule: "Unannounced breaking API events override strong telemetry by imposing an immediate governance ceiling (<= BBB) and triggering CreditWatch Negative review.".to_string(),
         },
@@ -311,6 +328,7 @@ pub fn aggregate_provider_telemetry(
             rolled_back_turns: 0,
             deferred_turns: 0,
             verified_ship_rate: 0.0,
+            provider_delivery_rate: 0.0,
             total_retries: 0,
             retry_rate: 0.0,
             tool_calls: 0,
@@ -318,6 +336,13 @@ pub fn aggregate_provider_telemetry(
             p50_ms: 0,
             p95_ms: 0,
             p99_ms: 0,
+            provider_round_p50_ms: 0,
+            provider_round_p95_ms: 0,
+            provider_round_p99_ms: 0,
+            tpot_p50_us: None,
+            tpot_p95_us: None,
+            tpot_sample_count: 0,
+            inference_turns: 0,
             ttft_p50_ms: 0,
             ttft_p95_ms: 0,
             tail_ratio: None,
@@ -366,12 +391,19 @@ pub fn aggregate_provider_telemetry(
     let mut tool_calls = 0u64;
     let mut tool_failures = 0u64;
     let mut durations: Vec<u64> = Vec::with_capacity(events.len());
+    let mut provider_round_latencies: Vec<u64> = Vec::with_capacity(events.len());
+    let mut all_provider_round_latencies: Vec<u64> = Vec::with_capacity(events.len());
+    let mut tpot_us_samples: Vec<u64> = Vec::with_capacity(events.len());
+    let mut inference_turns = 0u64;
     let mut ttfts: Vec<u64> = Vec::new();
     let mut model_counts: BTreeMap<String, u64> = BTreeMap::new();
     let mut prompt_total = 0u64;
     let mut cached_total = 0u64;
     let mut stable_prefix_turns = 0u64;
     let mut exact_token_turns = 0u64;
+    let mut turns_with_tokens = 0u64;
+    let mut total_raw_tokens = 0u64;
+    let mut exact_raw_tokens = 0u64;
     let mut metered_usd_total = 0.0f64;
     let mut wasted_usd_total = 0.0f64;
     let mut metered_turns = 0u64;
@@ -429,17 +461,62 @@ pub fn aggregate_provider_telemetry(
             TurnOutcome::Deferred => deferred_turns += 1,
         }
         total_retries = total_retries.saturating_add(ev.dag.retries as u64);
-        for t in &ev.dag.tool_summaries {
-            tool_calls = tool_calls.saturating_add(t.calls as u64);
+        let summary_calls: u64 = ev.dag.tool_summaries.iter().map(|t| t.calls as u64).sum();
+        let summary_fails: u64 = ev
+            .dag
+            .tool_summaries
+            .iter()
+            .map(|t| t.calls.saturating_sub(t.successes) as u64)
+            .sum();
+        if summary_calls > 0 {
+            tool_calls = tool_calls.saturating_add(summary_calls);
+            tool_failures = tool_failures.saturating_add(summary_fails);
+        } else if ev.dag.tools_run > 0 {
+            // Historical HEAV3NS-MICRO receipts record `dag.tools_run` even when per-tool
+            // breakdowns (`tool_summaries`) were not emitted; honor observed tool volume
+            // and attribute any failed shell commands cleanly.
+            let run = ev.dag.tools_run as u64;
+            tool_calls = tool_calls.saturating_add(run);
             tool_failures =
-                tool_failures.saturating_add(t.calls.saturating_sub(t.successes) as u64);
+                tool_failures.saturating_add((ev.safety.commands_failed as u64).min(run));
         }
         if ev.dag.parallel_tool_rounds > 0 {
             parallel_tool_turns += 1;
         }
         durations.push(ev.execution.duration_ms);
+        let timing = ev.resolved_timing();
+        let rounds = ev.execution.llm_rounds.max(1) as u64;
+        let raw_provider_ms = timing
+            .provider_wait_ms
+            .filter(|&ms| ms > 0)
+            .unwrap_or(timing.active_ms);
+        let per_round_ms = (raw_provider_ms / rounds).max(1);
+        all_provider_round_latencies.push(per_round_ms);
+        let turn_raw_tokens = ev
+            .tokens
+            .prompt_tokens
+            .saturating_add(ev.tokens.completion_tokens);
+        let ran_inference = is_completed || turn_raw_tokens > 0;
+        let mut turn_tpot_us: Option<u64> = None;
+        if ran_inference {
+            inference_turns += 1;
+            provider_round_latencies.push(per_round_ms);
+            // Workload-invariant TPOT (microseconds per output token) over completed
+            // generation turns (>= 50 completion tokens) so user-cancelled idle turns
+            // and varying prompt/output sizes never masquerade as latency spikes.
+            if is_completed && ev.tokens.completion_tokens >= 50 && raw_provider_ms > 0 {
+                let ttft_deduct = ev.execution.ttft_ms.unwrap_or(0).min(raw_provider_ms / 2);
+                let decode_ms = raw_provider_ms.saturating_sub(ttft_deduct).max(1);
+                let us_per_tok = ((decode_ms as f64) * 1_000.0
+                    / (ev.tokens.completion_tokens as f64))
+                    .round()
+                    .max(1.0) as u64;
+                tpot_us_samples.push(us_per_tok);
+                turn_tpot_us = Some(us_per_tok);
+            }
+        }
         if let Some(ttft) = ev.execution.ttft_ms {
-            if ttft > 0 {
+            if ttft > 0 && ran_inference {
                 ttfts.push(ttft);
             }
         }
@@ -448,14 +525,22 @@ pub fn aggregate_provider_telemetry(
             .or_insert(0) += 1;
 
         prompt_total = prompt_total.saturating_add(ev.tokens.prompt_tokens);
-        cached_total = cached_total.saturating_add(ev.tokens.cached_prompt_tokens);
+        let clamped_cached = ev.tokens.cached_prompt_tokens.min(ev.tokens.prompt_tokens);
+        cached_total = cached_total.saturating_add(clamped_cached);
         if matches!(
             ev.tokens.prefix_status,
             PrefixStabilityKind::PinnedInitial | PrefixStabilityKind::Stable
         ) {
             stable_prefix_turns += 1;
         }
-        if ev.tokens.tokens_exact {
+        total_raw_tokens = total_raw_tokens.saturating_add(turn_raw_tokens);
+        if turn_raw_tokens > 0 {
+            turns_with_tokens += 1;
+            if ev.tokens.tokens_exact {
+                exact_raw_tokens = exact_raw_tokens.saturating_add(turn_raw_tokens);
+                exact_token_turns += 1;
+            }
+        } else if ev.tokens.tokens_exact {
             exact_token_turns += 1;
         }
         match ev.tokens.billing_kind {
@@ -464,11 +549,13 @@ pub fn aggregate_provider_telemetry(
             BillingKind::LocalNoBill => local_turns += 1,
             BillingKind::Unknown => {}
         }
-        if let Some(usd) = ev.tokens.estimated_usd {
-            if usd.is_finite() && usd > 0.0 {
-                metered_usd_total += usd;
-                if !is_completed {
-                    wasted_usd_total += usd;
+        if ev.tokens.billing_kind == BillingKind::Metered {
+            if let Some(usd) = ev.tokens.estimated_usd {
+                if usd.is_finite() && usd > 0.0 {
+                    metered_usd_total += usd;
+                    if !is_completed {
+                        wasted_usd_total += usd;
+                    }
                 }
             }
         }
@@ -501,11 +588,20 @@ pub fn aggregate_provider_telemetry(
             }
             backoff_wait_ms_total = backoff_wait_ms_total.saturating_add(pc.backoff_wait_ms);
         }
-        if pc.min_round_llm_ms > 0 && pc.max_round_llm_ms >= pc.min_round_llm_ms {
+        // Only measure intra-turn round jitter on multi-round inference turns with a
+        // meaningful >= 500ms floor so instant cached tool-dispatch acks vs long code-gen
+        // rounds do not fabricate artificial 15x–20x jitter ratios.
+        if ev.execution.llm_rounds >= 2
+            && pc.min_round_llm_ms >= 500
+            && pc.max_round_llm_ms >= pc.min_round_llm_ms
+        {
             jitter_ratios.push((pc.max_round_llm_ms as f64) / (pc.min_round_llm_ms as f64));
         }
         let b = buckets.entry(bkey).or_default();
         b.turns += 1;
+        if ev.execution.outcome != TurnOutcome::Cancelled {
+            b.non_cancelled_turns += 1;
+        }
         if is_completed {
             b.completed += 1;
         } else if matches!(
@@ -515,7 +611,12 @@ pub fn aggregate_provider_telemetry(
         {
             b.failed += 1;
         }
-        b.durations.push(ev.execution.duration_ms);
+        if ran_inference {
+            b.provider_round_ms.push(per_round_ms);
+        }
+        if let Some(us_per_tok) = turn_tpot_us {
+            b.tpot_us.push(us_per_tok);
+        }
     }
 
     // Attribute failover faults that forced HEAV3NS-MICRO to abandon THIS provider as primary
@@ -535,36 +636,85 @@ pub fn aggregate_provider_telemetry(
 
     durations.sort_unstable();
     ttfts.sort_unstable();
+    tpot_us_samples.sort_unstable();
+    let effective_round_latencies = if provider_round_latencies.is_empty() {
+        &mut all_provider_round_latencies
+    } else {
+        &mut provider_round_latencies
+    };
+    effective_round_latencies.sort_unstable();
 
     let p50_ms = percentile_u64(&durations, 0.50);
     let p95_ms = percentile_u64(&durations, 0.95);
     let p99_ms = percentile_u64(&durations, 0.99);
+    let provider_round_p50_ms = percentile_u64(effective_round_latencies, 0.50);
+    let provider_round_p95_ms = percentile_u64(effective_round_latencies, 0.95);
+    let provider_round_p99_ms = percentile_u64(effective_round_latencies, 0.99);
     let ttft_p50_ms = percentile_u64(&ttfts, 0.50);
     let ttft_p95_ms = percentile_u64(&ttfts, 0.95);
-    let tail_ratio = if p50_ms > 0 {
-        Some((p95_ms as f64) / (p50_ms as f64))
+    let tpot_sample_count = tpot_us_samples.len() as u64;
+    let use_tpot_consistency = tpot_us_samples.len() >= 3;
+    let (tpot_p50_us, tpot_p95_us) = if !tpot_us_samples.is_empty() {
+        (
+            Some(percentile_u64(&tpot_us_samples, 0.50)),
+            Some(percentile_u64(&tpot_us_samples, 0.95)),
+        )
+    } else {
+        (None, None)
+    };
+    // Prefer workload-invariant TPOT (us/token) tail ratio when >= 3 completed generation
+    // samples exist; fall back to per-round provider wait for ultra-short / non-generative traffic.
+    let tail_ratio = if use_tpot_consistency {
+        match (tpot_p50_us, tpot_p95_us) {
+            (Some(p50), Some(p95)) if p50 > 0 => Some((p95 as f64) / (p50 as f64)),
+            _ => None,
+        }
+    } else if provider_round_p50_ms > 0 {
+        Some((provider_round_p95_ms as f64) / (provider_round_p50_ms as f64))
     } else {
         None
     };
 
     let mut bucket_p50s: Vec<f64> = Vec::with_capacity(buckets.len());
-    let mut bucket_ship_rates: Vec<f64> = Vec::with_capacity(buckets.len());
+    let mut bucket_delivery_rates: Vec<(u64, u64, f64)> = Vec::with_capacity(buckets.len());
     let mut degraded_buckets = 0usize;
     let mut latency_spike_buckets = 0usize;
     let mut overlapped_outage_latency_buckets = 0usize;
+    let min_bucket_sample_for_noise_filter = if turns >= 10 { 2u64 } else { 1u64 };
 
     for b in buckets.values_mut() {
-        b.durations.sort_unstable();
-        let bp50 = percentile_u64(&b.durations, 0.50);
-        let bp95 = percentile_u64(&b.durations, 0.95);
-        let bship = (b.completed as f64) / (b.turns.max(1) as f64);
-        bucket_p50s.push(bp50 as f64);
-        bucket_ship_rates.push(bship);
+        let mut is_degraded = false;
+        if b.non_cancelled_turns > 0 {
+            let bdelivery = (b.completed as f64) / (b.non_cancelled_turns as f64);
+            bucket_delivery_rates.push((b.non_cancelled_turns, b.completed, bdelivery));
+            if b.non_cancelled_turns >= min_bucket_sample_for_noise_filter {
+                is_degraded = bdelivery < 0.72
+                    || (b.failed > 0 && (b.failed as f64 / b.non_cancelled_turns as f64) >= 0.25);
+            }
+        }
 
-        let is_degraded =
-            bship < 0.72 || (b.failed > 0 && (b.failed as f64 / b.turns as f64) >= 0.25);
-        let is_latency_spike = p50_ms > 0
-            && ((bp95 as f64) >= (p50_ms as f64) * 3.5 || (bp50 as f64) >= (p50_ms as f64) * 2.2);
+        let mut is_latency_spike = false;
+        if use_tpot_consistency {
+            if !b.tpot_us.is_empty() {
+                b.tpot_us.sort_unstable();
+                let bp50 = percentile_u64(&b.tpot_us, 0.50);
+                let bp95 = percentile_u64(&b.tpot_us, 0.95);
+                let ref_p50 = tpot_p50_us.unwrap_or(0);
+                bucket_p50s.push(bp50 as f64);
+                is_latency_spike = ref_p50 > 0
+                    && ((bp95 as f64) >= (ref_p50 as f64) * 3.5
+                        || (bp50 as f64) >= (ref_p50 as f64) * 2.2);
+            }
+        } else if !b.provider_round_ms.is_empty() {
+            b.provider_round_ms.sort_unstable();
+            let bp50 = percentile_u64(&b.provider_round_ms, 0.50);
+            let bp95 = percentile_u64(&b.provider_round_ms, 0.95);
+            bucket_p50s.push(bp50 as f64);
+            is_latency_spike = provider_round_p50_ms > 0
+                && ((bp95 as f64) >= (provider_round_p50_ms as f64) * 3.5
+                    || (bp50 as f64) >= (provider_round_p50_ms as f64) * 2.2);
+        }
+
         if is_degraded {
             degraded_buckets += 1;
         }
@@ -589,12 +739,17 @@ pub fn aggregate_provider_telemetry(
         None
     };
 
-    let ship_rate_swing_pct = if bucket_ship_rates.len() >= 2 {
-        let min_s = bucket_ship_rates
+    let substantive_delivery_rates: Vec<f64> = bucket_delivery_rates
+        .iter()
+        .filter(|(nc, _, _)| *nc >= min_bucket_sample_for_noise_filter)
+        .map(|(_, _, rate)| *rate)
+        .collect();
+    let ship_rate_swing_pct = if substantive_delivery_rates.len() >= 2 {
+        let min_s = substantive_delivery_rates
             .iter()
             .copied()
             .fold(f64::INFINITY, f64::min);
-        let max_s = bucket_ship_rates
+        let max_s = substantive_delivery_rates
             .iter()
             .copied()
             .fold(f64::NEG_INFINITY, f64::max);
@@ -603,27 +758,46 @@ pub fn aggregate_provider_telemetry(
         None
     };
 
-    let recovery_trajectory = if bucket_ship_rates.len() < 3 {
+    // Turn-weighted chronological trajectory: split buckets into earlier (first 2/3)
+    // vs recent (final 1/3) and weight by non-cancelled turns so a single 1-turn noise
+    // bucket cannot flip an entire multi-hour surveillance window to "deteriorating".
+    let recovery_trajectory = if bucket_delivery_rates.len() < 3 {
         "insufficient_window".to_string()
     } else {
-        let split = (bucket_ship_rates.len() * 2) / 3;
-        let earlier = bucket_ship_rates[..split].iter().sum::<f64>() / (split.max(1) as f64);
-        let recent = bucket_ship_rates[split..].iter().sum::<f64>()
-            / (bucket_ship_rates.len() - split).max(1) as f64;
-        if recent - earlier >= 0.08 {
-            "recovering".to_string()
-        } else if earlier - recent >= 0.08 {
-            "deteriorating".to_string()
-        } else {
+        let split = (bucket_delivery_rates.len() * 2) / 3;
+        let (earlier_nc, earlier_comp) = bucket_delivery_rates[..split]
+            .iter()
+            .fold((0u64, 0u64), |(nc, comp), (bnc, bcomp, _)| {
+                (nc + *bnc, comp + *bcomp)
+            });
+        let (recent_nc, recent_comp) = bucket_delivery_rates[split..]
+            .iter()
+            .fold((0u64, 0u64), |(nc, comp), (bnc, bcomp, _)| {
+                (nc + *bnc, comp + *bcomp)
+            });
+        if earlier_nc < 3 || recent_nc < 3 {
             "stable".to_string()
+        } else {
+            let earlier = (earlier_comp as f64) / (earlier_nc as f64);
+            let recent = (recent_comp as f64) / (recent_nc as f64);
+            // Do not flag Prime delivery (>= 88% recent non-cancelled delivery with 0 degraded buckets)
+            // as "deteriorating" merely because an earlier small window happened to be 100.0%.
+            if recent - earlier >= 0.08 {
+                "recovering".to_string()
+            } else if (earlier - recent >= 0.10 && recent < 0.88) || (earlier - recent >= 0.16) {
+                "deteriorating".to_string()
+            } else {
+                "stable".to_string()
+            }
         }
     };
 
     let max_model_turns = model_counts.values().copied().max().unwrap_or(0);
     let max_model_concentration_pct = (max_model_turns as f64 / turns as f64) * 100.0;
-    let total_input = prompt_total.saturating_add(cached_total);
-    let kv_cache_hit_rate = if total_input > 0 {
-        (cached_total as f64) / (total_input as f64)
+    // Exact KV-cache hit ratio: prompt_tokens ALREADY includes cached_prompt_tokens
+    // across OpenAI, Anthropic, and Gemini wire dialects (clamped per-event above).
+    let kv_cache_hit_rate = if prompt_total > 0 {
+        (cached_total as f64) / (prompt_total as f64)
     } else {
         0.0
     };
@@ -631,6 +805,19 @@ pub fn aggregate_provider_telemetry(
         Some((wasted_usd_total / metered_usd_total) * 100.0)
     } else {
         None
+    };
+    let non_cancelled_turns = turns.saturating_sub(cancelled_turns);
+    let provider_delivery_rate = if non_cancelled_turns > 0 {
+        (completed_turns as f64) / (non_cancelled_turns as f64)
+    } else {
+        0.0
+    };
+    let exact_token_metering_rate = if total_raw_tokens > 0 {
+        (exact_raw_tokens as f64) / (total_raw_tokens as f64)
+    } else if turns_with_tokens > 0 {
+        (exact_token_turns as f64) / (turns_with_tokens as f64)
+    } else {
+        (exact_token_turns as f64) / (turns as f64)
     };
 
     ProviderTelemetryEvidence {
@@ -642,6 +829,7 @@ pub fn aggregate_provider_telemetry(
         rolled_back_turns,
         deferred_turns,
         verified_ship_rate: (completed_turns as f64) / (turns as f64),
+        provider_delivery_rate,
         total_retries,
         retry_rate: (total_retries as f64) / (turns as f64),
         tool_calls,
@@ -649,6 +837,13 @@ pub fn aggregate_provider_telemetry(
         p50_ms,
         p95_ms,
         p99_ms,
+        provider_round_p50_ms,
+        provider_round_p95_ms,
+        provider_round_p99_ms,
+        tpot_p50_us,
+        tpot_p95_us,
+        tpot_sample_count,
+        inference_turns,
         ttft_p50_ms,
         ttft_p95_ms,
         tail_ratio,
@@ -663,7 +858,7 @@ pub fn aggregate_provider_telemetry(
         max_model_concentration_pct,
         kv_cache_hit_rate,
         kv_prefix_stability_rate: (stable_prefix_turns as f64) / (turns as f64),
-        exact_token_metering_rate: (exact_token_turns as f64) / (turns as f64),
+        exact_token_metering_rate,
         failure_waste_tax_pct,
         metered_usd_total,
         metered_turns,
@@ -890,11 +1085,16 @@ pub fn evaluate_provider_credit(
     }
 
     // -----------------------------------------------------------------------
-    // Pillar I: Operational Reliability
+    // Pillar I: Operational Reliability (User Cancellations Separated from Provider Faults)
     // -----------------------------------------------------------------------
     let p1_ext = ext_for(PillarId::OperationalReliability);
-    let hard_fail_rate =
-        ((telemetry.failed_turns + telemetry.rolled_back_turns) as f64) / (telemetry.turns as f64);
+    let non_cancelled_turns = telemetry.turns.saturating_sub(telemetry.cancelled_turns);
+    let hard_fail_rate = if non_cancelled_turns > 0 {
+        ((telemetry.failed_turns + telemetry.rolled_back_turns) as f64)
+            / (non_cancelled_turns as f64)
+    } else {
+        0.0
+    };
     let degraded_bucket_ratio =
         (telemetry.degraded_buckets as f64) / (telemetry.distinct_time_buckets.max(1) as f64);
     let p1_ext_drag: f64 = p1_ext.iter().map(|e| severity_weight(&e.severity)).sum();
@@ -905,17 +1105,20 @@ pub fn evaluate_provider_credit(
     let fallback_rate = ((telemetry.fallback_model_turns + telemetry.provider_failover_turns)
         as f64)
         / (telemetry.turns as f64);
-    let mut p1_score = telemetry.verified_ship_rate * 100.0
-        - hard_fail_rate * 48.0
-        - (telemetry.retry_rate * 18.0).min(18.0)
-        - (upstream_fault_rate * 34.0).min(24.0)
+    // Anchor on user-cancel-adjusted provider delivery rate; apply bounded, non-triple-counted
+    // marginal penalties for hard crashes/CI-fails/rollbacks, retries, upstream faults, and
+    // sustained degraded chronological buckets.
+    let mut p1_score = telemetry.provider_delivery_rate * 100.0
+        - (hard_fail_rate * 20.0).min(18.0)
+        - (telemetry.retry_rate * 15.0).min(15.0)
+        - (upstream_fault_rate * 32.0).min(24.0)
         - (fallback_rate * 16.0).min(12.0)
-        - degraded_bucket_ratio * 22.0
+        - (degraded_bucket_ratio * 12.0).min(12.0)
         - p1_ext_drag;
     if telemetry.recovery_trajectory == "recovering" {
         p1_score += 4.0;
     } else if telemetry.recovery_trajectory == "deteriorating" {
-        p1_score -= 7.0;
+        p1_score -= 4.0;
     }
     let p1_score = p1_score.clamp(0.0, 100.0);
     let p1_band = band_from_score(p1_score);
@@ -924,11 +1127,16 @@ pub fn evaluate_provider_credit(
         EvidenceItem {
             origin: EvidenceOrigin::ObservedTelemetry,
             pillar: PillarId::OperationalReliability,
-            label: "Verified Ship Rate".to_string(),
-            value: format!("{:.1}%", telemetry.verified_ship_rate * 100.0),
+            label: "Provider Delivery & Verified Ship Rate".to_string(),
+            value: format!(
+                "{:.1}% delivery · {:.1}% ship",
+                telemetry.provider_delivery_rate * 100.0,
+                telemetry.verified_ship_rate * 100.0
+            ),
             detail: format!(
-                "{} completed / {} total observed turns ({} failed, {} rolled back, {} cancelled).",
+                "{} verified shipped / {} non-cancelled turns ({} total; {} failed, {} rolled back, {} user-cancelled excluded from provider fault denominator).",
                 telemetry.completed_turns,
+                non_cancelled_turns,
                 telemetry.turns,
                 telemetry.failed_turns,
                 telemetry.rolled_back_turns,
@@ -994,17 +1202,21 @@ pub fn evaluate_provider_credit(
         primary_origin: EvidenceOrigin::ObservedTelemetry,
         contextual_role: archetype_pillar_role(provider.tier, PillarId::OperationalReliability),
         summary: format!(
-            "Sustained {:.1}% verified completion across {} turns with {:.1}% hard failure/rollback incidence and {} trajectory.",
+            "Sustained {:.1}% provider delivery ({:.1}% raw verified ship across {} turns; {} user-cancelled excluded) with {:.1}% hard failure/rollback incidence and {} trajectory.",
+            telemetry.provider_delivery_rate * 100.0,
             telemetry.verified_ship_rate * 100.0,
             telemetry.turns,
+            telemetry.cancelled_turns,
             hard_fail_rate * 100.0,
             telemetry.recovery_trajectory.replace('_', " ")
         ),
         key_observations: vec![
             format!(
-                "Verified ship rate observed at {:.1}% ({} of {} turns).",
-                telemetry.verified_ship_rate * 100.0,
+                "Provider delivery observed at {:.1}% ({} shipped of {} non-cancelled turns; raw ship rate {:.1}% across {} total turns).",
+                telemetry.provider_delivery_rate * 100.0,
                 telemetry.completed_turns,
+                non_cancelled_turns,
+                telemetry.verified_ship_rate * 100.0,
                 telemetry.turns
             ),
             format!(
@@ -1021,28 +1233,44 @@ pub fn evaluate_provider_credit(
     };
 
     // -----------------------------------------------------------------------
-    // Pillar II: Execution Consistency
+    // Pillar II: Execution Consistency (Harness-Isolated Per-Round Provider Latency)
     // -----------------------------------------------------------------------
     let p2_ext = ext_for(PillarId::ExecutionConsistency);
     let tail_ratio = telemetry.tail_ratio.unwrap_or(1.5);
     let cv = telemetry.bucket_latency_cv.unwrap_or(0.18);
     let p2_ext_drag: f64 = p2_ext.iter().map(|e| severity_weight(&e.severity)).sum();
 
-    // Predictability dominates raw speed: narrow tail ratio & low CV score highest even at 500–2500ms
-    let tail_penalty = ((tail_ratio - 1.6).max(0.0) * 11.5).min(46.0);
-    let cv_penalty = ((cv - 0.18).max(0.0) * 48.0).min(34.0);
-    let extreme_p95_penalty = if telemetry.p95_ms > 25_000 {
-        16.0
-    } else if telemetry.p95_ms > 12_000 {
-        9.0
-    } else if telemetry.p95_ms > 6_000 {
-        4.0
-    } else {
-        0.0
-    };
+    // Predictability dominates raw speed: narrow workload-normalized TPOT tail ratio
+    // & low cross-bucket CV score highest, stripping prompt/output size variance, local
+    // tool builds, human approvals, user cancellations, and 0-token pre-inference aborts.
+    let tail_penalty = ((tail_ratio - 1.8).max(0.0) * 11.0).min(46.0);
+    let cv_penalty = ((cv - 0.22).max(0.0) * 46.0).min(34.0);
+    let extreme_p95_penalty =
+        if let (Some(p95_us), true) = (telemetry.tpot_p95_us, telemetry.tpot_sample_count >= 3) {
+            // Decode speed floor: < 5 tok/s (> 200ms/tok) = -14; < 10 tok/s = -8; < 15 tok/s = -3
+            if p95_us > 200_000 {
+                14.0
+            } else if p95_us > 100_000 {
+                8.0
+            } else if p95_us > 66_667 {
+                3.0
+            } else {
+                0.0
+            }
+        } else if telemetry.provider_round_p95_ms > 30_000 {
+            14.0
+        } else if telemetry.provider_round_p95_ms > 18_000 {
+            8.0
+        } else if telemetry.provider_round_p95_ms > 10_000 {
+            3.0
+        } else {
+            0.0
+        };
+    // Multi-round agentic coding legitimately pairs short tool-dispatch acks (~0.6s) with
+    // multi-hundred-token file writes (~10s = ~17x); only penalize extreme > 25x stall anomalies.
     let jitter_penalty = telemetry
         .avg_intra_turn_jitter
-        .map(|j| ((j - 2.0).max(0.0) * 6.0).min(14.0))
+        .map(|j| ((j - 25.0).max(0.0) * 0.5).min(6.0))
         .unwrap_or(0.0);
     let backoff_avg_ms = (telemetry.backoff_wait_ms_total as f64) / (telemetry.turns as f64);
     let backoff_penalty = if backoff_avg_ms > 2_000.0 {
@@ -1062,25 +1290,54 @@ pub fn evaluate_provider_credit(
         .clamp(0.0, 100.0);
     let p2_band = band_from_score(p2_score);
 
+    let latency_ev_value = if let (Some(p50_us), Some(p95_us), true) = (
+        telemetry.tpot_p50_us,
+        telemetry.tpot_p95_us,
+        telemetry.tpot_sample_count >= 3,
+    ) {
+        let p50_tps = 1_000_000.0 / (p50_us.max(1) as f64);
+        let p95_tps = 1_000_000.0 / (p95_us.max(1) as f64);
+        format!(
+            "p50 {:.1} tok/s ({:.1}ms/tok) · p95 {:.1} tok/s ({:.1}ms/tok)",
+            p50_tps,
+            (p50_us as f64) / 1_000.0,
+            p95_tps,
+            (p95_us as f64) / 1_000.0
+        )
+    } else {
+        format!(
+            "p50 {}ms · p95 {}ms · p99 {}ms",
+            telemetry.provider_round_p50_ms,
+            telemetry.provider_round_p95_ms,
+            telemetry.provider_round_p99_ms
+        )
+    };
     let mut p2_evidence = vec![
         EvidenceItem {
             origin: EvidenceOrigin::ObservedTelemetry,
             pillar: PillarId::ExecutionConsistency,
-            label: "Latency Distribution".to_string(),
-            value: format!(
-                "p50 {}ms · p95 {}ms · p99 {}ms",
-                telemetry.p50_ms, telemetry.p95_ms, telemetry.p99_ms
-            ),
+            label: if telemetry.tpot_sample_count >= 3 {
+                "Decode Throughput & TPOT Consistency (Workload-Normalized)".to_string()
+            } else {
+                "Provider Per-Round Latency (Isolated)".to_string()
+            },
+            value: latency_ev_value,
             detail: format!(
-                "Observed wall-clock execution spread; TTFT p50 {}ms / p95 {}ms.",
-                telemetry.ttft_p50_ms, telemetry.ttft_p95_ms
+                "Workload-invariant decode consistency across {} completed generation turns (per-round wait p50 {}ms / p95 {}ms; E2E turn wall-clock p50 {}ms / p95 {}ms; TTFT p50 {}ms / p95 {}ms).",
+                telemetry.tpot_sample_count,
+                telemetry.provider_round_p50_ms,
+                telemetry.provider_round_p95_ms,
+                telemetry.p50_ms,
+                telemetry.p95_ms,
+                telemetry.ttft_p50_ms,
+                telemetry.ttft_p95_ms
             ),
             observed_at_ms: telemetry.window_end_ms,
         },
         EvidenceItem {
             origin: EvidenceOrigin::DerivedIndicator,
             pillar: PillarId::ExecutionConsistency,
-            label: "Tail Expansion & Bucket Variance".to_string(),
+            label: "Per-Round Tail Expansion & Bucket Variance".to_string(),
             value: format!(
                 "{:.2}x p95/p50 · CV {:.2}",
                 tail_ratio,
@@ -1113,22 +1370,28 @@ pub fn evaluate_provider_credit(
         primary_origin: EvidenceOrigin::DerivedIndicator,
         contextual_role: archetype_pillar_role(provider.tier, PillarId::ExecutionConsistency),
         summary: format!(
-            "Tail-to-median ratio of {:.2}x (p50 {}ms, p95 {}ms) with cross-bucket latency CV of {:.2}.",
+            "Per-round provider tail-to-median ratio of {:.2}x (round p50 {}ms, p95 {}ms; E2E turn p50 {}ms) with cross-bucket CV of {:.2}.",
             tail_ratio,
+            telemetry.provider_round_p50_ms,
+            telemetry.provider_round_p95_ms,
             telemetry.p50_ms,
-            telemetry.p95_ms,
             telemetry.bucket_latency_cv.unwrap_or(0.0)
         ),
         key_observations: vec![
             format!(
-                "Execution latency p50={}ms, p95={}ms, p99={}ms (tail ratio {:.2}x).",
-                telemetry.p50_ms, telemetry.p95_ms, telemetry.p99_ms, tail_ratio
+                "Isolated per-round provider wait: p50={}ms, p95={}ms, p99={}ms (tail ratio {:.2}x across {} inference turns; E2E turn p50={}ms).",
+                telemetry.provider_round_p50_ms,
+                telemetry.provider_round_p95_ms,
+                telemetry.provider_round_p99_ms,
+                tail_ratio,
+                telemetry.inference_turns,
+                telemetry.p50_ms
             ),
             if tail_ratio <= 2.2 {
-                "Tight tail dispersion indicates disciplined queueing and predictable execution."
+                "Tight per-round tail dispersion indicates disciplined queueing and predictable provider inference."
                     .to_string()
             } else {
-                "Elevated tail dispersion exposes downstream engineering workflows to unpredictable stalls."
+                "Elevated per-round tail dispersion exposes downstream engineering workflows to unpredictable stalls."
                     .to_string()
             },
         ],
@@ -1145,10 +1408,13 @@ pub fn evaluate_provider_credit(
     // -----------------------------------------------------------------------
     let p3_ext = ext_for(PillarId::InfrastructureResilience);
     let p3_ext_drag: f64 = p3_ext.iter().map(|e| severity_weight(&e.severity)).sum();
-    let conc_penalty = if telemetry.active_models_count <= 1 && telemetry.turns >= 25 {
-        14.0
-    } else if telemetry.max_model_concentration_pct > 88.0 {
-        8.0
+    // Mild concentration observation only when the provider exposes multiple catalog models
+    // yet all high-volume traffic stays pinned to one model; never harshly punish user choice.
+    let conc_penalty = if telemetry.active_models_count <= 1
+        && provider.models.len() >= 2
+        && telemetry.turns >= 25
+    {
+        4.0
     } else {
         0.0
     };
@@ -1161,13 +1427,23 @@ pub fn evaluate_provider_credit(
     } else {
         0.0
     };
+    let rescue_bonus = if telemetry.rescue_failover_turns > 0 {
+        ((telemetry.rescue_failover_turns as f64) * 1.5).min(4.0)
+    } else {
+        0.0
+    };
     let rate_limit_rate = (telemetry.rate_limit_hits as f64) / (telemetry.turns as f64);
     let network_err_rate = (telemetry.network_error_hits as f64) / (telemetry.turns as f64);
-    let throttle_penalty = (rate_limit_rate * 36.0 + network_err_rate * 28.0).min(28.0);
-    let p3_score = (52.0 + prefix_component + cache_component + multi_bucket_bonus
+    let infra_fault_rate = ((telemetry.server_error_hits
+        + telemetry.timeout_hits
+        + telemetry.failed_primary_failover_events) as f64)
+        / (telemetry.turns as f64);
+    let throttle_penalty =
+        (rate_limit_rate * 34.0 + network_err_rate * 26.0 + infra_fault_rate * 28.0).min(36.0);
+    let p3_score = (56.0 + prefix_component + cache_component + multi_bucket_bonus + rescue_bonus
         - conc_penalty
         - throttle_penalty
-        - degraded_bucket_ratio * 25.0
+        - degraded_bucket_ratio * 18.0
         - p3_ext_drag)
         .clamp(0.0, 100.0);
     let p3_band = band_from_score(p3_score);
@@ -1278,9 +1554,17 @@ pub fn evaluate_provider_credit(
     let waste_tax = telemetry.failure_waste_tax_pct.unwrap_or(0.0);
 
     let budget_err_rate = (telemetry.budget_error_hits as f64) / (telemetry.turns as f64);
+    let is_unmetered_cloud = !provider.is_local && telemetry.metered_turns == 0;
     let p4_score = if provider.is_local {
         // Local runtimes carry no third-party vendor billing counterparty risk
         (86.0 + telemetry.exact_token_metering_rate * 8.0 - p4_ext_drag).clamp(0.0, 100.0)
+    } else if is_unmetered_cloud {
+        // Subscription / unmetered seats cannot prove per-token invoice transparency;
+        // cap below Prime (>= 88) until metered billing receipts are observed.
+        (54.0 + telemetry.exact_token_metering_rate * 26.0
+            - (budget_err_rate * 30.0).min(18.0)
+            - p4_ext_drag)
+            .clamp(0.0, 82.0)
     } else {
         (56.0 + telemetry.exact_token_metering_rate * 34.0
             - (waste_tax * 0.75).min(30.0)
@@ -1372,16 +1656,24 @@ pub fn evaluate_provider_credit(
                 )
             },
         ],
-        limitations: if !provider.is_local && p4_ext.is_empty() {
-            vec!["Private enterprise SLA credit enforcement is not directly observable via zero-PII telemetry unless logged as external evidence.".to_string()]
-        } else {
-            Vec::new()
+        limitations: {
+            let mut p4_lims = Vec::new();
+            if is_unmetered_cloud {
+                p4_lims.push(
+                    "Observed turns ran on unmetered/subscription billing; Commercial Integrity is capped below Prime until metered unit-cost transparency is observed."
+                        .to_string(),
+                );
+            }
+            if !provider.is_local && p4_ext.is_empty() {
+                p4_lims.push("Private enterprise SLA credit enforcement is not directly observable via zero-PII telemetry unless logged as external evidence.".to_string());
+            }
+            p4_lims
         },
         evidence: p4_evidence,
     };
 
     // -----------------------------------------------------------------------
-    // Pillar V: Platform Governance
+    // Pillar V: Platform Governance (Strictly Harness-Observed — Zero Aspirational Credit)
     // -----------------------------------------------------------------------
     let p5_ext = ext_for(PillarId::PlatformGovernance);
     let p5_ext_drag: f64 = p5_ext.iter().map(|e| severity_weight(&e.severity)).sum();
@@ -1391,20 +1683,29 @@ pub fn evaluate_provider_credit(
             "high" | "critical"
         )
     });
-    let docs_bonus = if provider.docs_url.starts_with("https://") {
-        6.0
-    } else {
-        0.0
-    };
     let tool_fail_rate = if telemetry.tool_calls > 0 {
         (telemetry.tool_failures as f64) / (telemetry.tool_calls as f64)
     } else {
         0.0
     };
     let contract_err_rate = (telemetry.contract_error_hits as f64) / (telemetry.turns as f64);
-    let p5_score = (76.0 + docs_bonus
-        - (tool_fail_rate * 25.0).min(18.0)
+    let auth_err_rate = (telemetry.auth_error_hits as f64) / (telemetry.turns as f64);
+    // Earn Governance standing strictly from observed wire fidelity, delivery conformance,
+    // and tool-call schema reliability (>= 5 observed tool calls); never award free points
+    // for marketing documentation URLs.
+    let tool_conformance_credit = if telemetry.tool_calls >= 5 {
+        let sample_weight = ((telemetry.tool_calls as f64) / 20.0).clamp(0.0, 1.0);
+        (1.0 - tool_fail_rate) * 12.0 * sample_weight
+    } else {
+        0.0
+    };
+    let p5_score = (56.0
+        + telemetry.exact_token_metering_rate * 12.0
+        + telemetry.provider_delivery_rate * 12.0
+        + tool_conformance_credit
+        - (tool_fail_rate * 28.0).min(20.0)
         - (contract_err_rate * 48.0).min(28.0)
+        - (auth_err_rate * 42.0).min(26.0)
         - p5_ext_drag)
         .clamp(0.0, 100.0);
     let p5_band = band_from_score(p5_score);
@@ -1413,13 +1714,27 @@ pub fn evaluate_provider_credit(
         origin: EvidenceOrigin::ObservedTelemetry,
         pillar: PillarId::PlatformGovernance,
         label: "Wire Protocol & Schema Conformance".to_string(),
-        value: provider.wire_protocol.as_str().to_string(),
-        detail: format!(
-            "Tool-call execution failure rate: {:.1}% across {} calls; docs endpoint verified: {}.",
-            tool_fail_rate * 100.0,
-            telemetry.tool_calls,
-            provider.docs_url
+        value: format!(
+            "{} · {:.1}% exact usage",
+            provider.wire_protocol.as_str(),
+            telemetry.exact_token_metering_rate * 100.0
         ),
+        detail: if telemetry.tool_calls >= 5 {
+            format!(
+                "Tool-call schema success rate: {:.1}% across {} observed calls; {} contract faults, {} auth faults.",
+                (1.0 - tool_fail_rate) * 100.0,
+                telemetry.tool_calls,
+                telemetry.contract_error_hits,
+                telemetry.auth_error_hits
+            )
+        } else {
+            format!(
+                "Only {} tool calls observed (< 5 threshold for tool-schema conformance credit); {} contract faults, {} auth faults.",
+                telemetry.tool_calls,
+                telemetry.contract_error_hits,
+                telemetry.auth_error_hits
+            )
+        },
         observed_at_ms: telemetry.window_end_ms,
     }];
     if telemetry.contract_error_hits > 0 {
@@ -1434,6 +1749,22 @@ pub fn evaluate_provider_credit(
             ),
             detail: "HTTP 400/422 invalid-input, model_not_found, or context contract faults captured by HEAV3NS-MICRO."
                 .to_string(),
+            observed_at_ms: telemetry.window_end_ms,
+        });
+    }
+    if telemetry.auth_error_hits > 0 {
+        p5_evidence.push(EvidenceItem {
+            origin: EvidenceOrigin::ObservedTelemetry,
+            pillar: PillarId::PlatformGovernance,
+            label: "Observed Auth / Credential Rejections".to_string(),
+            value: format!(
+                "{} errors ({:.1}%)",
+                telemetry.auth_error_hits,
+                auth_err_rate * 100.0
+            ),
+            detail:
+                "HTTP 401/403 authentication or session token rejections captured by HEAV3NS-MICRO."
+                    .to_string(),
             observed_at_ms: telemetry.window_end_ms,
         });
     }
@@ -1489,13 +1820,13 @@ pub fn evaluate_provider_credit(
     if tail_ratio >= 6.0 {
         raw_penalty = raw_penalty.saturating_add(2);
         drivers.push(format!(
-            "Severe latency tail whipsaw: p95/p50 ratio at {:.2}x ({}ms median vs {}ms p95).",
-            tail_ratio, telemetry.p50_ms, telemetry.p95_ms
+            "Severe per-round latency tail whipsaw: p95/p50 ratio at {:.2}x ({}ms median vs {}ms p95).",
+            tail_ratio, telemetry.provider_round_p50_ms, telemetry.provider_round_p95_ms
         ));
     } else if tail_ratio >= 3.6 {
         raw_penalty = raw_penalty.saturating_add(1);
         drivers.push(format!(
-            "Elevated tail latency expansion: p95/p50 ratio at {tail_ratio:.2}x."
+            "Elevated per-round tail latency expansion: p95/p50 ratio at {tail_ratio:.2}x."
         ));
     }
 
@@ -1987,9 +2318,9 @@ pub fn evaluate_provider_credit(
                 provider.display_name, tail_ratio, deduplicated_penalty
             ),
             detail: format!(
-                "Median {}ms vs p95 {}ms (CV {:.2}); predictability risk materially exceeds peer corridor.",
-                telemetry.p50_ms,
-                telemetry.p95_ms,
+                "Per-round median {}ms vs p95 {}ms (CV {:.2}); predictability risk materially exceeds peer corridor.",
+                telemetry.provider_round_p50_ms,
+                telemetry.provider_round_p95_ms,
                 telemetry.bucket_latency_cv.unwrap_or(0.0)
             ),
             metric_badge: format!("{tail_ratio:.2}x TAIL"),
@@ -2076,6 +2407,31 @@ pub fn evaluate_provider_credit(
             detail: "Elevated HTTP 400/422 or model_not_found responses observed by HEAV3NS-MICRO indicate potential undocumented API changes."
                 .to_string(),
             metric_badge: format!("{} CONTRACT", telemetry.contract_error_hits),
+            already_on_creditwatch: already_on_cw,
+            detected_at_ms: now_ms,
+        });
+    }
+
+    if telemetry.auth_error_hits >= 3 && auth_err_rate >= 0.10 {
+        triggers.push(SurveillanceTrigger {
+            trigger_id: format!("trig:{}:auth_errors", provider.id),
+            provider_id: provider.id.clone(),
+            provider_display_name: provider.display_name.clone(),
+            current_rating: rating,
+            suggested_creditwatch: CreditWatchDirection::Negative,
+            severity: if auth_err_rate >= 0.25 { "high" } else { "medium" }.to_string(),
+            category: "Auth / Session Rejection Drift (HTTP 401/403)".to_string(),
+            pillar: PillarId::PlatformGovernance,
+            origin: EvidenceOrigin::ObservedTelemetry,
+            headline: format!(
+                "{} recorded {} HTTP 401/403 auth/session rejections ({:.1}% of observed turns)",
+                provider.display_name,
+                telemetry.auth_error_hits,
+                auth_err_rate * 100.0
+            ),
+            detail: "Recurring authentication or token-refresh rejections observed by HEAV3NS-MICRO indicate credential or session governance instability."
+                .to_string(),
+            metric_badge: format!("{} AUTH ERR", telemetry.auth_error_hits),
             already_on_creditwatch: already_on_cw,
             detected_at_ms: now_ms,
         });
@@ -2198,14 +2554,21 @@ pub fn evaluate_provider_credit(
         });
     }
 
+    let tail_metric_label = if telemetry.tpot_sample_count >= 3 {
+        "TPOT"
+    } else {
+        "per-round"
+    };
     let headline_rationale = format!(
-        "Algorithmic CW-METH-2026.1 assessment indicates {} ({}) with {} outlook across {} observed turns ({:.1}% ship rate, {:.2}x p95/p50 tail ratio, -{} behavioral notch adjustment).",
+        "Algorithmic CW-METH-2026.1 assessment indicates {} ({}) with {} outlook across {} observed turns ({:.1}% provider delivery / {:.1}% raw ship, {:.2}x {} p95/p50 tail ratio, -{} behavioral notch adjustment).",
         rating.as_str(),
         rating.classification(),
         indicated_outlook.label(),
         telemetry.turns,
+        telemetry.provider_delivery_rate * 100.0,
         telemetry.verified_ship_rate * 100.0,
         tail_ratio,
+        tail_metric_label,
         deduplicated_penalty
     );
 

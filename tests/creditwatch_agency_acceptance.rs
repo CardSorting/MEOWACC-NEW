@@ -1263,3 +1263,244 @@ async fn principal_qa_verified_lines_and_creditwatch_exclude_ci_failed_and_cas_u
     assert_eq!(openai_ex.median_p50_ms, openai_peer.p50_ms);
     assert!((openai_ex.avg_kv_cache_hit_rate - (12_000.0 / 18_000.0)).abs() < 1e-6);
 }
+
+#[tokio::test]
+async fn zenith_pass3_harness_truth_pillars_kv_cache_per_round_latency_auth_and_cache_coherency() {
+    let service = build_mock_studio(pinned_heav3ns_code_fallback());
+    let base_ts = 1_765_400_000_000u64;
+
+    // 1. Reliable subscription provider (`openai-codex`):
+    //    - 48 shipped multi-round turns (varying 1 to 12 rounds, local tool builds, human approval waits,
+    //      but steady ~1,500ms per-round provider wait!)
+    //    - 7 user-initiated cancellations (NOT provider faults!)
+    //    - 2 actual failed turns (2 / 50 non-cancelled = 4% failure)
+    //    - 1 isolated final-hour bucket containing ONLY 1 user-cancelled turn (noise bucket must NOT flip trajectory!)
+    //    - 50% exact KV-cache reuse (10,000 cached / 20,000 prompt -> MUST report 50.0%, NOT 33.3%!)
+    let mut batch = Vec::new();
+    for i in 0..48u64 {
+        let rounds = ((i % 6) + 1) as usize;
+        // Variable coding output sizes (350 to 12,000 completion tokens) streaming at steady ~45 tok/s!
+        let ctok = 350 + (i % 6) * 2_200;
+        let llm_wait = (ctok * 1_000) / 45;
+        let tool_exec = (rounds as u64) * 2_000;
+        let approval_wait = if i % 4 == 0 { 15_000 } else { 0 };
+        let mut ev = make_turn(
+            &format!("codex-ship-{i}"),
+            base_ts + (i / 12) * 3_600_000 + i * 1_000,
+            "openai-codex",
+            "gpt-5.3-codex",
+            llm_wait + tool_exec + approval_wait + 40,
+            true,
+        );
+        ev.execution.llm_rounds = rounds;
+        ev.execution.llm_wait_ms = llm_wait;
+        ev.execution.ttft_ms = Some(1_800);
+        ev.execution.tool_exec_ms = tool_exec;
+        ev.execution.approval_wait_ms = approval_wait;
+        ev.tokens.billing_kind = BillingKind::Subscription;
+        ev.tokens.estimated_usd = None;
+        ev.tokens.prompt_tokens = 20_000;
+        ev.tokens.cached_prompt_tokens = 10_000;
+        ev.tokens.completion_tokens = ctok;
+        batch.push(ev);
+    }
+    for i in 0..7u64 {
+        let mut ev = make_turn(
+            &format!("codex-cancel-{i}"),
+            base_ts + (i % 4) * 3_600_000 + 200_000 + i * 1_000,
+            "openai-codex",
+            "gpt-5.3-codex",
+            3_000,
+            false,
+        );
+        ev.execution.outcome = TurnOutcome::Cancelled;
+        ev.tokens.billing_kind = BillingKind::Subscription;
+        ev.tokens.estimated_usd = None;
+        ev.tokens.prompt_tokens = 20_000;
+        ev.tokens.cached_prompt_tokens = 10_000;
+        ev.dag.retries = 0;
+        batch.push(ev);
+    }
+    for i in 0..2u64 {
+        let mut ev = make_turn(
+            &format!("codex-fail-{i}"),
+            base_ts + i * 3_600_000 + 300_000,
+            "openai-codex",
+            "gpt-5.3-codex",
+            1_800,
+            false,
+        );
+        ev.tokens.billing_kind = BillingKind::Subscription;
+        ev.tokens.estimated_usd = None;
+        ev.tokens.prompt_tokens = 20_000;
+        ev.tokens.cached_prompt_tokens = 10_000;
+        ev.dag.retries = 0;
+        batch.push(ev);
+    }
+    // Isolated 1-turn noise bucket in final hour (user cancel)
+    let mut noise_cancel = make_turn(
+        "codex-noise-cancel",
+        base_ts + 5 * 3_600_000,
+        "openai-codex",
+        "gpt-5.3-codex",
+        800,
+        false,
+    );
+    noise_cancel.execution.outcome = TurnOutcome::Cancelled;
+    noise_cancel.tokens.billing_kind = BillingKind::Subscription;
+    noise_cancel.tokens.estimated_usd = None;
+    noise_cancel.tokens.prompt_tokens = 0;
+    noise_cancel.tokens.cached_prompt_tokens = 0;
+    noise_cancel.dag.retries = 0;
+    batch.push(noise_cancel);
+
+    // 2. Failing provider (`openai`) with 5 zero-token pre-inference auth failures (HTTP 401/403)
+    //    and 7 exact shipped turns:
+    //    - Must NOT receive Strong Platform Governance just for having an https:// docs_url
+    //    - Must emit an Auth / Session Rejection Drift trigger
+    //    - 0-token pre-inference aborts must NOT drag exact token volume metering below 100%
+    //      or fabricate a massive tail ratio!
+    for i in 0..7u64 {
+        let mut ev = make_turn(
+            &format!("oai-ok-{i}"),
+            base_ts + (i / 3) * 3_600_000 + i * 1_000,
+            "openai",
+            "gpt-5.4",
+            2_000,
+            true,
+        );
+        ev.execution.llm_rounds = 1;
+        ev.execution.llm_wait_ms = 1_500;
+        ev.tokens.prompt_tokens = 10_000;
+        ev.tokens.cached_prompt_tokens = 5_000;
+        ev.tokens.completion_tokens = 500;
+        ev.tokens.tokens_exact = true;
+        batch.push(ev);
+    }
+    for i in 0..5u64 {
+        let mut ev = make_turn(
+            &format!("oai-auth-fail-{i}"),
+            base_ts + (i / 2) * 3_600_000 + 400_000 + i * 1_000,
+            "openai",
+            "gpt-5.4",
+            120,
+            false,
+        );
+        ev.execution.llm_rounds = 1;
+        ev.execution.llm_wait_ms = 100;
+        ev.execution.ttft_ms = None;
+        ev.tokens.prompt_tokens = 0;
+        ev.tokens.cached_prompt_tokens = 0;
+        ev.tokens.completion_tokens = 0;
+        ev.tokens.tokens_exact = false;
+        ev.tokens.estimated_usd = None;
+        ev.provider_credit.auth_error_hits = 1;
+        ev.provider_credit.last_http_status = Some(401);
+        ev.provider_credit.last_error_category = Some("auth".to_string());
+        batch.push(ev);
+    }
+
+    service.telemetry().ingest_batch(batch);
+
+    let codex = service
+        .creditwatch()
+        .provider_profile("openai-codex")
+        .unwrap();
+    // Reliable subscription provider with steady 1,500ms/round wait MUST achieve Investment Grade (>= A),
+    // NOT speculative junk (CCC)!
+    assert!(
+        codex.opinion.current_rating.credit_rank() >= CreditRating::A.credit_rank(),
+        "steady openai-codex with user cancellations & multi-round turns must rate >= A, got {:?}",
+        codex.opinion.current_rating
+    );
+    assert_eq!(
+        codex.opinion.behavioral_penalty.deduplicated_notch_penalty, 0,
+        "steady 1,500ms per-round wait must incur 0 behavioral volatility notches"
+    );
+    // Exact KV-cache hit rate: 10,000 / 20,000 = 50.0% (NOT 10,000 / 30,000 = 33.3%!)
+    let p3 = codex
+        .opinion
+        .pillars
+        .iter()
+        .find(|p| p.pillar == meowacc::domain::PillarId::InfrastructureResilience)
+        .unwrap();
+    assert!(
+        p3.evidence
+            .iter()
+            .any(|e| e.value.contains("50.0% cache hit")),
+        "expected exact 50.0% KV-cache hit rate in Pillar III evidence, got {:?}",
+        p3.evidence
+    );
+    // Unmetered subscription seat must NOT receive unearned Prime (>= 88) Commercial Integrity
+    let p4 = codex
+        .opinion
+        .pillars
+        .iter()
+        .find(|p| p.pillar == meowacc::domain::PillarId::CommercialIntegrity)
+        .unwrap();
+    assert!(
+        p4.signal_score.unwrap_or(100.0) <= 82.0,
+        "unmetered subscription seat must be capped <= 82.0 below Prime, got {:?}",
+        p4.signal_score
+    );
+
+    let openai = service.creditwatch().provider_profile("openai").unwrap();
+    // Auth errors (5/12 = 41.7%) must drag Pillar V below Strong (< 76) and trigger Auth Drift alert
+    let p5 = openai
+        .opinion
+        .pillars
+        .iter()
+        .find(|p| p.pillar == meowacc::domain::PillarId::PlatformGovernance)
+        .unwrap();
+    assert!(
+        p5.signal_score.unwrap_or(100.0) < 70.0,
+        "provider with 41.7% HTTP 401 auth errors and 0 tool calls must not score Strong governance, got {:?}",
+        p5.signal_score
+    );
+    assert!(
+        openai
+            .surveillance_triggers
+            .iter()
+            .any(|t| t.category.contains("HTTP 401/403")),
+        "expected Auth / Session Rejection Drift surveillance trigger"
+    );
+    // 0-token pre-inference aborts must NOT collapse per-round latency p50 to 100ms (tail ratio must stay ~1.0x)
+    assert!(
+        openai
+            .opinion
+            .behavioral_penalty
+            .latency_tail_ratio
+            .unwrap_or(99.0)
+            <= 1.5,
+        "0-token pre-inference aborts must not distort inference tail ratio, got {:?}",
+        openai.opinion.behavioral_penalty.latency_tail_ratio
+    );
+    // Volume-weighted exact token metering across actual inference turns must stay 100.0%
+    let oai_p4 = openai
+        .opinion
+        .pillars
+        .iter()
+        .find(|p| p.pillar == meowacc::domain::PillarId::CommercialIntegrity)
+        .unwrap();
+    assert!(
+        oai_p4.evidence.iter().any(|e| e.value == "100.0%"),
+        "expected 100.0% exact token volume metering ignoring 0-token aborts, got {:?}",
+        oai_p4.evidence
+    );
+
+    // 3. Cache & ETag coherency: late-arrival DedupDecision::Enrich MUST bust CreditWatch ETag!
+    let etag_before = service.creditwatch().etag_seed("overview");
+    let mut enriched = make_turn("oai-ok-0", base_ts, "openai", "gpt-5.4", 2_000, true);
+    enriched.tokens.cached_prompt_tokens = 8_000;
+    enriched.provider_credit.contract_error_hits = 1;
+    let ingest = service.telemetry().ingest_batch(vec![enriched]);
+    assert_eq!(
+        ingest.enriched, 1,
+        "expected late-arrival overlay enrichment"
+    );
+    let etag_after = service.creditwatch().etag_seed("overview");
+    assert_ne!(
+        etag_before, etag_after,
+        "CreditWatch etag_seed must change immediately on TelemetryKernel DedupDecision::Enrich"
+    );
+}
