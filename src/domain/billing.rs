@@ -161,7 +161,7 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
                 "1 active seat & 2 concurrent MEOWACC workspaces".to_string(),
                 "0% markup on OpenAI, Anthropic, and Gemini BYOK keys".to_string(),
                 "Plan, Ask & Accept-Edits execution postures with Turn Undo".to_string(),
-                "Personal Usage & Insights — FinOps & spend caps optional (zero GL setup)"
+                "Personal Usage & Insights — FinOps observability & alerts optional (zero GL setup)"
                     .to_string(),
             ],
             native_permissions: perms,
@@ -188,7 +188,8 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
                     .to_string(),
                 "Agent Swarm, Specialist Teams, Swarm Radar & Auto-Review posture".to_string(),
                 "Pro Desk brokered model rankings & Org Cost Analyzer".to_string(),
-                "Budget caps, idle-seat reclamation & SHA-256 quarterly GL statements".to_string(),
+                "Advisory spend alerts, idle-seat reclamation & SHA-256 quarterly GL statements"
+                    .to_string(),
             ],
             native_permissions: perms,
         },

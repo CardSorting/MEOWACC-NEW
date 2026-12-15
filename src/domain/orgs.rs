@@ -50,15 +50,17 @@ impl AccountTier {
         }
     }
 
-    /// Computes authoritative native desktop & runtime permissions for `(tier, role, cap_breached)`.
+    /// Computes authoritative native desktop & runtime permissions for `(tier, role)`.
+    /// FinOps spend thresholds (`_cap_breached`) are strictly advisory observability and NEVER
+    /// restrict execution postures or block users from operating the product.
     /// Single source of truth synced to `HEAV3NS-MICRO` and `HEAV3NS-CODE` macOS app.
-    pub fn native_permissions(self, role: SeatRole, cap_breached: bool) -> NativeClientPermissions {
+    pub fn native_permissions(self, role: SeatRole, _cap_breached: bool) -> NativeClientPermissions {
         let max_concurrent_workspaces = match self {
             Self::Solo => 2,
             Self::Studio => 6,
             Self::Enterprise => 32,
         };
-        let mut allowed_postures: Vec<String> = match role {
+        let allowed_postures: Vec<String> = match role {
             SeatRole::Finance => vec!["plan".to_string(), "ask".to_string()],
             _ => match self {
                 Self::Solo => vec![
@@ -81,9 +83,6 @@ impl AccountTier {
                 ],
             },
         };
-        if cap_breached {
-            allowed_postures.retain(|p| p != "full_access");
-        }
 
         let is_finance = role == SeatRole::Finance;
         let agent_swarm_enabled = !is_finance && matches!(self, Self::Studio | Self::Enterprise);
@@ -110,7 +109,8 @@ impl AccountTier {
                 SeatRole::Owner | SeatRole::Finance | SeatRole::Lead
             ),
             can_rotate_desk_key: role == SeatRole::Owner,
-            org_guardrails_enforced: matches!(self, Self::Studio | Self::Enterprise),
+            // FinOps guardrails are strictly advisory observability, never operational blockers.
+            org_guardrails_enforced: false,
         }
     }
 }
@@ -412,6 +412,30 @@ impl AccountingPeriod {
             start.saturating_sub(1),
         )
     }
+    /// Returns `(month_start_ms, month_end_ms)` in UTC milliseconds for the calendar month of `now`.
+    pub fn current_utc_month_bounds(now: DateTime<Utc>) -> (u64, u64) {
+        use chrono::Datelike;
+        let year = now.year();
+        let month = now.month();
+        let (next_year, next_month) = if month == 12 {
+            (year + 1, 1)
+        } else {
+            (year, month + 1)
+        };
+        let start = Utc
+            .with_ymd_and_hms(year, month, 1, 0, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+            .max(0) as u64;
+        let end = Utc
+            .with_ymd_and_hms(next_year, next_month, 1, 0, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+            .max(0) as u64;
+        (start, end.saturating_sub(1))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -468,7 +492,7 @@ pub struct OpsGuardrailAlert {
     pub action: String,
 }
 
-/// Mathematical reconciliation & privacy proofs attached to every quarterly accounting statement.
+/// Mathematical reconciliation, estimation confidence, and privacy proofs attached to every quarterly accounting statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountingGuarantees {
     /// True iff provider sum, productive+waste sum, and seat sum all equal `total_metered_api_usd` within $0.0001.
@@ -478,11 +502,30 @@ pub struct AccountingGuarantees {
     /// Number of turns with `BillingKind::Unknown` that require price verification before close.
     pub unpriced_turns_count: u64,
     pub honest_billing_verified: bool,
+    /// Count of turns with exact provider-reported token counts (`tokens_exact == true`).
+    #[serde(default)]
+    pub exact_token_turns: u64,
+    /// Count of turns that fell back to heuristic token estimation (`tokens_exact == false`).
+    #[serde(default)]
+    pub estimated_token_turns: u64,
+    /// Percentage (`0..=100`) of turns backed by exact provider-reported token counts.
+    #[serde(default)]
+    pub exact_token_coverage_pct: f64,
+    /// Always `true`: FinOps thresholds and cost estimates are purely advisory observability and never block execution.
+    #[serde(default = "default_advisory_only")]
+    pub advisory_only: bool,
+    /// Honest methodology note disclosing list-rate / heuristic estimation boundaries.
+    #[serde(default)]
+    pub estimation_basis_note: String,
     /// Statistical confidence (`turns / (turns + 25)`) so small pilots are never mistaken for mature benchmarks.
     pub sample_confidence_pct: f64,
     /// Exact minutes saved per verified shipped edit required to break even on API OPEX at $100/hr loaded cost.
     pub break_even_minutes_at_100_hr: Option<f64>,
     pub privacy_attestation: String,
+}
+
+fn default_advisory_only() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

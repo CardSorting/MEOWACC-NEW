@@ -90,7 +90,7 @@ const OPERATING_PLAYBOOKS: OperatingPlaybook[] = [
     planBadge: '$249/mo · 250 Seats',
     headline: 'Audit 250-seat AI spend without uploading a single line of code.',
     thesis:
-      'Unify multi-department BYOK governance, enforce hard spend caps, and export SHA-256 verifiable GL accounting statements backed by GLXB v2 shards.',
+      'Unify multi-department BYOK observability, monitor advisory spend alerts without blocking engineers, and export SHA-256 verifiable GL accounting statements backed by GLXB v2 shards.',
     steps: [
       {
         lane: 'PRIMARY',
@@ -98,9 +98,9 @@ const OPERATING_PLAYBOOKS: OperatingPlaybook[] = [
         detail: 'Structural counts only — prompts, diffs, emails & file paths are strictly rejected.',
       },
       {
-        lane: 'GUARDRAIL',
-        title: 'Enforce CreditWatch & budget guardrails',
-        detail: 'Require multi-venue failover whenever a core inference provider enters Watch Negative.',
+        lane: 'OBSERVABILITY',
+        title: 'Monitor CreditWatch & advisory spend alerts',
+        detail: 'Surface provider Watch Negative events and monthly spend pacing without ever interrupting active coding sessions.',
       },
       {
         lane: 'PROOF',

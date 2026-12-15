@@ -106,8 +106,8 @@ export function DeviceApproveClient() {
             <div>
               <div className="auth-highlight__title">Terms of Service (v2026.12)</div>
               <p className="auth-highlight__copy">
-                Seat limits, monthly API caps, and revocation follow your selected Solo, Studio, or
-                Enterprise plan.
+                Seat limits, advisory spend observability, and device revocation follow your
+                selected Solo, Studio, or Enterprise plan.
               </p>
             </div>
           </li>

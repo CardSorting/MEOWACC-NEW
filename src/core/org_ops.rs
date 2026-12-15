@@ -2,9 +2,9 @@
 //! Hardened organization accounts, team seat lifecycle, immutable audit logging, key rotation,
 //! mathematical ledger reconciliation, and full-ledger SHA-256 quarterly accounting statements.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use crate::core::StudioService;
@@ -12,7 +12,7 @@ use crate::domain::{
     AccountingGuarantees, AccountingPeriod, BatchReclaimResponse, BillingKind, CreateOrgRequest,
     CreateSeatRequest, CreatedOrgResponse, DepartmentChargeback, OpsGuardrailAlert, OrgAccount,
     OrgAuditEntry, ProviderSpendLine, QuarterlyOpsStatement, RotatedKeyResponse, SeatRole,
-    SeatStatus, SeatUtilizationEntry, StudioError, TeamSeat, TelemetryQuery, TurnOutcome,
+    SeatStatus, SeatUtilizationEntry, StudioError, TeamSeat, TurnOutcome,
     UpdateOrgFinopsRequest, UpdateSeatRequest,
 };
 use crate::plumbing::{constant_time_eq, sha256_hex, HdrHistogram};
@@ -443,17 +443,28 @@ impl StudioService {
             changes.push(format!("status={status:?}"));
         }
         if let Some(cap_opt) = req.monthly_budget_cap_usd {
-            if let Some(cap) = cap_opt {
-                if !cap.is_finite() || !(0.0..=1_000_000.0).contains(&cap) {
-                    return Err(StudioError::BadRequest(
-                        "monthly_budget_cap_usd must be a finite non-negative amount".to_string(),
-                    ));
+            let normalized_cap = match cap_opt {
+                Some(cap) => {
+                    if !cap.is_finite() || !(0.0..=1_000_000.0).contains(&cap) {
+                        return Err(StudioError::BadRequest(
+                            "monthly_budget_cap_usd must be a finite non-negative amount"
+                                .to_string(),
+                        ));
+                    }
+                    if cap <= 0.0 {
+                        changes.push("advisory_target=none".to_string());
+                        None
+                    } else {
+                        changes.push(format!("advisory_target=${cap:.2}/mo"));
+                        Some((cap * 100.0).round() / 100.0)
+                    }
                 }
-                changes.push(format!("cap=${cap:.2}/mo"));
-            } else {
-                changes.push("cap=none".to_string());
-            }
-            seat.monthly_budget_cap_usd = cap_opt;
+                None => {
+                    changes.push("advisory_target=none".to_string());
+                    None
+                }
+            };
+            seat.monthly_budget_cap_usd = normalized_cap;
         }
         self.ledger().save_seat(seat.clone())?;
 
@@ -521,8 +532,40 @@ impl StudioService {
         })
     }
 
+    /// Computes exact current UTC calendar-month estimated metered spend and advisory alert status
+    /// for a single seat without quarterly-window distortion or global query truncation.
+    /// Returns `(current_month_spend_usd, advisory_alert_crossed)`.
+    pub fn seat_current_month_spend(
+        &self,
+        org_id: &str,
+        seat_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(f64, bool), StudioError> {
+        let org = self.ledger().get_org(org_id)?;
+        let seat = self.ledger().get_seat(org_id, seat_id)?;
+        let (start_ms, end_ms) = AccountingPeriod::current_utc_month_bounds(now);
+        let mut installs = HashSet::with_capacity(1);
+        installs.insert(seat.install_hash.clone());
+        let events = self
+            .telemetry()
+            .merged_events_for_installs_in_window(start_ms, end_ms, &installs)
+            .unwrap_or_default();
+        let mut month_usd = 0.0_f64;
+        for ev in &events {
+            if ev.tokens.billing_kind == BillingKind::Metered {
+                month_usd = round4(month_usd + round4(ev.tokens.estimated_usd.unwrap_or(0.0).max(0.0)));
+            }
+        }
+        let alert_crossed = org.finops_enabled
+            && seat
+                .monthly_budget_cap_usd
+                .filter(|&c| c > 0.0)
+                .is_some_and(|c| month_usd > c);
+        Ok((month_usd, alert_crossed))
+    }
+
     /// Generates an auditable, mathematically reconciled, full-ledger SHA-256-signed Quarterly
-    /// (`Q1`–`Q4`) or Annual (`FY`) Business Operations & Accounting Statement with zero magic assumptions.
+    /// (`Q1`–`Q4`) or Annual (`FY`) Business Operations & Accounting Statement with zero silent truncation.
     pub fn generate_quarterly_statement(
         &self,
         org_id: &str,
@@ -535,38 +578,17 @@ impl StudioService {
 
         let seat_by_install: HashMap<String, &TeamSeat> =
             seats.iter().map(|s| (s.install_hash.clone(), s)).collect();
+        let install_set: HashSet<String> = seat_by_install.keys().cloned().collect();
 
-        let current_events = self
+        let org_events = self
             .telemetry()
-            .query(&TelemetryQuery {
-                from_ms: Some(start_ms),
-                to_ms: Some(end_ms),
-                limit: Some(5000),
-                ..Default::default()
-            })
-            .map(|r| r.events)
+            .merged_events_for_installs_in_window(start_ms, end_ms, &install_set)
             .unwrap_or_default();
 
-        let prior_events = self
+        let prior_org_events = self
             .telemetry()
-            .query(&TelemetryQuery {
-                from_ms: Some(prior_start_ms),
-                to_ms: Some(prior_end_ms),
-                limit: Some(5000),
-                ..Default::default()
-            })
-            .map(|r| r.events)
+            .merged_events_for_installs_in_window(prior_start_ms, prior_end_ms, &install_set)
             .unwrap_or_default();
-
-        let org_events: Vec<_> = current_events
-            .into_iter()
-            .filter(|e| seat_by_install.contains_key(&e.client_install_hash))
-            .collect();
-
-        let prior_org_events: Vec<_> = prior_events
-            .into_iter()
-            .filter(|e| seat_by_install.contains_key(&e.client_install_hash))
-            .collect();
 
         let mut turns_total: u64 = 0;
         let mut verified_shipped_turns: u64 = 0;
@@ -580,6 +602,8 @@ impl StudioService {
         let mut local_zero_cost_turns: u64 = 0;
         let mut subscription_turns: u64 = 0;
         let mut unpriced_turns_count: u64 = 0;
+        let mut exact_token_turns: u64 = 0;
+        let mut estimated_token_turns: u64 = 0;
         let mut latency_hist = HdrHistogram::new();
 
         #[derive(Default)]
@@ -608,6 +632,11 @@ impl StudioService {
 
         for ev in &org_events {
             turns_total += 1;
+            if ev.tokens.tokens_exact {
+                exact_token_turns += 1;
+            } else {
+                estimated_token_turns += 1;
+            }
             total_duration_ms = total_duration_ms.saturating_add(ev.execution.duration_ms);
             latency_hist.record(ev.execution.duration_ms);
             if ev.safety.ci_gate_ran {
@@ -897,29 +926,40 @@ impl StudioService {
                 round4(((total_metered_api_usd / 100.0) * 60.0) / verified_shipped_turns as f64)
             });
 
+        let exact_token_coverage_pct = if turns_total > 0 {
+            round4((exact_token_turns as f64 / turns_total as f64) * 100.0)
+        } else {
+            100.0
+        };
+
         let guarantees = AccountingGuarantees {
             ledger_balanced,
             provider_sum_delta_usd,
             seat_sum_delta_usd,
             unpriced_turns_count,
             honest_billing_verified: unpriced_turns_count == 0,
+            exact_token_turns,
+            estimated_token_turns,
+            exact_token_coverage_pct,
+            advisory_only: true,
+            estimation_basis_note: "Estimated from provider-reported/heuristic token counts & public list rates (excludes negotiated discounts, credits, or enterprise tiers). Advisory observability only — never blocks execution.".to_string(),
             sample_confidence_pct: round4(sample_confidence_pct),
             break_even_minutes_at_100_hr,
             privacy_attestation: "zero_source_code_zero_prompts_zero_raw_emails".to_string(),
         };
 
-        // Automated operational & FinOps governance guardrails
+        // Automated operational & FinOps observability alerts (strictly advisory, never hard blockers)
         let mut guardrails = Vec::new();
         if org.finops_enabled && !breached_cap_handles.is_empty() {
             guardrails.push(OpsGuardrailAlert {
                 kind: "seat_cap_breached".to_string(),
                 severity: "warn".to_string(),
                 headline: format!(
-                    "{} seat(s) exceeded their period API cap ({})",
+                    "{} seat(s) crossed their advisory spend alert target ({})",
                     breached_cap_handles.len(),
                     breached_cap_handles.join(", ")
                 ),
-                action: "Adjust seat cap or shift routine turns to local zero-cost models."
+                action: "Advisory observability alert only (no postures or sessions blocked). Review estimated spend or adjust target in /ops/seats."
                     .to_string(),
             });
         }
@@ -928,9 +968,9 @@ impl StudioService {
                 kind: "failure_waste_spike".to_string(),
                 severity: "warn".to_string(),
                 headline: format!(
-                    "Failure Waste Tax reached {failure_waste_pct:.1}% (${failure_waste_usd:.2} on rolled-back/failed turns)"
+                    "Failure Waste Tax reached {failure_waste_pct:.1}% (~${failure_waste_usd:.2} est. on rolled-back/failed turns)"
                 ),
-                action: "Inspect high-retry models on /rankings and enforce prompt-cache stability."
+                action: "Inspect high-retry models on /rankings and check prompt-cache stability."
                     .to_string(),
             });
         }
@@ -942,7 +982,7 @@ impl StudioService {
                     "{non_owner_idle_seats} idle seat(s) recorded zero turns in {}",
                     period.label(year)
                 ),
-                action: "Reclaim inactive seats before next billing renewal.".to_string(),
+                action: "Review inactive seats in /ops/seats before next billing renewal.".to_string(),
             });
         }
         if unpriced_turns_count > 0 {
@@ -952,7 +992,7 @@ impl StudioService {
                 headline: format!(
                     "{unpriced_turns_count} turn(s) carried unknown billing classification"
                 ),
-                action: "Map provider billing mode before closing quarterly OPEX books."
+                action: "Map provider billing mode for clearer OPEX estimates."
                     .to_string(),
             });
         }
@@ -961,9 +1001,9 @@ impl StudioService {
                 kind: "budget_overrun_risk".to_string(),
                 severity: "warn".to_string(),
                 headline: format!(
-                    "Period spend at {budget_utilization_pct:.1}% of ${period_budget_usd:.2} budget"
+                    "Estimated period spend at {budget_utilization_pct:.1}% of ${period_budget_usd:.2} advisory target"
                 ),
-                action: "Review high-volume seats and increase local hardware offload share."
+                action: "Advisory observability alert only (never blocks sessions). Inspect model mix and local offload share."
                     .to_string(),
             });
         }

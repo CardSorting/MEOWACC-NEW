@@ -57,7 +57,7 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
     category: 'pricing',
     takeaways: ['0% BYOK token markup', 'Direct provider billing', 'No surprise overages'],
     q: 'Does MEOW/ACC add any token markup on OpenAI, Anthropic, or Gemini BYOK keys?',
-    a: 'No—0% token markup across Solo, Small Studio, and Enterprise. You pay model providers directly with your own keys while MEOW/ACC measures real cost-per-completed-task, detects wasted retries, and enforces per-seat spend caps.',
+    a: 'No—0% token markup across Solo, Small Studio, and Enterprise. You pay model providers directly with your own keys while MEOW/ACC measures real cost-per-completed-task, detects wasted retries, and provides advisory spend observability without ever blocking your sessions.',
   },
   {
     id: 'faq-06',
@@ -76,9 +76,9 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
   {
     id: 'faq-08',
     category: 'finops',
-    takeaways: ['Read-only Finance seats', '1-click idle seat reclaim', 'Hard monthly caps'],
-    q: 'How do guardrails prevent runaway API bills or ghost seats?',
-    a: 'Set org-wide and per-seat monthly budget caps in /ops/budgets and /ops/seats. If a seat breaches its cap, MEOWACC automatically strips autonomous Full Access posture on its next heartbeat. Idle seats can be reclaimed atomically in /ops/guardrails before renewal.',
+    takeaways: ['Read-only Finance seats', '1-click idle seat reclaim', 'Advisory spend alerts'],
+    q: 'How do FinOps alerts help spot runaway API spend or ghost seats without blocking engineers?',
+    a: 'Set optional org-wide and per-seat monthly spend targets in /ops/budgets and /ops/seats. Because token spend is an estimate from list pricing and cannot reflect provider credits or negotiated tiers, FinOps alerts are strictly advisory observability and never block sessions or strip execution postures. Idle seats can still be reclaimed cleanly in /ops/guardrails before renewal.',
   },
   {
     id: 'faq-09',

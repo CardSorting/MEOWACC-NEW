@@ -87,9 +87,14 @@ export function OpsStatementsClient() {
             <li className="is-ok">
               <Icon name="activity" size={14} />
               <span>
-                Sample Confidence: {statement.guarantees.sample_confidence_pct.toFixed(0)}% (
-                {statement.turns_total.toLocaleString()} turns)
+                {typeof statement.guarantees.exact_token_coverage_pct === 'number'
+                  ? `Token Fidelity: ${statement.guarantees.exact_token_coverage_pct.toFixed(0)}% exact provider tokens (${statement.guarantees.estimated_token_turns ?? 0} heuristic)`
+                  : `Sample Confidence: ${statement.guarantees.sample_confidence_pct.toFixed(0)}% (${statement.turns_total.toLocaleString()} turns)`}
               </span>
+            </li>
+            <li className="is-ok">
+              <Icon name="check" size={14} />
+              <span>Advisory Observability · List-Rate Estimate (Zero Hard Blockers)</span>
             </li>
           </ul>
 

@@ -521,7 +521,9 @@ export function OnboardingClient({
                   <div className="onb-finops-opt" style={{ gridColumn: '1 / -1' }}>
                     <div className="onb-finops-opt__head">
                       <div>
-                        <strong style={{ fontSize: 14 }}>Personal FinOps &amp; spend caps (Optional)</strong>
+                        <strong style={{ fontSize: 14 }}>
+                          Personal FinOps &amp; advisory spend alerts (Optional)
+                        </strong>
                         <p style={{ fontSize: 12.5, color: 'rgba(51, 9, 31, 0.72)', marginTop: 2 }}>
                           Off by default on Solo Maker. Turn this on only if you want monthly API
                           spend alerts or a freelance GL cost center.
@@ -564,7 +566,7 @@ export function OnboardingClient({
                     </div>
                     <div className="onb-field">
                       <label htmlFor="onb-budget">
-                        Monthly API Spend Cap (USD, 0 = no cap)
+                        Monthly Advisory Spend Alert (USD, 0 = none · non-blocking)
                       </label>
                       <input
                         id="onb-budget"
@@ -573,7 +575,7 @@ export function OnboardingClient({
                         step={25}
                         value={monthlyBudget}
                         onChange={(e) => setMonthlyBudget(e.target.value)}
-                        placeholder="0 (no cap)"
+                        placeholder="0 (no alert)"
                       />
                     </div>
                   </>

@@ -52,11 +52,11 @@ export function OpsGuardrailsClient() {
 
       <div className="ops-subpage-head">
         <div>
-          <h1>Guardrails &amp; policy remediation.</h1>
+          <h1>FinOps observability &amp; advisory alerts.</h1>
           <p>
             Every check evaluates live against your saved{' '}
-            <Link href="/settings#finops">FinOps Settings</Link> thresholds—execute atomic
-            remediation here and audit the result immediately.
+            <Link href="/settings#finops">FinOps Settings</Link> thresholds—strictly advisory
+            observability that never blocks coding sessions or restricts desktop execution postures.
           </p>
         </div>
         <div className="ops-hero__actions" style={{ marginTop: 0 }}>
@@ -90,18 +90,34 @@ export function OpsGuardrailsClient() {
             </p>
           )}
 
-          {isSolo && !finopsEnabled && (
-            <div className="ops-solo-banner" role="region" aria-label="Solo optional guardrails">
+          {isSolo && !finopsEnabled ? (
+            <div className="ops-solo-banner" role="region" aria-label="Solo optional observability">
               <div className="ops-solo-banner__copy">
-                <strong>FinOps guardrails are optional &amp; paused on Solo Maker</strong>
+                <strong>FinOps spend alerts are optional &amp; paused on Solo Maker</strong>
                 <p>
-                  No spend caps or org guardrails are blocking your desktop postures. Turn on
-                  Personal FinOps in Budgets whenever you want monthly cap alerts.
+                  All FinOps features are non-blocking observability. Enable Personal FinOps in
+                  Budgets whenever you want estimated monthly spend alerts.
                 </p>
               </div>
               <div className="ops-solo-banner__actions">
                 <Link href="/ops/budgets" className="btn btn--ghost-plum">
                   Configure Optional FinOps →
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="ops-solo-banner" role="region" aria-label="Advisory observability guarantee">
+              <div className="ops-solo-banner__copy">
+                <strong>Advisory Observability Only — Zero Hard Blockers</strong>
+                <p>
+                  Spend figures are estimated from provider-reported/heuristic tokens and public list
+                  pricing (excluding negotiated discounts or credits). Crossing any budget or seat
+                  target raises an alert here and never throttles models or strips execution postures.
+                </p>
+              </div>
+              <div className="ops-solo-banner__actions">
+                <Link href="/ops/statements" className="btn btn--ghost-plum">
+                  View Accuracy &amp; Packet →
                 </Link>
               </div>
             </div>
@@ -177,34 +193,34 @@ export function OpsGuardrailsClient() {
               </div>
             </div>
 
-            {/* Policy 3: Per-Seat Monthly Caps */}
+            {/* Policy 3: Per-Seat Advisory Spend Targets */}
             <div className="policy-row" role="listitem">
               <span
-                className={`ops-severity ${breachedSeats.length > 0 ? 'ops-severity--action' : 'ops-severity--ok'}`}
+                className={`ops-severity ${breachedSeats.length > 0 ? 'ops-severity--watch' : 'ops-severity--ok'}`}
               >
-                {breachedSeats.length > 0 ? 'CAP BREACHED' : 'PASSING'}
+                {breachedSeats.length > 0 ? 'ALERT CROSSED' : 'ON TARGET'}
               </span>
               <div>
-                <div className="policy-row__title">Per-Seat Monthly API Caps</div>
+                <div className="policy-row__title">Per-Seat Monthly Spend Alerts (Advisory)</div>
                 <p className="policy-row__desc">
-                  Verifies no individual engineer seat has exceeded its assigned monthly metered API
-                  ceiling.
+                  Monitors estimated per-seat API spend against optional monthly targets. Strictly
+                  advisory—never blocks turns or strips desktop postures.
                 </p>
               </div>
               <div>
                 <div className="policy-row__reading">
-                  {breachedSeats.length} breached / {statement.provisioned_seats} seats
+                  {breachedSeats.length} above target / {statement.provisioned_seats} seats
                 </div>
-                <div className="policy-row__target">Policy: 0 unapproved overages</div>
+                <div className="policy-row__target">Advisory only · non-blocking</div>
               </div>
               <div>
                 <Link href="/ops/seats" className="seat-action-btn" style={{ textDecoration: 'none' }}>
-                  Adjust caps
+                  Adjust targets
                 </Link>
               </div>
             </div>
 
-            {/* Policy 4: Ledger Reconciliation */}
+            {/* Policy 4: Ledger Reconciliation & Token Estimation Fidelity */}
             <div className="policy-row" role="listitem">
               <span
                 className={`ops-severity ${statement.guarantees.ledger_balanced && statement.guarantees.honest_billing_verified ? 'ops-severity--ok' : 'ops-severity--watch'}`}
@@ -212,17 +228,22 @@ export function OpsGuardrailsClient() {
                 {statement.guarantees.ledger_balanced ? 'VERIFIED' : 'CHECK'}
               </span>
               <div>
-                <div className="policy-row__title">Accounting Reconciliation &amp; Honest Billing</div>
+                <div className="policy-row__title">
+                  Accounting Reconciliation &amp; Token Telemetry Fidelity
+                </div>
                 <p className="policy-row__desc">
-                  Confirms provider totals equal department and seat sums to $0.0000 with zero
-                  unpriced turns.
+                  Confirms provider totals equal department and seat sums to $0.0000 and tracks the
+                  share of turns backed by exact provider-reported tokens vs. heuristics.
                 </p>
               </div>
               <div>
                 <div className="policy-row__reading">
-                  Drift ${statement.guarantees.seat_sum_delta_usd.toFixed(4)}
+                  {typeof statement.guarantees.exact_token_coverage_pct === 'number'
+                    ? `${statement.guarantees.exact_token_coverage_pct.toFixed(0)}% exact tokens`
+                    : `Drift $${statement.guarantees.seat_sum_delta_usd.toFixed(4)}`}
                 </div>
                 <div className="policy-row__target">
+                  Drift ${statement.guarantees.seat_sum_delta_usd.toFixed(4)} ·{' '}
                   {statement.guarantees.unpriced_turns_count} unpriced turns
                 </div>
               </div>

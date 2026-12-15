@@ -475,8 +475,9 @@ export function HomePricingAndFaq() {
                     <div>
                       <strong>Lock GL &amp; Sync Mac App (/onboarding/workspace)</strong>
                       <p>
-                        Select an operating profile, lock your GL cost center and monthly API cap,
-                        and sync live seat &amp; posture permissions to MEOWACC.
+                        Select an operating profile, configure optional GL cost centers &amp;
+                        advisory spend alerts, and sync live seat &amp; posture permissions to
+                        MEOWACC.
                       </p>
                     </div>
                   </li>

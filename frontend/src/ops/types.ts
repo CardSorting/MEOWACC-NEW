@@ -97,6 +97,11 @@ export interface AccountingGuarantees {
   seat_sum_delta_usd: number;
   unpriced_turns_count: number;
   honest_billing_verified: boolean;
+  exact_token_turns?: number;
+  estimated_token_turns?: number;
+  exact_token_coverage_pct?: number;
+  advisory_only?: boolean;
+  estimation_basis_note?: string;
   sample_confidence_pct: number;
   break_even_minutes_at_100_hr: number | null;
   privacy_attestation: string;
@@ -743,8 +748,9 @@ export function synthesizeDemoStatement(
     guardrails.push({
       kind: 'seat_cap_breached',
       severity: 'warn',
-      headline: `${breached.length} seat(s) exceeded their period API cap (${breached.map((bSeat) => bSeat.display_handle).join(', ')})`,
-      action: 'Raise cap intentionally or offload routine edits to local zero-cost hardware.',
+      headline: `${breached.length} seat(s) crossed their advisory spend alert target (${breached.map((bSeat) => bSeat.display_handle).join(', ')})`,
+      action:
+        'Advisory observability alert only (no postures or sessions blocked). Review estimated spend or adjust target in /ops/seats.',
     });
   }
   if (wastePct > 10) {

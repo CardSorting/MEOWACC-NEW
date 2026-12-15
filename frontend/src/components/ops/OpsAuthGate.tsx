@@ -16,9 +16,9 @@ const SECTION_COPY: Record<OpsSection, { title: string; subtitle: string }> = {
       'Sign in to track daily burn rate, calendar pacing, GL cost centers, and per-department cost per 1,000 shipped lines.',
   },
   guardrails: {
-    title: 'Guardrails & Policy Remediation',
+    title: 'FinOps Observability & Advisory Alerts',
     subtitle:
-      'Sign in to evaluate live org waste-tax policies, seat budget caps, and 1-click idle seat reclamation.',
+      'Sign in to evaluate live waste-tax signals, non-blocking seat spend alerts, and 1-click idle seat reclamation.',
   },
   roi: {
     title: 'Investment Proof & CFO Stress Test',
@@ -26,9 +26,9 @@ const SECTION_COPY: Record<OpsSection, { title: string; subtitle: string }> = {
       'Sign in to model your organization’s break-even seconds per diff and real $100 API bill anatomy.',
   },
   seats: {
-    title: 'Team Seats & Spend Caps',
+    title: 'Team Seats & Spend Alerts',
     subtitle:
-      'Sign in to provision seats, enforce monthly caps, and sync live MEOWACC desktop permissions.',
+      'Sign in to provision seats, configure advisory monthly spend alerts (non-blocking), and sync live MEOWACC desktop permissions.',
   },
   statements: {
     title: 'Quarterly & Annual OPEX Accounting Packet',

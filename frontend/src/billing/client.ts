@@ -84,7 +84,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
       '1 active seat & 2 concurrent MEOWACC workspaces',
       '0% markup on OpenAI, Anthropic, and Gemini BYOK keys',
       'Plan, Ask & Accept-Edits execution postures with Turn Undo',
-      'Personal Usage & Insights — FinOps & spend caps optional (zero GL setup)',
+      'Personal Usage & Insights — FinOps observability & alerts optional (zero GL setup)',
     ],
     native_permissions: {
       tier: 'solo',
@@ -123,7 +123,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
       'Up to 15 team seats & 6 concurrent workspaces ($2.60/seat/mo at capacity)',
       'Agent Swarm, Specialist Teams, Swarm Radar & Auto-Review posture',
       'Pro Desk brokered model rankings & Org Cost Analyzer',
-      'Budget caps, idle-seat reclamation & SHA-256 quarterly GL statements',
+      'Advisory spend alerts, idle-seat reclamation & SHA-256 quarterly GL statements',
     ],
     native_permissions: {
       tier: 'studio',
@@ -140,7 +140,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
       can_manage_budgets: true,
       can_view_statements: true,
       can_rotate_desk_key: true,
-      org_guardrails_enforced: true,
+      org_guardrails_enforced: false,
     },
   },
   {
@@ -179,7 +179,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
       can_manage_budgets: true,
       can_view_statements: true,
       can_rotate_desk_key: true,
-      org_guardrails_enforced: true,
+      org_guardrails_enforced: false,
     },
   },
 ];

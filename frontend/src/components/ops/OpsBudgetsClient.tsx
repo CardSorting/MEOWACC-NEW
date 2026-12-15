@@ -94,11 +94,15 @@ export function OpsBudgetsClient() {
 
       <div className="ops-subpage-head">
         <div>
-          <h1>{isSolo ? 'Personal FinOps & optional spend caps.' : 'FinOps budgets, forecast & chargebacks.'}</h1>
+          <h1>
+            {isSolo
+              ? 'Personal FinOps & advisory spend alerts.'
+              : 'FinOps observability, forecast & chargebacks.'}
+          </h1>
           <p>
             {isSolo
-              ? 'Completely optional on Solo Maker. Set a personal monthly cap or client GL code whenever useful, or keep FinOps turned off with zero caps.'
-              : 'Track daily API burn against period budget pacing, update GL cost-center controls, and compare unit cost per 1,000 verified lines across departments.'}
+              ? 'Completely optional on Solo Maker. Set a personal advisory spend alert or client GL code whenever useful—all FinOps targets are observability-only and never block coding.'
+              : 'Track estimated daily API burn against advisory period pacing, update GL cost-center labels, and compare unit cost per 1,000 verified lines across departments. Alerts are non-blocking.'}
           </p>
         </div>
         <div className="ops-hero__actions" style={{ marginTop: 0 }}>
@@ -144,42 +148,46 @@ export function OpsBudgetsClient() {
                   remaining)
                 </p>
               </div>
-              <span className={`ops-severity ${isOverrun ? 'ops-severity--action' : 'ops-severity--ok'}`}>
-                {!hasBudgetCap ? 'NO CAP (TRACKING)' : isOverrun ? 'PROJECTED OVERRUN' : 'ON PACE'}
+              <span className={`ops-severity ${isOverrun ? 'ops-severity--watch' : 'ops-severity--ok'}`}>
+                {!hasBudgetCap
+                  ? 'NO TARGET (TRACKING)'
+                  : isOverrun
+                    ? 'PROJECTED ABOVE TARGET'
+                    : 'ON PACE'}
               </span>
             </div>
 
             <dl className="pulse-kpis">
               <div>
-                <dt>Measured Daily Burn</dt>
-                <dd>{fmtMoney(dailyBurnUsd)}/d</dd>
+                <dt>Est. Daily Burn</dt>
+                <dd>~{fmtMoney(dailyBurnUsd)}/d</dd>
               </div>
               <div>
                 <dt>Projected {statement.period_label} End</dt>
                 <dd className={isOverrun ? 'val-warn' : 'val-good'}>
-                  {fmtMoney(projectedPeriodEndUsd)}
+                  ~{fmtMoney(projectedPeriodEndUsd)}
                 </dd>
               </div>
               <div>
                 <dt>Projected Variance</dt>
                 <dd className={isOverrun ? 'val-warn' : 'val-good'}>
                   {!hasBudgetCap
-                    ? 'Uncapped'
+                    ? 'No target'
                     : isOverrun
-                      ? `+${fmtMoney(Math.abs(varianceUsd))} over`
+                      ? `+${fmtMoney(Math.abs(varianceUsd))} above`
                       : `${fmtMoney(varianceUsd)} under`}
                 </dd>
               </div>
               <div>
-                <dt>Budget Runway</dt>
+                <dt>Advisory Target Runway</dt>
                 <dd>
                   {!hasBudgetCap
-                    ? 'Optional (Off)'
+                    ? 'Observability only'
                     : daysToExhaustion === null
                       ? 'Zero burn'
                       : daysToExhaustion >= remainingDays
-                        ? 'Funded to close'
-                        : `${daysToExhaustion}d left`}
+                        ? 'Within target'
+                        : `${daysToExhaustion}d to alert`}
                 </dd>
               </div>
             </dl>
@@ -230,14 +238,14 @@ export function OpsBudgetsClient() {
               </span>
             </div>
             <p className="ops-triage-row__desc">
-              Adjusting monthly budget or GL codes recalculates period pacing, burn percentages, and
-              your quarterly accounting packet immediately.
+              Advisory observability controls—adjusting targets or GL codes recalculates period
+              pacing and alerts immediately without ever blocking or throttling active workspaces.
             </p>
 
             <div className="finops-form">
               <div className="finops-field">
                 <label htmlFor="finops-budget">
-                  Monthly API OPEX budget ($ USD/mo, 0 = no cap)
+                  Monthly advisory spend target ($ USD/mo, 0 = none · non-blocking)
                 </label>
                 <input
                   id="finops-budget"

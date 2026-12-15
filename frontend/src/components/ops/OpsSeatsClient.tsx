@@ -42,8 +42,14 @@ export function OpsSeatsClient() {
   };
 
   const handleSaveCap = async (seatId: string) => {
-    const num = Number(editingCapVal);
-    if (Number.isFinite(num) && num >= 0) {
+    const trimmed = editingCapVal.trim();
+    if (trimmed === '' || Number(trimmed) === 0) {
+      await ops.updateSeatCap(seatId, null);
+      setEditingCapSeatId(null);
+      return;
+    }
+    const num = Number(trimmed);
+    if (Number.isFinite(num) && num > 0) {
       await ops.updateSeatCap(seatId, num);
     }
     setEditingCapSeatId(null);
@@ -86,11 +92,11 @@ export function OpsSeatsClient() {
 
       <div className="ops-subpage-head">
         <div>
-          <h1>{isSolo ? 'Your personal Solo seat.' : 'Team seats & spend guardrails.'}</h1>
+          <h1>{isSolo ? 'Your personal Solo seat.' : 'Team seats & advisory spend alerts.'}</h1>
           <p>
             {isSolo
-              ? 'Solo Maker ($0/mo) includes 1 owner seat with optional personal spend caps. Upgrade to Small Studio (up to 15 seats flat) whenever you invite teammates.'
-              : 'Enforce per-engineer monthly API caps, reclaim ghost seats before renewal, and keep every seat mapped to a non-PII install hash.'}
+              ? 'Solo Maker ($0/mo) includes 1 owner seat with optional personal spend alerts (observability only). Upgrade to Small Studio (up to 15 seats flat) whenever you invite teammates.'
+              : 'Track per-engineer estimated API spend with non-blocking advisory alert targets, reclaim ghost seats before renewal, and keep every seat mapped to a non-PII install hash.'}
           </p>
         </div>
         {isSolo ? (
@@ -134,7 +140,7 @@ export function OpsSeatsClient() {
                   { id: 'all', label: `All (${statement.seat_ledger.length})` },
                   { id: 'active', label: 'Active' },
                   { id: 'idle', label: 'Idle' },
-                  { id: 'breach', label: 'Cap Breached' },
+                  { id: 'breach', label: 'Alert Crossed' },
                   { id: 'suspended', label: 'Suspended' },
                 ] as const
               ).map((tab) => (
@@ -170,7 +176,7 @@ export function OpsSeatsClient() {
                   <th scope="col">Status</th>
                   <th scope="col" className="num">Turns</th>
                   <th scope="col" className="num">Ship %</th>
-                  <th scope="col" className="num">Period Spend / Cap</th>
+                  <th scope="col" className="num">Est. Spend / Alert</th>
                   <th scope="col" className="num">Actions</th>
                 </tr>
               </thead>
@@ -192,9 +198,14 @@ export function OpsSeatsClient() {
                       <td>
                         <span
                           className={`seat-pill seat-pill--${seat.cap_breached ? 'breach' : seat.status}`}
+                          title={
+                            seat.cap_breached
+                              ? 'Advisory spend alert crossed — observability only, never blocks execution.'
+                              : undefined
+                          }
                         >
                           {seat.cap_breached
-                            ? 'Cap Breached'
+                            ? 'Above Target'
                             : seat.reclamation_recommended && seat.status === 'idle'
                               ? 'Idle · Reclaim'
                               : seat.status}
@@ -211,9 +222,10 @@ export function OpsSeatsClient() {
                               type="number"
                               min={0}
                               step={25}
+                              placeholder="0 = none"
                               value={editingCapVal}
                               onChange={(e) => setEditingCapVal(e.target.value)}
-                              aria-label={`Monthly cap for ${seat.display_handle}`}
+                              aria-label={`Monthly advisory spend alert for ${seat.display_handle}`}
                             />
                             <button
                               type="button"
@@ -222,15 +234,27 @@ export function OpsSeatsClient() {
                             >
                               Save
                             </button>
+                            <button
+                              type="button"
+                              className="seat-action-btn"
+                              onClick={() => {
+                                setEditingCapVal('');
+                                void ops.updateSeatCap(seat.seat_id, null);
+                                setEditingCapSeatId(null);
+                              }}
+                            >
+                              Clear
+                            </button>
                           </span>
                         ) : (
                           <>
-                            {fmtMoney(seat.metered_usd)}
-                            {seat.monthly_budget_cap_usd != null && (
-                              <span className="cell-sub">
-                                cap {fmtMoney(seat.monthly_budget_cap_usd)}/mo
-                              </span>
-                            )}
+                            ~{fmtMoney(seat.metered_usd)}
+                            {seat.monthly_budget_cap_usd != null &&
+                              seat.monthly_budget_cap_usd > 0 && (
+                                <span className="cell-sub">
+                                  alert {fmtMoney(seat.monthly_budget_cap_usd)}/mo
+                                </span>
+                              )}
                           </>
                         )}
                       </td>
@@ -242,10 +266,14 @@ export function OpsSeatsClient() {
                               className="seat-action-btn"
                               onClick={() => {
                                 setEditingCapSeatId(seat.seat_id);
-                                setEditingCapVal(String(seat.monthly_budget_cap_usd ?? 250));
+                                setEditingCapVal(
+                                  seat.monthly_budget_cap_usd && seat.monthly_budget_cap_usd > 0
+                                    ? String(seat.monthly_budget_cap_usd)
+                                    : '',
+                                );
                               }}
                             >
-                              Edit cap
+                              Edit alert
                             </button>
                           )}
                           {seat.status === 'suspended' ? (
@@ -301,7 +329,10 @@ export function OpsSeatsClient() {
             <form id="provision-seat" className="seat-add-form" onSubmit={handleAddSeat}>
               <div className="seat-add-form__head">
                 <strong>Provision a new team seat</strong>
-                <span>Assigns a salted non-PII install hash and enforceable monthly API cap.</span>
+                <span>
+                  Assigns a salted non-PII install hash and optional advisory monthly spend alert
+                  (non-blocking observability).
+                </span>
               </div>
               <div className="seat-add-form__grid">
                 <input
@@ -334,8 +365,8 @@ export function OpsSeatsClient() {
                   step={25}
                   value={seatCap}
                   onChange={(e) => setSeatCap(e.target.value)}
-                  placeholder="Monthly cap ($)"
-                  aria-label="Monthly budget cap USD"
+                  placeholder="Advisory alert ($/mo, optional)"
+                  aria-label="Advisory monthly spend alert USD"
                 />
                 <button type="submit" className="btn btn--pink seat-submit-btn" disabled={busy}>
                   Add seat

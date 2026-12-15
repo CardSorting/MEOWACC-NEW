@@ -71,8 +71,15 @@ export function OpsShell({
               <span className="ws-context-name">{statement.org_name}</span>
             )}
             <span className="ws-tier-pill">{statement.tier.toUpperCase()}</span>
-            {isSolo && !finopsEnabled && (
+            {isSolo && !finopsEnabled ? (
               <span className="ws-tier-pill ws-tier-pill--soft">FINOPS OPTIONAL</span>
+            ) : (
+              <span
+                className="ws-tier-pill ws-tier-pill--soft"
+                title="FinOps spend targets are advisory observability only and never block coding sessions or postures."
+              >
+                ADVISORY OBSERVABILITY
+              </span>
             )}
             <span className="ws-context-meta">
               {finopsEnabled ? `${statement.cost_center_code} · ` : ''}
@@ -117,7 +124,7 @@ export function OpsShell({
             {isSolo && !finopsEnabled && <span className="ws-subnav__tag">Optional</span>}
           </Link>
           <Link href="/ops/guardrails" aria-current={current === 'guardrails' ? 'page' : undefined}>
-            Guardrails
+            Alerts &amp; Checks
             {alertCount > 0 && <span className="ws-subnav__badge">{alertCount}</span>}
           </Link>
           <Link href="/ops/roi" aria-current={current === 'roi' ? 'page' : undefined}>

@@ -140,7 +140,7 @@ export function SettingsPageClient() {
           <nav className="set-rail" aria-label="Settings sections">
             <a href="#profile">1. Profile &amp; Identity</a>
             <a href="#dashboards">2. Dashboard Defaults</a>
-            <a href="#finops">3. FinOps Guardrails</a>
+            <a href="#finops">3. FinOps Observability</a>
             <a href="#data-strategy">4. Data Strategy</a>
             <a href="#security">5. Password &amp; Security</a>
             <div className="set-rail__meta">
@@ -281,11 +281,12 @@ export function SettingsPageClient() {
             {/* Band 3: FinOps & Governance Guardrails */}
             <form id="finops" className="set-band" onSubmit={(e) => void handleSaveFinops(e)}>
               <div className="set-band__head">
-                <h2>FinOps &amp; Governance Thresholds (Optional on Solo)</h2>
+                <h2>FinOps Observability &amp; Alert Thresholds (Advisory Only)</h2>
                 <p>
-                  Completely optional for Solo Maker accounts. When FinOps is enabled on your
-                  workspace, these thresholds seed your CFO Break-Even Stress Test and seat
-                  reclamation alerts on <code>/ops</code>.
+                  All FinOps thresholds are non-blocking observability alerts (and optional on Solo
+                  Maker). Crossing a threshold never throttles models or restricts desktop postures;
+                  these settings seed your CFO Break-Even Stress Test and alerts on{' '}
+                  <code>/ops</code>.
                 </p>
               </div>
 
@@ -372,7 +373,7 @@ export function SettingsPageClient() {
                   Synced to your account ledger and local CFO simulator.
                 </span>
                 <button type="submit" className="set-save-btn" disabled={auth.busy}>
-                  Save FinOps Guardrails
+                  Save FinOps Thresholds
                 </button>
               </div>
             </form>

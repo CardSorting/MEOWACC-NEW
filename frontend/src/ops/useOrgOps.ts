@@ -709,8 +709,9 @@ export function useOrgOps() {
   );
 
   const updateSeatCap = useCallback(
-    async (seatId: string, newCapUsd: number) => {
-      if (!Number.isFinite(newCapUsd) || newCapUsd < 0) return;
+    async (seatId: string, newCapUsd: number | null) => {
+      if (newCapUsd !== null && (!Number.isFinite(newCapUsd) || newCapUsd < 0)) return;
+      const normalizedCap = newCapUsd !== null && newCapUsd > 0 ? newCapUsd : null;
       setBusy(true);
       setFeedback(null);
       try {
@@ -721,14 +722,17 @@ export function useOrgOps() {
               method: 'PATCH',
               credentials: 'include',
               headers: buildOrgHeaders(liveSession, true),
-              body: JSON.stringify({ monthly_budget_cap_usd: newCapUsd }),
+              body: JSON.stringify({ monthly_budget_cap_usd: normalizedCap }),
             },
           );
           if (res.ok) {
             await fetchLiveOrg(liveSession);
             setFeedback({
               tone: 'ok',
-              message: `Updated monthly API cap to $${newCapUsd.toFixed(0)}/mo.`,
+              message:
+                normalizedCap !== null
+                  ? `Updated advisory monthly spend alert target to $${normalizedCap.toFixed(0)}/mo (observability only, never blocks execution).`
+                  : 'Cleared seat monthly spend alert target.',
             });
           }
           return;
@@ -738,7 +742,7 @@ export function useOrgOps() {
         const nextSeats = {
           ...demoSeatsByTier,
           [demoTier]: demoSeatsByTier[demoTier].map((s) =>
-            s.seat_id === seatId ? { ...s, monthly_budget_cap_usd: newCapUsd } : s,
+            s.seat_id === seatId ? { ...s, monthly_budget_cap_usd: normalizedCap } : s,
           ),
         };
         const nextAudit = target
@@ -750,7 +754,10 @@ export function useOrgOps() {
                   org_id: demoSeed.org.org_id,
                   action: 'seat_updated',
                   actor: 'org-admin',
-                  detail: `Seat '${target.display_handle}': monthly cap updated to $${newCapUsd.toFixed(0)}/mo`,
+                  detail:
+                    normalizedCap !== null
+                      ? `Seat '${target.display_handle}': advisory alert target updated to $${normalizedCap.toFixed(0)}/mo`
+                      : `Seat '${target.display_handle}': advisory alert target cleared`,
                   created_at: new Date().toISOString(),
                 },
                 ...demoAuditByTier[demoTier],
@@ -760,7 +767,10 @@ export function useOrgOps() {
         updateDemoState(nextSeats, nextAudit);
         setFeedback({
           tone: 'ok',
-          message: `Updated seat cap to $${newCapUsd.toFixed(0)}/mo — guardrails recalculated.`,
+          message:
+            normalizedCap !== null
+              ? `Updated advisory spend alert target to $${normalizedCap.toFixed(0)}/mo — observability recalculated.`
+              : 'Cleared seat spend alert target — observability recalculated.',
         });
       } finally {
         setBusy(false);

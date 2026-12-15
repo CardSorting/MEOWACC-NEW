@@ -110,11 +110,11 @@ export function OnboardingLivePreview({
             <strong>{archetypeLabel}</strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ opacity: 0.7 }}>Monthly API Cap</span>
+            <span style={{ opacity: 0.7 }}>Advisory Spend Alert</span>
             <strong style={{ fontFamily: 'var(--font-mono)' }}>
               {isSoloNoFinops || monthlyBudgetUsd <= 0
-                ? 'No cap · 0% markup'
-                : `$${monthlyBudgetUsd.toLocaleString()}/mo · 0% markup`}
+                ? 'No alert · 0% markup'
+                : `$${monthlyBudgetUsd.toLocaleString()}/mo · advisory`}
             </strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>

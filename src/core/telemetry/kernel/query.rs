@@ -1,7 +1,7 @@
 // [LAYER: CORE]
 //! Time-windowed & partition-pruned GLXB v3 query engine and lossless full-history merger.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::core::telemetry::kernel::dedup_and_overlay::merge_telemetry_event_overlay;
 use crate::core::telemetry::kernel::TelemetryKernel;
@@ -160,6 +160,76 @@ impl TelemetryKernel {
                         if ev.timestamp_ms < min_ts {
                             continue;
                         }
+                    }
+                    match by_id.get_mut(&ev.event_id) {
+                        Some(existing) => merge_telemetry_event_overlay(existing, ev),
+                        None => {
+                            by_id.insert(ev.event_id.clone(), ev);
+                        }
+                    }
+                }
+            }
+        }
+        let mut out: Vec<TelemetryEvent> = by_id.into_values().collect();
+        out.sort_by_key(|e| e.timestamp_ms);
+        Ok(out)
+    }
+
+    /// Losslessly collects ALL merged events within `[from_ms, to_ms]` belonging to any
+    /// `client_install_hash` in `install_hashes`, across striped hot partitions and
+    /// header-pruned, SHA-256-verified sealed `GLXB` v3 shards — eliminating the 2,000-event
+    /// HTTP `query()` cap so FinOps statements and monthly seat spend never silently truncate.
+    pub fn merged_events_for_installs_in_window(
+        &self,
+        from_ms: u64,
+        to_ms: u64,
+        install_hashes: &HashSet<String>,
+    ) -> Result<Vec<TelemetryEvent>, StudioError> {
+        if install_hashes.is_empty() || from_ms > to_ms {
+            return Ok(Vec::new());
+        }
+        let mut by_id: HashMap<String, TelemetryEvent> = HashMap::new();
+        for stripe in self.hot_partitions.iter_stripes() {
+            let guard = stripe.read();
+            for events in guard.values() {
+                for ev in events {
+                    if ev.timestamp_ms < from_ms
+                        || ev.timestamp_ms > to_ms
+                        || !install_hashes.contains(&ev.client_install_hash)
+                    {
+                        continue;
+                    }
+                    match by_id.get_mut(&ev.event_id) {
+                        Some(existing) => merge_telemetry_event_overlay(existing, ev.clone()),
+                        None => {
+                            by_id.insert(ev.event_id.clone(), ev.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for desc in self.ledger.list_telemetry_shards() {
+            if desc.max_timestamp_ms < from_ms || desc.min_timestamp_ms > to_ms {
+                continue;
+            }
+            let Some(bytes) = self.r2.get_bytes(&desc.r2_key)? else {
+                continue;
+            };
+            if sha256_hex(&bytes) != desc.sha256 {
+                continue;
+            }
+            if let Ok(header) = inspect_glxb_header(&bytes) {
+                if !header.overlaps_window(Some(from_ms), Some(to_ms)) {
+                    continue;
+                }
+            }
+            if let Ok(decoded) = decode_jsonb_shard::<TelemetryEvent>(&bytes) {
+                for ev in decoded {
+                    if ev.timestamp_ms < from_ms
+                        || ev.timestamp_ms > to_ms
+                        || !install_hashes.contains(&ev.client_install_hash)
+                    {
+                        continue;
                     }
                     match by_id.get_mut(&ev.event_id) {
                         Some(existing) => merge_telemetry_event_overlay(existing, ev),

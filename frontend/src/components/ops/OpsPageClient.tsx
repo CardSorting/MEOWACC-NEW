@@ -84,9 +84,9 @@ export function OpsPageClient() {
             <div className="ops-solo-banner__copy">
               <strong>FinOps is optional on Solo Maker ($0/mo)</strong>
               <p>
-                No GL codes or spend caps are required to code, sync MCP harnesses, or view your
-                Usage &amp; Insights. Enable Personal FinOps anytime if you want monthly spend
-                alerts or freelance client packets.
+                No GL codes or spend targets are required to code, sync MCP harnesses, or view your
+                Usage &amp; Insights. Enable Personal FinOps anytime for non-blocking monthly spend
+                observability or freelance client packets.
               </p>
             </div>
             <div className="ops-solo-banner__actions">
@@ -118,8 +118,8 @@ export function OpsPageClient() {
             </h1>
             <p className="ops-cockpit__sub">
               {isSolo && !finopsEnabled
-                ? 'Personal Solo ledger · FinOps caps off (optional) · Press ⌘K to jump anywhere'
-                : `Live attributed ledger · Cost center ${statement.cost_center_code} · Press ⌘K to jump anywhere`}
+                ? 'Personal Solo ledger · FinOps alerts off (optional) · Press ⌘K to jump anywhere'
+                : `Live attributed observability ledger · Cost center ${statement.cost_center_code} · Advisory only (non-blocking) · Press ⌘K`}
             </p>
           </div>
           <div className="ops-hero__actions" style={{ marginTop: 0 }}>
@@ -173,13 +173,15 @@ export function OpsPageClient() {
                 <span>
                   {finopsEnabled && statement.period_budget_usd > 0 ? (
                     <>
-                      Period budget burn (<code>{fmtMoney(statement.total_metered_api_usd)}</code> of{' '}
+                      Est. period spend vs. advisory target (
+                      <code>~{fmtMoney(statement.total_metered_api_usd)}</code> of{' '}
                       <code>{fmtMoney(statement.period_budget_usd)}</code>)
                     </>
                   ) : (
                     <>
-                      Metered spend tracked (<code>{fmtMoney(statement.total_metered_api_usd)}</code>{' '}
-                      · no cap enforced)
+                      Est. metered spend tracked (
+                      <code>~{fmtMoney(statement.total_metered_api_usd)}</code> · advisory
+                      observability)
                     </>
                   )}
                 </span>
@@ -369,10 +371,10 @@ export function OpsPageClient() {
                 <div className={`ops-flow-step__metric ${alertCount > 0 ? 'ops-flow-step__metric--warn' : ''}`}>
                   {alertCount} active {alertCount === 1 ? 'policy' : 'policies'}
                 </div>
-                <div className="ops-flow-step__title">Guardrails &amp; Remediation</div>
+                <div className="ops-flow-step__title">Alerts &amp; Observability Checks</div>
                 <p className="ops-flow-step__desc">
-                  Evaluate live FinOps rules against your Settings thresholds, audit provider waste,
-                  and execute 1-click idle seat reclamation.
+                  Evaluate non-blocking FinOps thresholds against your Settings targets, audit
+                  provider waste, and execute 1-click idle seat reclamation.
                 </p>
               </div>
               <span className="ops-flow-step__cta">Open Guardrails →</span>

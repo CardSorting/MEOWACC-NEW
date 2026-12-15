@@ -2,12 +2,12 @@
 //! Native desktop/CLI device-link authentication, mandatory legal/telemetry consent ledger,
 //! seat-bound token issuance, live client entitlement sync, and spoof-proof telemetry attribution.
 
-use chrono::{Datelike, Duration, Utc};
+use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 use crate::core::studio_service::{PendingDeviceAuth, StudioService};
 use crate::domain::{
-    AccountTier, AccountingPeriod, AuthPrincipal, ClientEnrollRequest, ClientEntitlementResponse,
+    AccountTier, AuthPrincipal, ClientEnrollRequest, ClientEntitlementResponse,
     CreateSeatRequest, DeviceAuthApproveRequest, DeviceAuthPollRequest, DeviceAuthPollResponse,
     DeviceAuthStartRequest, DeviceAuthStartResponse, DeviceBindingManifest, LegalConsentRecord,
     LoginRequest, OrgAuditEntry, ScopedApiToken, SeatRole, SeatStatus, SignupRequest, StudioError,
@@ -484,24 +484,12 @@ impl StudioService {
             .ok_or_else(|| StudioError::NotFound("no seat bound in workspace".to_string()))?;
 
         let now = Utc::now();
-        let period = match now.month() {
-            1..=3 => AccountingPeriod::Q1,
-            4..=6 => AccountingPeriod::Q2,
-            7..=9 => AccountingPeriod::Q3,
-            _ => AccountingPeriod::Q4,
-        };
-        let (spend, cap_breached) = self
-            .generate_quarterly_statement(&org.org_id, period, now.year())
-            .ok()
-            .and_then(|st| {
-                st.seat_ledger
-                    .into_iter()
-                    .find(|row| row.seat_id == seat.seat_id)
-                    .map(|row| (row.metered_usd, row.cap_breached))
-            })
+        let (spend, alert_crossed) = self
+            .seat_current_month_spend(&org.org_id, &seat.seat_id, now)
             .unwrap_or((0.0, false));
 
-        let effective_cap_breached = org.finops_enabled && cap_breached;
+        // Advisory observability flag only — native_permissions NEVER strips postures on spend alerts.
+        let effective_cap_breached = org.finops_enabled && alert_crossed;
         let native_permissions = org
             .tier
             .native_permissions(seat.role, effective_cap_breached);
