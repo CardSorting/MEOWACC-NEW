@@ -349,6 +349,7 @@ impl StudioService {
             "telemetry:ingest".to_string(),
             "entitlement:read".to_string(),
             "rankings:pro".to_string(),
+            "settings:write".to_string(),
         ];
 
         let record = ScopedApiToken {

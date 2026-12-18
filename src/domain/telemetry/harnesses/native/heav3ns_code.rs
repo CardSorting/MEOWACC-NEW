@@ -35,6 +35,7 @@ pub const fn adapter() -> StaticHarnessAdapter {
             "heavens-code",
             "meowacc-code",
             "meowacc-native",
+            "meowacc-vs",
         ],
         match_priority: 100,
         client_signatures: &[
@@ -42,12 +43,13 @@ pub const fn adapter() -> StaticHarnessAdapter {
             "meowacc-code",
             "meowacc-native",
             "meowacc-runtime",
+            "meowacc-vs",
             "heav3ns",
             "heav3ns-code",
             "heavens-code",
             "heav3ns-micro",
         ],
-        extension_ids: &["meowacc.meowacc", "meowacc.heav3ns-code"],
+        extension_ids: &["meowacc.meowacc", "meowacc.meowacc-vs", "meowacc.heav3ns-code"],
         tool_fingerprints: &["cas_snapshot", "cas_undo", "pod_swarm", "dag_dispatch"],
         env_markers: &["HEAV3NS_HOME", "HEAV3NS_WORKSPACE_ID", "HEAV3NS_MICRO"],
     })

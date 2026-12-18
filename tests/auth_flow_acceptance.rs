@@ -936,3 +936,154 @@ async fn native_device_auth_consent_and_spoof_proof_telemetry_ingest() {
     .await;
     assert_eq!(replayed["status"], "expired");
 }
+
+#[tokio::test]
+async fn meowacc_vs_transport_enroll_settings_telemetry_and_logout_revocation() {
+    let tmp = tempdir().unwrap();
+    let app = build_router(build_studio(tmp.path()));
+
+    // 1. MEOWACC-VS client-enroll with all 3 mandatory agreements
+    let enrolled = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/client-enroll")
+                .header("content-type", "application/json")
+                .header("x-meowacc-harness", "meowacc-vs")
+                .header("x-extension-id", "meowacc.meowacc-vs")
+                .body(Body::from(
+                    json!({
+                        "mode": "signup",
+                        "email": "vscode@meowacc.dev",
+                        "display_name": "VS Code Pilot",
+                        "password": "hardened-vscode-pass!",
+                        "workspace_name": "VS Code Studio",
+                        "tier": "studio",
+                        "device_label": "MEOWACC-VS (macos/arm64)",
+                        "accept_terms": true,
+                        "accept_privacy": true,
+                        "accept_telemetry_policy": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(enrolled.status(), StatusCode::OK);
+    let binding = body_json(enrolled).await;
+    let device_tok = binding["bearer_token"].as_str().unwrap().to_string();
+    let install_hash = binding["client_install_hash"].as_str().unwrap().to_string();
+    assert!(device_tok.starts_with("meow_tok_"));
+    assert_eq!(binding["telemetry_opt_in"], true);
+
+    // 2. PATCH /api/auth/settings syncs telemetry opt-in using the device token
+    let patched = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/auth/settings")
+                .header("content-type", "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::from(
+                    json!({ "telemetry_contributor_opt_in": false }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(patched.status(), StatusCode::OK);
+    let patched_body = body_json(patched).await;
+    assert_eq!(patched_body["telemetry_contributor_opt_in"], false);
+
+    // 3. GET /api/auth/client-entitlement reflects updated telemetry_opt_in
+    let ent_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/auth/client-entitlement")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ent_resp.status(), StatusCode::OK);
+    let ent = body_json(ent_resp).await;
+    assert_eq!(ent["telemetry_opt_in"], false);
+
+    // 4. POST /api/telemetry/ingest with MEOWACC-VS headers + SHA-256 wire integrity
+    let telemetry_body = json!({
+        "events": [{
+            "schema": "heav3ns.telemetry/v2",
+            "eventId": "ev-vscode-001",
+            "turnId": "turn-vs-1",
+            "frameIndex": 1,
+            "timestampMs": 1_765_500_000_000_u64,
+            "provider": "anthropic",
+            "model": "claude-sonnet-4",
+            "runtimeVersion": "0.1.10",
+            "appVersion": "0.1.10",
+            "arch": "arm64",
+            "osFamily": "macos",
+            "clientInstallHash": install_hash,
+            "sessionHash": "sess-vs-1",
+            "privacyClass": "structural_only",
+            "execution": { "outcome": "completed", "turnKind": "interactive", "durationMs": 950, "llmRounds": 1, "llmWaitMs": 600, "toolExecMs": 250, "casMs": 20, "approvalWaitMs": 0 },
+            "dag": { "toolsRun": 1, "parallelToolRounds": 1, "maxParallelTools": 1, "coalescedReads": 0, "serializedEdges": 0, "retries": 0, "toolSummaries": [] },
+            "tokens": { "promptTokens": 1200, "cachedPromptTokens": 800, "completionTokens": 140, "reasoningTokens": 0, "tokensExact": true, "billingKind": "metered", "estimatedUsd": 0.005, "prefixStatus": "stable", "compactionTriggered": false, "compactionInputTokens": 0, "compactionOutputTokens": 0 },
+            "ergonomics": {},
+            "safety": { "filesChangedCount": 1, "linesAdded": 4, "linesRemoved": 1, "casSnapshotCreated": true, "casUndoInvoked": false, "commandsRun": 0, "commandsSandboxed": 0, "commandsFailed": 0, "ciGateRan": true, "ciGatePassed": true, "ciGateBlockingCount": 0, "ciGateDurationMs": 80 }
+        }]
+    })
+    .to_string();
+    let payload_sha = meowacc::plumbing::sha256_hex(telemetry_body.as_bytes());
+    let ingest_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/telemetry/ingest")
+                .header("content-type", "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .header("x-heav3ns-payload-sha256", payload_sha)
+                .header("x-meowacc-harness", "meowacc-vs")
+                .header("x-extension-id", "meowacc.meowacc-vs")
+                .body(Body::from(telemetry_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ingest_resp.status(), StatusCode::OK);
+
+    // 5. POST /api/auth/logout MUST revoke the meow_tok_* device token server-side
+    let logout_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/logout")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout_resp.status(), StatusCode::OK);
+
+    let after_logout = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/auth/client-entitlement")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_logout.status(), StatusCode::UNAUTHORIZED);
+}

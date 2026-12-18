@@ -502,6 +502,20 @@ impl StudioService {
             let _ = self
                 .ledger()
                 .revoke_session(&sess.account_id, &sess.session_id)?;
+            return Ok(());
+        }
+        if let Some(tok) = self.ledger().find_scoped_token_by_hash(&digest) {
+            let _ = self
+                .ledger()
+                .revoke_scoped_token(&tok.org_id, &tok.token_id)?;
+            let _ = self.ledger().record_org_audit(OrgAuditEntry {
+                id: format!("aud_{}", &Uuid::new_v4().simple().to_string()[..10]),
+                org_id: tok.org_id,
+                action: "device_token_revoked".to_string(),
+                actor: tok.label,
+                detail: format!("Revoked native device token '{}' via logout", tok.token_id),
+                created_at: Utc::now(),
+            });
         }
         Ok(())
     }
