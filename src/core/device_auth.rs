@@ -18,16 +18,16 @@ use crate::infrastructure::is_strict_stripe_billing_active;
 use crate::plumbing::{random_session_token, sha256_hex};
 
 fn upgrade_url_for_tier(tier: AccountTier) -> String {
+    let base = std::env::var("MEOWACC_PUBLIC_URL")
+        .or_else(|_| std::env::var("PUBLIC_BASE_URL"))
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
+        .unwrap_or_else(|| "https://meowacc.com".to_string());
     match tier {
-        AccountTier::Solo => {
-            "https://meowacc.com/account/billing?plan=native&interval=annual".to_string()
-        }
-        AccountTier::Native => {
-            "https://meowacc.com/account/billing?plan=studio&interval=annual".to_string()
-        }
-        AccountTier::Studio | AccountTier::Enterprise => {
-            "https://meowacc.com/account/billing".to_string()
-        }
+        AccountTier::Solo => format!("{base}/account/billing?plan=native&interval=annual"),
+        AccountTier::Native => format!("{base}/account/billing?plan=studio&interval=annual"),
+        AccountTier::Studio | AccountTier::Enterprise => format!("{base}/account/billing"),
     }
 }
 
