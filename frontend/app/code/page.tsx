@@ -11,6 +11,7 @@ import { Pods } from '@/components/code/Pods';
 import { Inspect } from '@/components/code/Inspect';
 import { ColorCuts } from '@/components/code/ColorCuts';
 import { NativeStack } from '@/components/code/NativeStack';
+import { ClassicVsNative } from '@/components/code/ClassicVsNative';
 import { CloseAndInstall } from '@/components/code/CloseAndInstall';
 import './code.css';
 
@@ -79,6 +80,7 @@ export default function MeowaccCodePage() {
           <Inspect />
           <ColorCuts />
           <NativeStack />
+          <ClassicVsNative />
           <CloseAndInstall />
         </main>
       </ReleaseProvider>

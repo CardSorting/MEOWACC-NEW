@@ -44,6 +44,74 @@ const PRICING_FAQS: Array<{ question: string; answer: string }> = [
   },
 ];
 
+interface StackScenario {
+  id: string;
+  label: string;
+  tier: AccountTier;
+  meowTotal: string;
+  meowSub: string;
+  legacyTotal: string;
+  legacySub: string;
+  annualSavings: string;
+  savingsSub: string;
+  summary: string;
+}
+
+const STACK_SCENARIOS: ReadonlyArray<StackScenario> = [
+  {
+    id: 'classic',
+    label: 'Classic Dev (VS Code)',
+    tier: 'solo',
+    meowTotal: '$20/mo',
+    meowSub: 'Your Claude/ChatGPT ($20) + MEOWACC-VS ($0)',
+    legacyTotal: '$40/mo',
+    legacySub: 'Existing AI plan ($20) + Cursor Pro ($20)',
+    annualSavings: '$240/yr',
+    savingsSub: '$0 to MEOW/ACC forever · 0% BYOK markup',
+    summary:
+      'Keep your VS Code workflow and the model subscription or API keys you already pay for. MEOWACC-VS runs the full HEAV3NS-MICRO Rust engine locally with built-in free models at $0 forever.',
+  },
+  {
+    id: 'native',
+    label: 'Native Solo ($8/mo)',
+    tier: 'native',
+    meowTotal: '$28/mo',
+    meowSub: 'Your Claude/ChatGPT ($20) + Native Mac ($8/mo annual)',
+    legacyTotal: '$40/mo',
+    legacySub: 'Existing AI plan ($20) + Cursor Pro / Capy Lite ($20)',
+    annualSavings: '$144/yr',
+    savingsSub: '60% less than $20/mo IDEs · zero Electron bloat',
+    summary:
+      'Add the signed Swift/AppKit macOS cockpit (4 Pods, Agent Swarm, Auto-Review, Computer Use) alongside the Claude, ChatGPT, or Gemini plan you already pay for — at half the cost of Electron AI IDEs.',
+  },
+  {
+    id: 'seed5',
+    label: '5-Seat Seed Team',
+    tier: 'studio',
+    meowTotal: '$39/mo',
+    meowSub: 'Small Studio annual ($7.80/seat flat)',
+    legacyTotal: '$195/mo',
+    legacySub: '5 seats × $39/seat/mo per-seat AI IDE Business',
+    annualSavings: '$1,872/yr',
+    savingsSub: 'Native Mac + shared Swarm Radar for all 5 seats',
+    summary:
+      'One flat workspace license covers every engineer and technical founder without per-seat surprises, plus advisory spend visibility and 0% BYOK token markup.',
+  },
+  {
+    id: 'studio15',
+    label: '15-Seat Product Studio',
+    tier: 'studio',
+    meowTotal: '$39/mo',
+    meowSub: 'Small Studio annual ($2.60/seat at capacity)',
+    legacyTotal: '$585/mo',
+    legacySub: '15 seats × $39/seat/mo per-seat AI IDE Business',
+    annualSavings: '$6,552/yr',
+    savingsSub: '93% lower license cost · SHA-256 GL packets included',
+    summary:
+      'Give engineers, leads, and finance stakeholders one shared ledger without punishing headcount growth. Upgrade to Enterprise ($249/mo annual) only when you pass 15 seats.',
+  },
+];
+
 export function PricingPageClient() {
   const router = useRouter();
   const auth = useAuthSession();
@@ -51,9 +119,13 @@ export function PricingPageClient() {
   const [plans, setPlans] = useState<BillingPlanCatalogItem[]>(FALLBACK_BILLING_PLANS);
   const [stripeMode, setStripeMode] = useState<string>('simulated');
   const [teamSeats, setTeamSeats] = useState<number>(10);
+  const [stackScenarioId, setStackScenarioId] = useState<string>('native');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [busyTier, setBusyTier] = useState<AccountTier | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const activeScenario =
+    STACK_SCENARIOS.find((s) => s.id === stackScenarioId) ?? STACK_SCENARIOS[1];
 
   useEffect(() => {
     let active = true;
@@ -254,6 +326,11 @@ export function PricingPageClient() {
 
                 <p className="bill-tagline">{plan.tagline}</p>
                 <p className="bill-compare">{plan.comparison_label}</p>
+                {plan.tier === 'native' && (
+                  <span className="bill-founder-note">
+                    <Icon name="sparkle" size={12} /> Founding rate lock · 96.8% funds direct craft
+                  </span>
+                )}
 
                 <div className="bill-specs-strip" aria-label="Synced desktop capabilities">
                   <span className="bill-spec-pill">
@@ -307,6 +384,110 @@ export function PricingPageClient() {
             </article>
           );
         })}
+      </section>
+
+      {/* Interactive Stack Reality Check + Founding Member Maintenance Ledger */}
+      <section className="bill-stack-spread" aria-labelledby="stack-reality-heading">
+        <div>
+          <h2
+            id="stack-reality-heading"
+            style={{
+              fontFamily: 'var(--font-studio)',
+              fontSize: 'clamp(22px, 2.5vw, 28px)',
+              lineHeight: 1.12,
+              letterSpacing: '-0.02em',
+            }}
+          >
+            Compare your real monthly stack
+          </h2>
+          <p style={{ fontSize: 14, lineHeight: 1.58, color: 'rgba(51, 9, 31, 0.74)', marginTop: 8 }}>
+            Most developers already pay $20/mo for Claude Pro, ChatGPT Plus, or API credits. Pick
+            your setup to see how Classic ($0), Native ($8/mo), and flat Studio avoid stacking
+            another $20–$39/seat tax on top.
+          </p>
+
+          <div className="bill-stack-tabs" role="tablist" aria-label="Developer stack scenarios">
+            {STACK_SCENARIOS.map((sc) => (
+              <button
+                key={sc.id}
+                type="button"
+                role="tab"
+                aria-selected={activeScenario.id === sc.id}
+                className="bill-stack-tab"
+                onClick={() => setStackScenarioId(sc.id)}
+              >
+                {sc.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="bill-stack-compare">
+            <div className="bill-stack-stat">
+              <span className="bill-stack-stat__lbl">WITH MEOW/ACC</span>
+              <span className="bill-stack-stat__val">{activeScenario.meowTotal}</span>
+              <span className="bill-stack-stat__sub">{activeScenario.meowSub}</span>
+            </div>
+            <div className="bill-stack-stat">
+              <span className="bill-stack-stat__lbl">TYPICAL AI IDE STACK</span>
+              <span className="bill-stack-stat__val">{activeScenario.legacyTotal}</span>
+              <span className="bill-stack-stat__sub">{activeScenario.legacySub}</span>
+            </div>
+            <div className="bill-stack-stat bill-stack-stat--save">
+              <span className="bill-stack-stat__lbl">ANNUAL SAVINGS</span>
+              <span className="bill-stack-stat__val">{activeScenario.annualSavings}</span>
+              <span className="bill-stack-stat__sub">{activeScenario.savingsSub}</span>
+            </div>
+          </div>
+
+          <p className="bill-stack-summary">{activeScenario.summary}</p>
+          <div style={{ marginTop: 14 }}>
+            <button
+              type="button"
+              className="acct-action-btn acct-action-btn--primary"
+              onClick={() => void handleChoosePlan(activeScenario.tier)}
+            >
+              Choose {activeScenario.tier === 'solo' ? 'Classic ($0)' : activeScenario.tier === 'native' ? 'Native Mac ($8/mo)' : 'Small Studio ($39/mo)'}{' '}
+              <Icon name="arrow-right" size={14} />
+            </button>
+          </div>
+        </div>
+
+        <div className="bill-pass-card">
+          <figure className="bill-editorial-spread__media">
+            <div className="bill-editorial-spread__frame">
+              <img
+                src="/studio/founding-member-pass.jpg"
+                alt="Architectural studio still life of a chamfered matte obsidian aluminum monolith with a solid brushed-brass inlay beside a studio-pink glass block and cobalt and ivory archival cards on travertine"
+                width={1344}
+                height={756}
+                loading="lazy"
+              />
+            </div>
+            <figcaption className="bill-editorial-spread__caption">
+              Founding Native Membership · Where every dollar of $96/yr goes
+            </figcaption>
+          </figure>
+
+          <div className="bill-pass-bar" aria-label="96.8% direct craft and infrastructure, 3.2% Stripe processing">
+            <span className="bill-pass-bar__craft" />
+            <span className="bill-pass-bar__stripe" />
+          </div>
+
+          <div className="bill-pass-ledger">
+            <div className="bill-pass-line">
+              <span>Direct craft, notarization, Sparkle CDN &amp; 65-provider QA</span>
+              <strong>$92.92/yr (96.8%)</strong>
+            </div>
+            <div className="bill-pass-line">
+              <span>Stripe card processing ($0.30 + 2.9% annual)</span>
+              <strong>$3.08/yr (3.2%)</strong>
+            </div>
+            <div className="bill-pass-line">
+              <span>Cloud VM rent &amp; LLM token resale markup</span>
+              <strong>$0.00 (0%)</strong>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* Asymmetric Editorial Spread: "What You Pay For" (Craft-Funded Silicon) */}

@@ -397,6 +397,7 @@
 }
 
 .bill-card--featured {
+  background: linear-gradient(180deg, rgba(255, 45, 141, 0.055) 0%, #ffffff 34%);
   border: 2px solid var(--pink-500);
   box-shadow: 0 24px 52px -28px rgba(239, 21, 108, 0.38);
 }
@@ -404,6 +405,180 @@
 .bill-card--featured:hover {
   border-color: var(--pink-600);
   transform: translateY(-2px);
+}
+
+.bill-founder-note {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pink-600);
+  background: rgba(255, 45, 141, 0.09);
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+
+/* Founding Member & Stack Reality Check Spread */
+.bill-stack-spread {
+  background: #fff;
+  border-radius: 20px;
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  padding: clamp(22px, 3.2vw, 36px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  gap: clamp(24px, 3.4vw, 42px);
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .bill-stack-spread {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bill-stack-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.bill-stack-tab {
+  border: 1px solid rgba(51, 9, 31, 0.16);
+  background: var(--blush-50);
+  color: var(--plum-900);
+  border-radius: 10px;
+  padding: 8px 13px;
+  font-family: var(--font-studio);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.bill-stack-tab:hover {
+  border-color: var(--pink-500);
+}
+
+.bill-stack-tab[aria-selected='true'] {
+  background: var(--plum-900);
+  border-color: var(--plum-900);
+  color: var(--ivory);
+}
+
+.bill-stack-compare {
+  margin-top: 18px;
+  border-top: 1px solid rgba(51, 9, 31, 0.1);
+  padding-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .bill-stack-compare {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bill-stack-stat {
+  border-radius: 12px;
+  border: 1px solid rgba(51, 9, 31, 0.12);
+  background: var(--blush-50);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bill-stack-stat--save {
+  background: var(--ink);
+  border-color: rgba(169, 185, 255, 0.22);
+  color: var(--ivory);
+}
+
+.bill-stack-stat__lbl {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.72;
+}
+
+.bill-stack-stat__val {
+  font-family: var(--font-studio);
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
+.bill-stack-stat--save .bill-stack-stat__val {
+  color: #ff7eb6;
+}
+
+.bill-stack-stat__sub {
+  font-size: 12px;
+  opacity: 0.76;
+  line-height: 1.4;
+}
+
+.bill-stack-summary {
+  margin-top: 14px;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: rgba(51, 9, 31, 0.78);
+}
+
+.bill-pass-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bill-pass-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(51, 9, 31, 0.1);
+}
+
+.bill-pass-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+  color: rgba(51, 9, 31, 0.8);
+}
+
+.bill-pass-line strong {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--plum-900);
+  flex-shrink: 0;
+}
+
+.bill-pass-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(51, 9, 31, 0.08);
+  overflow: hidden;
+  display: flex;
+}
+
+.bill-pass-bar__craft {
+  width: 96.8%;
+  background: var(--pink-500);
+}
+
+.bill-pass-bar__stripe {
+  width: 3.2%;
+  background: rgba(51, 9, 31, 0.28);
 }
 
 .bill-badge--ultra {
@@ -682,10 +857,14 @@
 .bill-table-wrap {
   width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 12px;
+  border: 1px solid rgba(51, 9, 31, 0.1);
 }
 
 .bill-table {
   width: 100%;
+  min-width: 680px;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -693,8 +872,22 @@
 .bill-table th,
 .bill-table td {
   text-align: left;
-  padding: 11px 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid rgba(51, 9, 31, 0.1);
+}
+
+.bill-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.bill-table th:first-child,
+.bill-table td:first-child {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  z-index: 1;
+  font-weight: 600;
+  border-right: 1px solid rgba(51, 9, 31, 0.08);
 }
 
 .bill-table th {
