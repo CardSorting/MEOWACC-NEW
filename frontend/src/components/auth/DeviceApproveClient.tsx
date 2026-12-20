@@ -189,8 +189,9 @@ export function DeviceApproveClient() {
         ) : auth.session.tier_subscribed === false ? (
           <div className="auth-form">
             <div className="auth-banner auth-banner--error" role="status">
-              <strong>Active Tier Required:</strong> Your workspace does not have an active plan
-              attached yet. Attach <strong>Solo Maker ($0/mo)</strong>, <strong>Studio</strong>, or{' '}
+              <strong>Active Plan Required:</strong> Your workspace does not have an active plan
+              attached yet. Activate <strong>Classic ($0)</strong>,{' '}
+              <strong>Native ($8/mo annual)</strong>, <strong>Small Studio</strong>, or{' '}
               <strong>Enterprise</strong> first — we will bring you straight back to approve code{' '}
               <code>{userCode || 'MEOW-XXXXXX'}</code>.
             </div>
@@ -200,7 +201,7 @@ export function DeviceApproveClient() {
               )}`}
               className="auth-submit"
             >
-              Attach Tier (Solo $0 / Studio / Enterprise) →
+              Choose Plan (Classic $0 / Native $8/mo / Studio) →
             </Link>
           </div>
         ) : (

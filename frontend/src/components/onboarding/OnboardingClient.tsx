@@ -96,7 +96,7 @@ export function OnboardingClient({
     if (typeof draft?.finopsEnabled === 'boolean') {
       setFinopsEnabled(draft.finopsEnabled);
     } else {
-      setFinopsEnabled(normalizedPlan !== 'solo');
+      setFinopsEnabled(normalizedPlan !== 'solo' && normalizedPlan !== 'native');
     }
     if (draft?.costCenterCode) setCostCenterCode(draft.costCenterCode);
     if (typeof draft?.monthlyBudgetUsd === 'number' && draft.monthlyBudgetUsd > 0) {

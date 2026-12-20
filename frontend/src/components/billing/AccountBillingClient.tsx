@@ -127,7 +127,7 @@ export function AccountBillingClient() {
       } else if (activatedParam === 'solo') {
         setBanner({
           kind: 'success',
-          text: 'Solo Maker ($0/mo) activated immediately.',
+          text: 'Classic ($0/mo) activated immediately.',
         });
       }
       await loadBilling(intervalExplicitlyRequested);
@@ -584,7 +584,7 @@ export function AccountBillingClient() {
                       >
                         {busyKey === 'checkout:solo'
                           ? 'Activating Solo…'
-                          : 'Switch to Solo Maker ($0)'}
+                          : 'Switch to Classic ($0)'}
                       </button>
                     ) : hasPaidSub && tierOrder(plan.tier) !== tierOrder(activeTier) ? (
                       <button

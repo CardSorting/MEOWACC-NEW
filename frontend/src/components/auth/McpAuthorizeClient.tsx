@@ -15,7 +15,8 @@ interface PendingOAuthRequestInfo {
 }
 
 const TIER_QUOTA_COPY: Record<string, { label: string; batch: number; rpm: number; seats: string }> = {
-  solo: { label: 'Solo Maker ($0)', batch: 25, rpm: 60, seats: '1 seat' },
+  solo: { label: 'Classic ($0)', batch: 25, rpm: 60, seats: '1 seat' },
+  native: { label: 'Native ($8/mo annual)', batch: 50, rpm: 180, seats: '1 seat · 4 native Mac Pods' },
   studio: { label: 'Small Studio', batch: 100, rpm: 300, seats: 'Up to 15 seats + org attribution' },
   enterprise: { label: 'Enterprise', batch: 100, rpm: 1200, seats: 'Up to 250 seats + fleet telemetry' },
 };
@@ -287,8 +288,9 @@ export function McpAuthorizeClient() {
                 <div className="auth-banner auth-banner--error" role="status">
                   <strong>Step 2 of 3 — Active Tier Required:</strong> Workspace{' '}
                   <strong>{activeWs?.name ?? 'selected'}</strong> does not have an active tier
-                  attached yet. Activate <strong>Solo Maker ($0/mo)</strong>,{' '}
-                  <strong>Studio</strong>, or <strong>Enterprise</strong> to unlock{' '}
+                  attached yet. Activate <strong>Classic ($0)</strong>,{' '}
+                  <strong>Native ($8/mo annual)</strong>, <strong>Small Studio</strong>, or{' '}
+                  <strong>Enterprise</strong> to unlock{' '}
                   <code>/mcp</code> — we will bring you straight back to authorize{' '}
                   <strong>{pending.client_name}</strong>.
                 </div>
@@ -296,7 +298,7 @@ export function McpAuthorizeClient() {
                   href={`/onboarding/plan?return_to=${encodeURIComponent(selfReturnTo)}`}
                   className="auth-submit"
                 >
-                  Attach Tier (Solo $0 / Studio / Enterprise) →
+                  Choose Plan (Classic $0 / Native $8/mo / Studio / Enterprise) →
                 </Link>
               </>
             ) : (

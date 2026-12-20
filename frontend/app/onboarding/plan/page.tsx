@@ -9,7 +9,8 @@ import '../onboarding.css';
 
 export const metadata: Metadata = {
   title: 'Choose Your Tier — Onboarding | MEOW/ACC',
-  description: 'Start free on Solo Maker ($0/mo) or subscribe to Small Studio or Enterprise.',
+  description:
+    'Start free on Classic ($0) or subscribe to Native ($8/mo annual), Small Studio, or Enterprise.',
 };
 
 export default function OnboardingPlanPage() {
