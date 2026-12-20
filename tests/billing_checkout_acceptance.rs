@@ -1069,6 +1069,34 @@ async fn native_tier_promo_checkout_device_entitlement_and_canceled_clamping() {
         "https://meowacc.com/account/billing?plan=native&interval=annual"
     );
 
+    // 3b. Zero lock-in: re-enrolling a new Mac on the canceled org MUST succeed clamped to Classic ($0), NOT 403 lockout
+    let (status, relogin) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/client-enroll",
+        None,
+        Some(json!({
+            "mode": "login",
+            "email": "craft@native.dev",
+            "password": "StrongPassword#2026",
+            "device_label": "Mac Mini Replacement",
+            "accept_terms": true,
+            "accept_privacy": true,
+            "accept_telemetry_policy": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(relogin["plan_tier"], "solo");
+    assert_eq!(relogin["subscription_status"], "canceled");
+    assert_eq!(relogin["native_desktop_entitled"], false);
+    assert_eq!(relogin["native_permissions"]["max_concurrent_workspaces"], 2);
+    assert_eq!(relogin["native_permissions"]["agent_swarm_enabled"], false);
+    assert_eq!(
+        relogin["upgrade_url"],
+        "https://meowacc.com/account/billing?plan=native&interval=annual"
+    );
+
     // 4. Fail-closed defense: under strict Stripe mode, client-enroll(mode="signup", tier="native") MUST NOT mint an unpaid active Native org
     let _strict_guard = EnvRestoreGuard::set("MEOWACC_STRICT_STRIPE_BILLING", "1");
     let (status, blocked) = send_json(

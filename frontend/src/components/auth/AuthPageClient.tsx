@@ -375,13 +375,13 @@ export function AuthPageClient() {
   const editorialLead = isDeviceFlow
     ? 'Sign in once and we will send you straight back to device approval with your verification code ready.'
     : isMcpFlow
-      ? 'Sign in or create an account with an active Solo ($0), Studio, or Enterprise tier — we will return you straight to your MCP harness authorization.'
+      ? 'Sign in or create an account on Classic ($0), Native ($8/mo), Small Studio, or Enterprise — we will return you straight to your MCP harness authorization.'
       : isAnalyticsFlow
         ? tab === 'signup'
-          ? `Start free on Solo Maker ($0/mo) or set up a team workspace — once your account is ready, we will bring you straight back to ${analyticsMeta.label}.`
+          ? `Start free on Classic ($0) or choose Native ($8/mo annual) — once your account is ready, we will bring you straight back to ${analyticsMeta.label}.`
           : `Sign in or create a free account to inspect ${analyticsMeta.label} — you will return straight to your requested analytics view.`
         : tab === 'signup'
-          ? 'Start free on Solo Maker or set up a team workspace for Studio and Enterprise. No credit card required to create your account.'
+          ? 'Start free on Classic ($0 in VS Code) or activate Native Mac ($8/mo annual · $10/mo monthly) with 0% BYOK markup. No credit card required to create your account.'
           : 'Manage your live Velocity Rankings, team seats, and quarterly OPEX accounting packets from one workspace.';
 
   return (
@@ -420,19 +420,18 @@ export function AuthPageClient() {
             <li className="auth-step">
               <span className="auth-step__num">2</span>
               <div className="auth-step__body">
-                <span className="auth-step__title">Pick Solo Maker ($0) or a team plan</span>
+                <span className="auth-step__title">Pick Classic ($0), Native ($8/mo), or Team</span>
                 <span className="auth-step__desc">
-                  Activate Solo free right away, or upgrade to Studio or Enterprise with Stripe.
+                  Activate Classic free right away, or unlock Native Mac ($8/mo annual), Small Studio, or Enterprise via Stripe.
                 </span>
               </div>
             </li>
             <li className="auth-step">
               <span className="auth-step__num">3</span>
               <div className="auth-step__body">
-                <span className="auth-step__title">Start coding — FinOps is optional on Solo</span>
+                <span className="auth-step__title">Start coding — FinOps is optional for individuals</span>
                 <span className="auth-step__desc">
-                  Jump straight to your Usage &amp; Insights on Solo ($0), or configure team budgets
-                  and seats on Studio &amp; Enterprise.
+                  Jump straight into Classic ($0) or Native ($8/mo), or configure team budgets and seats on Small Studio &amp; Enterprise.
                 </span>
               </div>
             </li>

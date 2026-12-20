@@ -11,8 +11,8 @@ use crate::domain::{
     DeviceAuthApproveRequest, DeviceAuthPollRequest, DeviceAuthPollResponse,
     DeviceAuthStartRequest, DeviceAuthStartResponse, DeviceBindingManifest, LegalConsentRecord,
     LoginRequest, OrgAuditEntry, OrgBillingRecord, ScopedApiToken, SeatRole, SeatStatus,
-    SignupRequest, StudioError, TeamSeat, TelemetryEvent, CURRENT_PRIVACY_VERSION,
-    CURRENT_TELEMETRY_POLICY_VERSION, CURRENT_TERMS_VERSION,
+    SignupRequest, StudioError, SubscriptionBillingStatus, TeamSeat, TelemetryEvent,
+    CURRENT_PRIVACY_VERSION, CURRENT_TELEMETRY_POLICY_VERSION, CURRENT_TERMS_VERSION,
 };
 use crate::infrastructure::is_strict_stripe_billing_active;
 use crate::plumbing::{random_session_token, sha256_hex};
@@ -340,7 +340,13 @@ impl StudioService {
             .unwrap_or_else(|| OrgBillingRecord::default_for_org(&org.org_id, org.tier));
         let (tier_subscribed, subscription_status, _, _) =
             self.resolve_onboarding_flags(&org.org_id, org.tier);
-        if !tier_subscribed {
+        // Previously active subscribers whose paid plan was canceled/unpaid fall back cleanly to
+        // Classic ($0) instead of being locked out; brand-new unpaid checkouts still fail closed.
+        let allow_classic_fallback = matches!(
+            subscription_status,
+            SubscriptionBillingStatus::Canceled | SubscriptionBillingStatus::Unpaid
+        );
+        if !tier_subscribed && !allow_classic_fallback {
             return Err(StudioError::Forbidden(format!(
                 "active_tier_required: workspace '{}' has subscription status '{}' — activate Classic ($0) or complete Native ($8/mo annual) / Small Studio checkout at https://meowacc.com/onboarding/plan before authorizing this Mac",
                 org.name,
