@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountTier {
+    #[serde(alias = "classic", alias = "free")]
     Solo,
+    #[serde(alias = "pro", alias = "cockpit")]
     Native,
     Studio,
     Enterprise,

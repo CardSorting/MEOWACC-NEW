@@ -1124,4 +1124,18 @@ async fn native_tier_promo_checkout_device_entitlement_and_canceled_clamping() {
         err_text.contains("active_tier_required"),
         "expected active_tier_required in 403 body, got: {err_text}"
     );
+
+    // 5. Canonical serde aliases: "classic" / "free" -> Solo and "pro" / "cockpit" -> Native
+    assert_eq!(
+        serde_json::from_str::<meowacc::domain::AccountTier>("\"classic\"").unwrap(),
+        meowacc::domain::AccountTier::Solo
+    );
+    assert_eq!(
+        serde_json::from_str::<meowacc::domain::AccountTier>("\"pro\"").unwrap(),
+        meowacc::domain::AccountTier::Native
+    );
+    assert_eq!(
+        serde_json::from_str::<meowacc::domain::AccountTier>("\"cockpit\"").unwrap(),
+        meowacc::domain::AccountTier::Native
+    );
 }
