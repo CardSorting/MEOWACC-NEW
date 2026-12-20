@@ -101,6 +101,12 @@ impl AccountTier {
         let critical_review_enabled = !is_finance && matches!(self, Self::Enterprise);
         let swarm_radar_enabled =
             !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
+        let studio_projects_enabled =
+            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
+        let studio_bots_enabled =
+            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
+        let overlay_enabled =
+            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
 
         NativeClientPermissions {
             tier: self,
@@ -112,6 +118,9 @@ impl AccountTier {
             specialist_teams_enabled,
             critical_review_enabled,
             swarm_radar_enabled,
+            studio_projects_enabled,
+            studio_bots_enabled,
+            overlay_enabled,
             pro_desk_rankings: true,
             can_manage_seats: matches!(role, SeatRole::Owner | SeatRole::Lead),
             can_manage_budgets: matches!(role, SeatRole::Owner | SeatRole::Finance),
@@ -138,6 +147,12 @@ pub struct NativeClientPermissions {
     pub specialist_teams_enabled: bool,
     pub critical_review_enabled: bool,
     pub swarm_radar_enabled: bool,
+    #[serde(default)]
+    pub studio_projects_enabled: bool,
+    #[serde(default)]
+    pub studio_bots_enabled: bool,
+    #[serde(default)]
+    pub overlay_enabled: bool,
     pub pro_desk_rankings: bool,
     pub can_manage_seats: bool,
     pub can_manage_budgets: bool,
