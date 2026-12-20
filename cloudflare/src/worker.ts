@@ -6,6 +6,11 @@ import {
   tryEdgeReadGlxbShardsFromD1,
   tryEdgeReadScheduleFromD1,
 } from "./worker_d1_edge_read.ts";
+import {
+  ADMIN_SOVEREIGN_TELEMETRY_PREFIX,
+  handleAdminSovereignTelemetryRequest,
+  type SovereignR2BucketLike,
+} from "./worker_sovereign_telemetry.ts";
 
 export interface Env {
   ASSETS: {
@@ -13,6 +18,7 @@ export interface Env {
   };
   DB?: D1DatabaseLike;
   ARTIFACTS?: R2BucketLike;
+  SOVEREIGN_TELEMETRY_BUCKET?: SovereignR2BucketLike;
   MANIFEST_CACHE?: KVNamespaceLike;
   SINGLE_FLIGHT?: DurableObjectNamespaceLike;
   MEOWACC_CONTAINER?: DurableObjectNamespaceLike;
@@ -427,6 +433,16 @@ export default {
     const startMs = Date.now();
     const reqId = resolveRequestId(request);
     const url = new URL(request.url);
+
+    // Backend & admin-only sovereign telemetry bucket routes: NEVER exposed to frontend/CORS.
+    if (
+      url.pathname === ADMIN_SOVEREIGN_TELEMETRY_PREFIX ||
+      url.pathname.startsWith(`${ADMIN_SOVEREIGN_TELEMETRY_PREFIX}/`)
+    ) {
+      const adminResp = await handleAdminSovereignTelemetryRequest(request, url, env);
+      return attachSecurityHeaders(adminResp, reqId, Date.now() - startMs, null);
+    }
+
     const allowOrigin = resolveAllowedCorsOrigin(request.headers.get("origin"), env);
 
     if (

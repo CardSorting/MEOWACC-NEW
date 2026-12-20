@@ -8,6 +8,7 @@ pub mod chess;
 pub mod creditwatch;
 mod device_auth;
 mod org_ops;
+pub mod sovereign_bucket_service;
 pub mod studio_service;
 pub mod telemetry;
 
@@ -16,6 +17,9 @@ pub use self::chess::{
     ChessQueueStatusView,
 };
 pub use self::creditwatch::CreditWatchService;
+pub use self::sovereign_bucket_service::{
+    SovereignBucketService, MAX_SOVEREIGN_OBJECT_BYTES, SOVEREIGN_BUCKET_NAME,
+};
 pub use self::studio_service::StudioService;
 pub use self::telemetry::kernel as telemetry_kernel;
 pub use self::telemetry::sharded_export as telemetry_sharded_export;

@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::core::StudioService;
 use crate::domain::VerificationRequest;
+use crate::ui::admin_sovereign_telemetry_api::admin_sovereign_telemetry_router;
 use crate::ui::auth_api::auth_router;
 use crate::ui::billing_api::billing_router;
 use crate::ui::chess_api::chess_router;
@@ -53,6 +54,7 @@ pub fn build_router(service: StudioService) -> Router {
         .merge(mcp_router())
         .merge(mcp_oauth_router())
         .merge(orgs_router())
+        .merge(admin_sovereign_telemetry_router())
         .fallback(serve_nextjs_static_handler)
         .layer(middleware::from_fn_with_state(
             service.clone(),

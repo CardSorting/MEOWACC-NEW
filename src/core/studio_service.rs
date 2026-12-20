@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::core::chess::ChessArenaService;
 use crate::core::creditwatch::CreditWatchService;
+use crate::core::sovereign_bucket_service::SovereignBucketService;
 use crate::core::telemetry_kernel::{DeduplicationRing, TelemetryKernel, TelemetryKernelConfig};
 use crate::domain::{
     Arch, CatalogEntry, DataTier, DeviceBindingManifest, HealthSnapshot, IObjectStore,
@@ -41,9 +42,11 @@ pub struct StudioService {
     telemetry: TelemetryKernel,
     creditwatch: CreditWatchService,
     chess: ChessArenaService,
+    sovereign_bucket: SovereignBucketService,
     ui_dist_dir: Option<PathBuf>,
     manifest_ttl: Duration,
     pro_desk_key: Option<String>,
+    admin_telemetry_secret: Option<String>,
     pending_devices: Arc<Mutex<HashMap<String, PendingDeviceAuth>>>,
     account_insights_locks: Arc<StripedLocks<32>>,
     account_insights_dedup: SharedState<DeduplicationRing>,
@@ -79,9 +82,14 @@ impl StudioService {
         );
         let creditwatch = CreditWatchService::new(Arc::clone(&ledger), telemetry.clone());
         let chess = ChessArenaService::new(Arc::clone(&ledger));
+        let sovereign_bucket = SovereignBucketService::new(Arc::clone(&object_store));
+        let admin_telemetry_secret = std::env::var("MEOWACC_INTERNAL_SECRET")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let pro_desk_key = std::env::var("MEOWACC_PRO_API_KEY")
             .ok()
-            .or_else(|| std::env::var("MEOWACC_INTERNAL_SECRET").ok())
+            .or_else(|| admin_telemetry_secret.clone())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let svc = Self {
@@ -92,9 +100,11 @@ impl StudioService {
             telemetry,
             creditwatch,
             chess,
+            sovereign_bucket,
             ui_dist_dir: None,
             manifest_ttl: Duration::from_secs(DEFAULT_MANIFEST_TTL_SECS),
             pro_desk_key,
+            admin_telemetry_secret,
             pending_devices: Arc::new(Mutex::new(HashMap::new())),
             account_insights_locks: Arc::new(StripedLocks::new()),
             account_insights_dedup: SharedState::new(DeduplicationRing::new(65_536)),
@@ -125,6 +135,46 @@ impl StudioService {
 
     pub fn chess(&self) -> &ChessArenaService {
         &self.chess
+    }
+
+    pub fn sovereign_bucket(&self) -> &SovereignBucketService {
+        &self.sovereign_bucket
+    }
+
+    /// Configures an explicit backend/admin-only secret (used in tests and isolated admin mode).
+    pub fn with_admin_telemetry_secret(mut self, secret: impl Into<String>) -> Self {
+        let trimmed = secret.into().trim().to_string();
+        self.admin_telemetry_secret = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        };
+        self
+    }
+
+    /// Fail-closed verification of `MEOWACC_INTERNAL_SECRET` (>= 16 non-placeholder chars).
+    pub fn verify_admin_backend_secret(&self, provided: Option<&str>) -> Result<(), StudioError> {
+        let expected = self
+            .admin_telemetry_secret
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("");
+        let lower = expected.to_ascii_lowercase();
+        if expected.len() < 16
+            || lower.contains("replace-with")
+            || lower.contains("changeme")
+            || expected.bytes().all(|b| b == b'0')
+        {
+            return Err(StudioError::Forbidden(
+                "admin_secret_not_configured: MEOWACC_INTERNAL_SECRET (>= 16 chars) required"
+                    .to_string(),
+            ));
+        }
+        let supplied = provided.map(str::trim).unwrap_or("");
+        if supplied.is_empty() || !constant_time_eq(expected.as_bytes(), supplied.as_bytes()) {
+            return Err(StudioError::Unauthorized);
+        }
+        Ok(())
     }
 
     pub(crate) fn ledger(&self) -> &Arc<dyn IReleaseLedger> {

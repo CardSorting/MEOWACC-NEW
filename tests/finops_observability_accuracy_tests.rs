@@ -113,7 +113,10 @@ fn finops_never_blocks_postures_uses_calendar_month_and_never_truncates_at_2000(
     // 1. Advisory cap alert must NEVER strip full_access or set org_guardrails_enforced
     let ent_alerted = AccountTier::Enterprise.native_permissions(SeatRole::Owner, true);
     assert!(
-        ent_alerted.allowed_postures.iter().any(|p| p == "full_access"),
+        ent_alerted
+            .allowed_postures
+            .iter()
+            .any(|p| p == "full_access"),
         "FinOps cap alert must never strip full_access posture"
     );
     assert!(!ent_alerted.org_guardrails_enforced);
@@ -159,7 +162,10 @@ fn finops_never_blocks_postures_uses_calendar_month_and_never_truncates_at_2000(
         .single()
         .unwrap()
         .timestamp_millis() as u64;
-    let nov_now = Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).single().unwrap();
+    let nov_now = Utc
+        .with_ymd_and_hms(2026, 11, 20, 12, 0, 0)
+        .single()
+        .unwrap();
 
     let mut batch = vec![
         mk_event("org-oct-1", oct_ms, &install, 40.0, true),

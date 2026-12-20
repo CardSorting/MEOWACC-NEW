@@ -9,6 +9,7 @@ pub mod creditwatch;
 pub mod errors;
 pub mod interfaces;
 pub mod orgs;
+pub mod sovereign_bucket;
 pub mod telemetry;
 pub mod types;
 
@@ -22,6 +23,7 @@ pub use self::interfaces::{
     IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats, ReleaseBoxFuture,
 };
 pub use self::orgs::*;
+pub use self::sovereign_bucket::*;
 pub use self::telemetry::*;
 pub use self::types::{
     Arch, CatalogEntry, HealthSnapshot, RateLimitDecision, ReleaseAsset, ReleaseAuditEvent,

@@ -12,8 +12,8 @@ use crate::domain::{
     AccountingGuarantees, AccountingPeriod, BatchReclaimResponse, BillingKind, CreateOrgRequest,
     CreateSeatRequest, CreatedOrgResponse, DepartmentChargeback, OpsGuardrailAlert, OrgAccount,
     OrgAuditEntry, ProviderSpendLine, QuarterlyOpsStatement, RotatedKeyResponse, SeatRole,
-    SeatStatus, SeatUtilizationEntry, StudioError, TeamSeat, TurnOutcome,
-    UpdateOrgFinopsRequest, UpdateSeatRequest,
+    SeatStatus, SeatUtilizationEntry, StudioError, TeamSeat, TurnOutcome, UpdateOrgFinopsRequest,
+    UpdateSeatRequest,
 };
 use crate::plumbing::{constant_time_eq, sha256_hex, HdrHistogram};
 
@@ -553,7 +553,8 @@ impl StudioService {
         let mut month_usd = 0.0_f64;
         for ev in &events {
             if ev.tokens.billing_kind == BillingKind::Metered {
-                month_usd = round4(month_usd + round4(ev.tokens.estimated_usd.unwrap_or(0.0).max(0.0)));
+                month_usd =
+                    round4(month_usd + round4(ev.tokens.estimated_usd.unwrap_or(0.0).max(0.0)));
             }
         }
         let alert_crossed = org.finops_enabled
@@ -982,7 +983,8 @@ impl StudioService {
                     "{non_owner_idle_seats} idle seat(s) recorded zero turns in {}",
                     period.label(year)
                 ),
-                action: "Review inactive seats in /ops/seats before next billing renewal.".to_string(),
+                action: "Review inactive seats in /ops/seats before next billing renewal."
+                    .to_string(),
             });
         }
         if unpriced_turns_count > 0 {
@@ -992,8 +994,7 @@ impl StudioService {
                 headline: format!(
                     "{unpriced_turns_count} turn(s) carried unknown billing classification"
                 ),
-                action: "Map provider billing mode for clearer OPEX estimates."
-                    .to_string(),
+                action: "Map provider billing mode for clearer OPEX estimates.".to_string(),
             });
         }
         if org.finops_enabled && period_budget_usd > 0.0 && budget_utilization_pct >= 90.0 {

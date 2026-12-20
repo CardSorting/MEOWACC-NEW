@@ -54,7 +54,11 @@ impl AccountTier {
     /// FinOps spend thresholds (`_cap_breached`) are strictly advisory observability and NEVER
     /// restrict execution postures or block users from operating the product.
     /// Single source of truth synced to `HEAV3NS-MICRO` and `HEAV3NS-CODE` macOS app.
-    pub fn native_permissions(self, role: SeatRole, _cap_breached: bool) -> NativeClientPermissions {
+    pub fn native_permissions(
+        self,
+        role: SeatRole,
+        _cap_breached: bool,
+    ) -> NativeClientPermissions {
         let max_concurrent_workspaces = match self {
             Self::Solo => 2,
             Self::Studio => 6,

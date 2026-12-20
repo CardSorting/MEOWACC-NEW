@@ -1,6 +1,7 @@
 // [LAYER: UI]
 //! HTTP transport helpers, telemetry REST/SSE API, and Next.js static export asset handler.
 
+pub mod admin_sovereign_telemetry_api;
 pub mod auth_api;
 pub mod auth_cookies;
 pub mod auth_google_oauth;

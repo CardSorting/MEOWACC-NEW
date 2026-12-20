@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::core::studio_service::{PendingDeviceAuth, StudioService};
 use crate::domain::{
-    AccountTier, AuthPrincipal, ClientEnrollRequest, ClientEntitlementResponse,
-    CreateSeatRequest, DeviceAuthApproveRequest, DeviceAuthPollRequest, DeviceAuthPollResponse,
+    AccountTier, AuthPrincipal, ClientEnrollRequest, ClientEntitlementResponse, CreateSeatRequest,
+    DeviceAuthApproveRequest, DeviceAuthPollRequest, DeviceAuthPollResponse,
     DeviceAuthStartRequest, DeviceAuthStartResponse, DeviceBindingManifest, LegalConsentRecord,
     LoginRequest, OrgAuditEntry, ScopedApiToken, SeatRole, SeatStatus, SignupRequest, StudioError,
     TeamSeat, TelemetryEvent, CURRENT_PRIVACY_VERSION, CURRENT_TELEMETRY_POLICY_VERSION,
