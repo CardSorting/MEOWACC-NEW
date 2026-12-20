@@ -118,17 +118,20 @@ function createMockStripeServer() {
   return { server, products, prices, portals, webhooks, promoCodes };
 }
 
-test("stripe-setup --tiers reports canonical Solo/Studio/Enterprise matrix", async () => {
+test("stripe-setup --tiers reports canonical Classic/Native/Studio/Enterprise matrix", async () => {
   const res = await runStripeSetup(["--tiers", "--json"], {});
   assert.equal(res.exitCode, 0);
   const parsed = JSON.parse(res.output);
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.tiers.length, 3);
+  assert.equal(parsed.tiers.length, 4);
   assert.equal(parsed.tiers[0].tier, "solo");
-  assert.equal(parsed.tiers[1].monthlyPriceCents, 4900);
-  assert.equal(parsed.tiers[1].annualTotalCents, 46800);
-  assert.equal(parsed.tiers[2].monthlyPriceCents, 29900);
-  assert.equal(parsed.tiers[2].annualTotalCents, 298800);
+  assert.equal(parsed.tiers[1].tier, "native");
+  assert.equal(parsed.tiers[1].monthlyPriceCents, 1000);
+  assert.equal(parsed.tiers[1].annualTotalCents, 9600);
+  assert.equal(parsed.tiers[2].monthlyPriceCents, 4900);
+  assert.equal(parsed.tiers[2].annualTotalCents, 46800);
+  assert.equal(parsed.tiers[3].monthlyPriceCents, 29900);
+  assert.equal(parsed.tiers[3].annualTotalCents, 298800);
 });
 
 test("stripe-setup rejects live/test key parity mismatch", async () => {
@@ -155,17 +158,17 @@ test("stripe-setup --provision is idempotent and --verify validates provisioned 
       MEOWACC_PUBLIC_ORIGIN: "https://meowacc.com",
     };
 
-    // Run 1: Provision products, 4 prices, 3 promos, portal config, and webhook
+    // Run 1: Provision 3 paid products (Native, Studio, Enterprise), 6 prices, 4 promos, portal config, and webhook
     const prov1 = await runStripeSetup(
       ["--provision", "--base-url", "https://meowacc.com", "--api-base", apiBase, "--wrangler-commands"],
       baseEnv,
     );
     assert.equal(prov1.exitCode, 0);
-    assert.equal(mock.products.length, 2);
-    assert.equal(mock.prices.length, 4);
+    assert.equal(mock.products.length, 3);
+    assert.equal(mock.prices.length, 6);
     assert.equal(mock.portals.length, 1);
     assert.equal(mock.webhooks.length, 1);
-    assert.equal(mock.promoCodes.length, 3);
+    assert.equal(mock.promoCodes.length, 4);
     assert.equal(mock.webhooks[0].url, "https://meowacc.com/api/billing/webhooks/stripe");
     assert.match(prov1.output, /npx wrangler secret put STRIPE_BILLING_PORTAL_CONFIG_ID/);
     assert.match(prov1.output, /whsec_test_\*\*\*REDACTED\*\*\*/);
@@ -176,11 +179,11 @@ test("stripe-setup --provision is idempotent and --verify validates provisioned 
       { ...baseEnv, ...prov1.envUpdates },
     );
     assert.equal(prov2.exitCode, 0);
-    assert.equal(mock.products.length, 2);
-    assert.equal(mock.prices.length, 4);
+    assert.equal(mock.products.length, 3);
+    assert.equal(mock.prices.length, 6);
     assert.equal(mock.portals.length, 1);
     assert.equal(mock.webhooks.length, 1);
-    assert.equal(mock.promoCodes.length, 3);
+    assert.equal(mock.promoCodes.length, 4);
 
     // Verify succeeds with zero issues
     const ver = await runStripeSetup(["--verify", "--api-base", apiBase, "--json"], {
