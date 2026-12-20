@@ -542,6 +542,16 @@ pub struct DeviceBindingManifest {
     pub org_id: String,
     pub org_name: String,
     pub plan_tier: AccountTier,
+    #[serde(default)]
+    pub subscription_status: String,
+    #[serde(default)]
+    pub billing_interval: String,
+    #[serde(default)]
+    pub tier_subscribed: bool,
+    #[serde(default)]
+    pub native_desktop_entitled: bool,
+    #[serde(default)]
+    pub upgrade_url: String,
     pub cost_center_code: String,
     pub seat_id: String,
     pub seat_handle: String,
@@ -599,6 +609,11 @@ pub struct ClientEntitlementResponse {
     pub org_id: String,
     pub org_name: String,
     pub plan_tier: AccountTier,
+    pub subscription_status: String,
+    pub billing_interval: String,
+    pub tier_subscribed: bool,
+    pub native_desktop_entitled: bool,
+    pub upgrade_url: String,
     pub cost_center_code: String,
     pub seat_id: String,
     pub seat_handle: String,

@@ -907,3 +907,193 @@ async fn solo_finops_is_optional_never_blocks_onboarding_and_toggles_cleanly() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(set_res["default_dashboard"], "insights");
 }
+
+#[tokio::test]
+async fn native_tier_promo_checkout_device_entitlement_and_canceled_clamping() {
+    struct EnvRestoreGuard {
+        key: &'static str,
+        prev: Option<String>,
+    }
+    impl EnvRestoreGuard {
+        fn set(key: &'static str, val: &str) -> Self {
+            let prev = std::env::var(key).ok();
+            std::env::set_var(key, val);
+            Self { key, prev }
+        }
+    }
+    impl Drop for EnvRestoreGuard {
+        fn drop(&mut self) {
+            match &self.prev {
+                Some(v) => std::env::set_var(self.key, v),
+                None => std::env::remove_var(self.key),
+            }
+        }
+    }
+
+    let _guard = WEBHOOK_ENV_LOCK.lock().await;
+    let secret = "whsec_meowacc_native_sync_pass4";
+    let _wh_guard = EnvRestoreGuard::set("STRIPE_WEBHOOK_SECRET", secret);
+
+    let app = build_test_app();
+
+    // 1. Sign up on Classic ($0) and upgrade to Native ($8/mo annual = $96/yr) with NATIVE20 (20% off = $76.80)
+    let (status, signup) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/signup",
+        None,
+        Some(json!({
+            "email": "craft@native.dev",
+            "display_name": "Craft Maker",
+            "password": "StrongPassword#2026",
+            "workspace_name": "Craft Cockpit",
+            "tier": "solo"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let web_bearer = signup["bearer_token"].as_str().unwrap().to_string();
+    let org_id = signup["active_org"]["org_id"].as_str().unwrap().to_string();
+
+    let (status, sub) = send_json(
+        &app,
+        Method::POST,
+        "/api/billing/subscribe",
+        Some(&web_bearer),
+        Some(json!({
+            "plan": "native",
+            "interval": "annual",
+            "promo_code": "NATIVE20"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sub["amount_cents"], 7680);
+    let session_id = sub["session_id"].as_str().unwrap().to_string();
+
+    let (status, synced) = send_json(
+        &app,
+        Method::POST,
+        "/api/billing/checkout-session/sync",
+        Some(&web_bearer),
+        Some(json!({ "session_id": session_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(synced["billing"]["plan_tier"], "native");
+    assert_eq!(synced["billing"]["subscription_status"], "active");
+    assert_eq!(synced["native_permissions"]["max_concurrent_workspaces"], 4);
+    assert_eq!(synced["native_permissions"]["agent_swarm_enabled"], true);
+
+    // 2. Enroll native Mac device -> DeviceBindingManifest carries authoritative Native subscription fields
+    let (status, enrolled) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/client-enroll",
+        None,
+        Some(json!({
+            "mode": "login",
+            "email": "craft@native.dev",
+            "password": "StrongPassword#2026",
+            "device_label": "MacBook Pro M4",
+            "accept_terms": true,
+            "accept_privacy": true,
+            "accept_telemetry_policy": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(enrolled["plan_tier"], "native");
+    assert_eq!(enrolled["subscription_status"], "active");
+    assert_eq!(enrolled["billing_interval"], "annual");
+    assert_eq!(enrolled["tier_subscribed"], true);
+    assert_eq!(enrolled["native_desktop_entitled"], true);
+    assert_eq!(
+        enrolled["upgrade_url"],
+        "https://meowacc.com/account/billing?plan=studio&interval=annual"
+    );
+    assert_eq!(enrolled["native_permissions"]["max_concurrent_workspaces"], 4);
+    assert_eq!(enrolled["native_permissions"]["agent_swarm_enabled"], true);
+    let device_bearer = enrolled["bearer_token"].as_str().unwrap().to_string();
+
+    // 3. Cancel subscription via signed Stripe webhook -> /api/auth/client-entitlement MUST clamp cleanly to Classic (solo)
+    let sub_id = synced["billing"]["stripe_subscription_id"]
+        .as_str()
+        .unwrap_or("sub_native_cancel_1")
+        .to_string();
+    let cancel_payload = json!({
+        "id": "evt_native_cancel_pass4",
+        "type": "customer.subscription.deleted",
+        "created": Utc::now().timestamp() + 10,
+        "livemode": false,
+        "data": {
+            "object": {
+                "id": sub_id,
+                "customer": synced["billing"]["stripe_customer_id"].as_str().unwrap_or("cus_native_1"),
+                "status": "canceled",
+                "metadata": { "org_id": org_id }
+            }
+        }
+    });
+    let cancel_bytes = serde_json::to_vec(&cancel_payload).unwrap();
+    let ts = Utc::now().timestamp();
+    let mut signed = format!("{ts}.").into_bytes();
+    signed.extend_from_slice(&cancel_bytes);
+    let sig = hex::encode(hmac_sha256(secret.as_bytes(), &signed));
+    let wh_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/billing/webhooks/stripe")
+        .header("content-type", "application/json")
+        .header("stripe-signature", format!("t={ts},v1={sig}"))
+        .body(Body::from(cancel_bytes))
+        .unwrap();
+    let wh_resp = app.clone().oneshot(wh_req).await.unwrap();
+    assert_eq!(wh_resp.status(), StatusCode::OK);
+
+    let (status, ent) = send_json(
+        &app,
+        Method::GET,
+        "/api/auth/client-entitlement",
+        Some(&device_bearer),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ent["plan_tier"], "solo");
+    assert_eq!(ent["subscription_status"], "canceled");
+    assert_eq!(ent["native_desktop_entitled"], false);
+    assert_eq!(ent["native_permissions"]["max_concurrent_workspaces"], 2);
+    assert_eq!(ent["native_permissions"]["agent_swarm_enabled"], false);
+    assert_eq!(
+        ent["upgrade_url"],
+        "https://meowacc.com/account/billing?plan=native&interval=annual"
+    );
+
+    // 4. Fail-closed defense: under strict Stripe mode, client-enroll(mode="signup", tier="native") MUST NOT mint an unpaid active Native org
+    let _strict_guard = EnvRestoreGuard::set("MEOWACC_STRICT_STRIPE_BILLING", "1");
+    let (status, blocked) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/client-enroll",
+        None,
+        Some(json!({
+            "mode": "signup",
+            "email": "bypass-attempt@native.dev",
+            "password": "StrongPassword#2026",
+            "display_name": "Bypass Attempt",
+            "workspace_name": "Unpaid Native",
+            "tier": "native",
+            "device_label": "MacBook Pro",
+            "accept_terms": true,
+            "accept_privacy": true,
+            "accept_telemetry_policy": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let err_text = blocked.to_string();
+    assert!(
+        err_text.contains("active_tier_required"),
+        "expected active_tier_required in 403 body, got: {err_text}"
+    );
+}

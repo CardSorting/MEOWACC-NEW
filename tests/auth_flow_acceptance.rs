@@ -719,7 +719,7 @@ async fn native_device_auth_consent_and_spoof_proof_telemetry_ingest() {
         false
     );
 
-    // 2b. GET /api/tiers exposes canonical 1 / 15 / 250 seat limits & capability matrix
+    // 2b. GET /api/tiers exposes canonical 4-tier (Classic / Native / Small Studio / Enterprise) matrix
     let tiers_resp = body_json(
         app.clone()
             .oneshot(
@@ -734,15 +734,22 @@ async fn native_device_auth_consent_and_spoof_proof_telemetry_ingest() {
     )
     .await;
     let tiers = tiers_resp["tiers"].as_array().unwrap();
-    assert_eq!(tiers.len(), 3);
+    assert_eq!(tiers.len(), 4);
+    assert_eq!(tiers[0]["tier"], "solo");
     assert_eq!(tiers[0]["seat_limit"], 1);
     assert_eq!(tiers[0]["agent_swarm_enabled"], false);
-    assert_eq!(tiers[1]["seat_limit"], 15);
+    assert_eq!(tiers[1]["tier"], "native");
+    assert_eq!(tiers[1]["seat_limit"], 1);
+    assert_eq!(tiers[1]["max_concurrent_workspaces"], 4);
     assert_eq!(tiers[1]["agent_swarm_enabled"], true);
-    assert_eq!(tiers[2]["seat_limit"], 250);
-    assert_eq!(tiers[2]["critical_review_enabled"], true);
+    assert_eq!(tiers[2]["tier"], "studio");
+    assert_eq!(tiers[2]["seat_limit"], 15);
+    assert_eq!(tiers[2]["agent_swarm_enabled"], true);
+    assert_eq!(tiers[3]["tier"], "enterprise");
+    assert_eq!(tiers[3]["seat_limit"], 250);
+    assert_eq!(tiers[3]["critical_review_enabled"], true);
 
-    // 3. GET /api/auth/client-entitlement returns live plan, seat, and consent
+    // 3. GET /api/auth/client-entitlement returns live plan, subscription status, seat, and consent
     let ent_resp = app
         .clone()
         .oneshot(
@@ -758,6 +765,9 @@ async fn native_device_auth_consent_and_spoof_proof_telemetry_ingest() {
     assert_eq!(ent_resp.status(), StatusCode::OK);
     let ent = body_json(ent_resp).await;
     assert_eq!(ent["plan_tier"], "studio");
+    assert_eq!(ent["subscription_status"], "active");
+    assert_eq!(ent["tier_subscribed"], true);
+    assert_eq!(ent["native_desktop_entitled"], true);
     assert_eq!(ent["client_install_hash"], install_hash);
     assert_eq!(ent["telemetry_opt_in"], true);
 
