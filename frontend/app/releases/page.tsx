@@ -75,8 +75,8 @@ export default function ReleasesPage() {
                   </div>
                 </div>
                 <div className="poster__actions">
-                  <Link href="/code" className="btn btn--ivory">See the release <Icon name="arrow-right" /></Link>
-                  <Link href="/auth?mode=signup&plan=solo&interval=annual" className="btn btn--pink">Start Free ($0/mo)</Link>
+                  <Link href="/code" className="btn btn--ivory">Explore Native Mac ($8/mo) <Icon name="arrow-right" /></Link>
+                  <Link href="/auth?mode=signup&plan=solo&interval=annual" className="btn btn--pink">Start Free Classic ($0)</Link>
                   <a href="#pricing" className="btn btn--ghost-ink">Pricing &amp; FAQ</a>
                 </div>
                 <figure className="poster__shot">
@@ -116,7 +116,7 @@ export default function ReleasesPage() {
               ))}
               <li>
                 <div className="catalog__row catalog__row--empty">
-                  <span className="catalog__num">MA-002</span>
+                  <span className="catalog__num">MA-003</span>
                   <span className="catalog__blank" aria-hidden="true" />
                   <span className="catalog__name">Still in the lab<small>Announced when it’s ready to ship. Not before.</small></span>
                 </div>

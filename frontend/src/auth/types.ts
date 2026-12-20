@@ -2,7 +2,7 @@
 //! Shared frontend authentication, workspace, scoped token, and account settings types.
 
 export type SeatRole = 'owner' | 'finance' | 'lead' | 'engineer';
-export type AccountTier = 'solo' | 'studio' | 'enterprise';
+export type AccountTier = 'solo' | 'native' | 'studio' | 'enterprise';
 export type DefaultDashboard = 'insights' | 'ops' | 'rankings' | 'account';
 export type RankingsLens =
   | 'zenith'

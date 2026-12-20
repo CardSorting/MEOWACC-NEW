@@ -59,6 +59,7 @@ interface PersistedOpsContext {
 function defaultDemoSeats(): Record<AccountTier, SeatUtilizationEntry[]> {
   return {
     solo: DEMO_WORKSPACES.solo.seats,
+    native: DEMO_WORKSPACES.native.seats,
     studio: DEMO_WORKSPACES.studio.seats,
     enterprise: DEMO_WORKSPACES.enterprise.seats,
   };
@@ -67,6 +68,7 @@ function defaultDemoSeats(): Record<AccountTier, SeatUtilizationEntry[]> {
 function defaultDemoAudit(): Record<AccountTier, OrgAuditEntry[]> {
   return {
     solo: DEMO_WORKSPACES.solo.auditSeed,
+    native: DEMO_WORKSPACES.native.auditSeed,
     studio: DEMO_WORKSPACES.studio.auditSeed,
     enterprise: DEMO_WORKSPACES.enterprise.auditSeed,
   };

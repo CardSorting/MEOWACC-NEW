@@ -19,12 +19,13 @@ import {
 } from './homeFaqData';
 
 const PREV_TIER_LABEL: Partial<Record<AccountTier, string>> = {
-  studio: 'Everything in Solo Maker, plus:',
+  native: 'Everything in Classic (MEOWACC-VS), plus:',
+  studio: 'Everything in Native Mac for up to 15 seats, plus:',
   enterprise: 'Everything in Small Studio, plus:',
 };
 
 const TEAM_SIZE_PRESETS: ReadonlyArray<{ seats: number; label: string }> = [
-  { seats: 1, label: 'Solo' },
+  { seats: 1, label: 'Native' },
   { seats: 5, label: 'Seed' },
   { seats: 15, label: 'Studio' },
   { seats: 50, label: 'Scale' },
@@ -37,14 +38,19 @@ const COMPARISON_ROWS: ReadonlyArray<{
   legacy: string;
 }> = [
   {
-    capability: 'Team Seat Pricing',
-    meowacc: 'Flat org license ($0 Solo · $39/mo for 15 seats · $249/mo for 250 seats)',
+    capability: 'Individual & Team Pricing',
+    meowacc: '$0 Classic (VS Code) · $8/mo Native Mac · $39/mo Studio (15 seats) · $249/mo Ent (250)',
     legacy: '$20–$49 per seat every month ($585/mo for 15 seats; $12,250/mo for 250)',
   },
   {
-    capability: 'BYOK LLM API Markup',
-    meowacc: '0% markup forever on OpenAI, Anthropic, and Gemini keys',
+    capability: 'BYOK & Subscription Markup',
+    meowacc: '0% markup forever across 65+ providers, local models & your own ChatGPT/Claude plans',
     legacy: 'Hidden credit multipliers, bundled caps, or 5%–15% gateway surcharges',
+  },
+  {
+    capability: 'Desktop Craft & Architecture',
+    meowacc: 'Pure Rust (HEAV3NS-MICRO) + signed Swift/AppKit Mac cockpit — zero Electron bloat',
+    legacy: 'Browser-tab Electron wrappers or cloud microVMs starting at $20–$200/mo',
   },
   {
     capability: 'Quarterly Accounting & FinOps',
@@ -52,14 +58,9 @@ const COMPARISON_ROWS: ReadonlyArray<{
     legacy: 'Manual CSV wrangling across separate billing dashboards and spreadsheets',
   },
   {
-    capability: 'Native Desktop & Governance',
-    meowacc: 'Signed macOS Swift workspace with live posture clamping & read-only Finance seats',
-    legacy: 'Electron wrappers with static team flags and no budget-cap posture guardrails',
-  },
-  {
-    capability: 'Enterprise Procurement',
-    meowacc: 'Self-serve instant checkout or annual invoicing—cancel or switch anytime',
-    legacy: 'Opaque sales demos, annual seat minimums, and multi-year lock-in contracts',
+    capability: 'Lock-In & Reversibility',
+    meowacc: 'Cancel Native anytime and drop straight back into free MEOWACC-VS Classic with all history',
+    legacy: 'Opaque sales demos, annual seat minimums, and proprietary cloud lock-in',
   },
 ];
 
@@ -107,7 +108,7 @@ export function HomePricingAndFaq() {
   };
 
   const recommendedTier: AccountTier =
-    teamSeats <= 1 ? 'solo' : teamSeats <= 15 ? 'studio' : 'enterprise';
+    teamSeats <= 1 ? 'native' : teamSeats <= 15 ? 'studio' : 'enterprise';
 
   const tco = useMemo(() => {
     const plan =
@@ -115,7 +116,11 @@ export function HomePricingAndFaq() {
     const meowMonthlyCents =
       interval === 'annual' ? plan.annual_monthly_price_cents : plan.monthly_price_cents;
     const legacySeatCents =
-      recommendedTier === 'solo' ? 2000 : recommendedTier === 'studio' ? 3900 : 4900;
+      recommendedTier === 'native'
+        ? 2000
+        : recommendedTier === 'studio'
+          ? 3900
+          : 4900;
     const legacyMonthlyCents = legacySeatCents * teamSeats;
     const monthlySavingsCents = Math.max(0, legacyMonthlyCents - meowMonthlyCents);
     return {
@@ -140,28 +145,27 @@ export function HomePricingAndFaq() {
       <section id="comparison" className="home-compare" aria-labelledby="home-compare-title">
         <div className="section-inner">
           <div className="hp-head">
-            <span className="hp-eyebrow">BUILT FOR CLARITY, NOT PER-SEAT TAX</span>
             <h2 id="home-compare-title" className="studio-h2">
-              One flat workspace license. Every engineer and CFO on the same ledger.
+              One sovereign engine. Zero per-seat tax or token markup.
             </h2>
             <p className="studio-sub hp-sub">
               Replace fragmented per-seat AI IDE subscriptions, guesswork spreadsheets, and opaque
               enterprise contracts with one verifiable system.
             </p>
 
-            {/* 2-Second Visual Takeaway Strip (GALXAI Pattern) */}
+            {/* 2-Second Visual Takeaway Strip (Capy-Inspired Radical Clarity) */}
             <div className="hp-takeaways" aria-label="At-a-glance economics">
               <div className="hp-takeaway">
-                <strong>$0/mo</strong>
-                <span>Start free on Solo · no credit card</span>
+                <strong>$0 Classic</strong>
+                <span>MEOWACC-VS in VS Code · free forever</span>
               </div>
               <div className="hp-takeaway">
-                <strong>0%</strong>
-                <span>BYOK token markup across all providers</span>
+                <strong>$8/mo Native</strong>
+                <span>Signed Mac cockpit · craft-funded</span>
               </div>
               <div className="hp-takeaway">
-                <strong>$1–$2.60</strong>
-                <span>Effective per-seat license at capacity</span>
+                <strong>0% Markup</strong>
+                <span>65+ BYOK providers &amp; your subscriptions</span>
               </div>
             </div>
 
@@ -204,7 +208,7 @@ export function HomePricingAndFaq() {
                       <th scope="row">{row.capability}</th>
                       <td className="is-meow">
                         <span className="hp-check" aria-hidden="true">
-                          ✓
+                          <Icon name="check" size={14} />
                         </span>{' '}
                         {row.meowacc}
                       </td>
@@ -285,13 +289,13 @@ export function HomePricingAndFaq() {
       <section id="pricing" className="home-pricing" aria-labelledby="home-pricing-title">
         <div className="section-inner">
           <div className="hp-head">
-            <span className="hp-eyebrow">SIMPLE, HONEST PRICING</span>
             <h2 id="home-pricing-title" className="studio-h2">
-              Start free on Solo. Upgrade only when your team scales.
+              Free Classic in VS Code. $8/mo for the native macOS cockpit.
             </h2>
             <p className="studio-sub hp-sub">
-              Zero per-seat surprises. Zero token markup. Every plan syncs permissions live to
-              MEOWACC and includes self-serve upgrades or cancellation anytime.
+              Run HEAV3NS-MICRO on your own silicon with 0% token markup. Upgrade to the signed
+              Swift/AppKit Mac app to fund ongoing maintenance — or cover your whole team with one
+              flat studio license.
             </p>
 
             {/* Monthly / Annual Pill Toggle */}
@@ -308,24 +312,25 @@ export function HomePricingAndFaq() {
                 aria-pressed={interval === 'annual'}
                 onClick={() => setInterval('annual')}
               >
-                Annual <span className="hp-save-pill">Save ~20%</span>
+                Annual <span className="hp-save-pill">Save 20%</span>
               </button>
             </div>
 
             <div className="hp-trust-pills" aria-label="Pricing guarantees">
-              <span>✓ $0 Solo forever</span>
-              <span>✓ 0% BYOK API markup</span>
-              <span>✓ Instant MEOWACC sync</span>
+              <span><Icon name="check" size={14} /> $0 Classic in VS Code forever</span>
+              <span><Icon name="check" size={14} /> $8/mo annual Native Mac</span>
+              <span><Icon name="check" size={14} /> 0% BYOK &amp; subscription markup</span>
             </div>
           </div>
 
-          {/* 3-Tier Cards */}
+          {/* 4-Tier Cards */}
           <div className="hp-grid">
             {plans.map((plan) => {
               const displayCents =
                 interval === 'annual' ? plan.annual_monthly_price_cents : plan.monthly_price_cents;
               const perms = plan.native_permissions;
               const prevLabel = PREV_TIER_LABEL[plan.tier];
+              const isClassic = plan.tier === 'solo';
               const perSeatAtCap =
                 displayCents > 0 && perms.seat_limit > 1
                   ? formatUsdFromCents(Math.round(displayCents / perms.seat_limit), true)
@@ -334,14 +339,14 @@ export function HomePricingAndFaq() {
               return (
                 <article
                   key={plan.code}
-                  className={`hp-card ${plan.highlighted ? 'hp-card--featured' : ''}`}
+                  className={`hp-card ${plan.highlighted ? 'hp-card--featured' : ''} ${isClassic ? 'hp-card--classic' : ''}`}
                 >
                   <div>
                     <div className="hp-card__top">
                       <h3>{plan.name}</h3>
                       {plan.badge ? (
                         <span
-                          className={`hp-badge ${plan.highlighted ? 'hp-badge--pink' : ''}`}
+                          className={`hp-badge ${plan.highlighted ? 'hp-badge--pink' : isClassic ? 'hp-badge--ultra' : ''}`}
                         >
                           {plan.badge}
                         </span>
@@ -380,7 +385,9 @@ export function HomePricingAndFaq() {
                       <span>
                         {perms.seat_limit} seat{perms.seat_limit === 1 ? '' : 's'}
                       </span>
-                      <span>{perms.max_concurrent_workspaces} Mac windows</span>
+                      <span>
+                        {isClassic ? 'VS Code + CLI' : `${perms.max_concurrent_workspaces} Mac Pods`}
+                      </span>
                       <span>
                         {perms.critical_review_enabled
                           ? 'Swarm + Critical Review'
@@ -396,7 +403,7 @@ export function HomePricingAndFaq() {
                         {plan.features.map((feat) => (
                           <li key={feat}>
                             <span className="hp-check" aria-hidden="true">
-                              ✓
+                              <Icon name="check" size={14} />
                             </span>
                             <span>{feat}</span>
                           </li>
@@ -427,10 +434,11 @@ export function HomePricingAndFaq() {
           <div className="hp-disclosure">
             <div className="hp-disclosure__bar">
               <div className="hp-disclosure__pills">
-                <span>Solo: $0/mo (1 seat)</span>
+                <span>Classic: $0 (VS Code)</span>
+                <span>Native: $8/mo annual ($10/mo)</span>
                 <span>Studio: $39/mo (15 seats)</span>
                 <span>Enterprise: $249/mo (250 seats)</span>
-                <span>Promo codes: MEOWFOUNDER · STUDIO20</span>
+                <span>Promos: MEOWFOUNDER · NATIVE20 · STUDIO20</span>
               </div>
               <div className="hp-disclosure__actions">
                 <button
@@ -439,10 +447,19 @@ export function HomePricingAndFaq() {
                   className={openTool === 'onboarding' ? 'is-open' : ''}
                   onClick={() => setOpenTool(openTool === 'onboarding' ? 'none' : 'onboarding')}
                 >
-                  How 3-Step Onboarding Works {openTool === 'onboarding' ? '▴' : '▾'}
+                  <span>How 3-Step Onboarding Works</span>
+                  <Icon
+                    name="chevron-down"
+                    size={14}
+                    style={{
+                      transform: openTool === 'onboarding' ? 'rotate(180deg)' : undefined,
+                      transition: 'transform 0.2s ease',
+                    }}
+                  />
                 </button>
                 <Link href="/pricing" className="hp-disclosure__link">
-                  Full Matrix &amp; Calculator →
+                  <span>Full Matrix &amp; Calculator</span>
+                  <Icon name="arrow-right" size={14} />
                 </Link>
               </div>
             </div>
@@ -465,8 +482,8 @@ export function HomePricingAndFaq() {
                     <div>
                       <strong>Activate Tier (/onboarding/plan)</strong>
                       <p>
-                        Start free on Solo Maker ($0/mo, no card) in 1 click, or complete self-serve
-                        Checkout for Small Studio or Enterprise.
+                        Start free on Classic ($0 forever in MEOWACC-VS, no card), upgrade to
+                        Native Mac ($8/mo annual), or activate flat-org Studio/Enterprise.
                       </p>
                     </div>
                   </li>
@@ -484,10 +501,10 @@ export function HomePricingAndFaq() {
                 </ol>
                 <figure className="hp-still-frame">
                   <img
-                    src="/studio/pricing-editorial-still.jpg"
-                    alt="Minimalist architectural studio still life with layered ivory, blush, and ultramarine archival cards beside an aluminum geometric weight"
-                    width={1280}
-                    height={720}
+                    src="/studio/two-doors-classic-native.jpg"
+                    alt="Architectural studio still life showing a cobalt ultramarine Classic stack and a machined aluminum Native Mac dial resting on a studio-pink plate, linked by one brushed-brass bar on travertine stone"
+                    width={1344}
+                    height={756}
                     loading="lazy"
                   />
                 </figure>
@@ -501,7 +518,6 @@ export function HomePricingAndFaq() {
       <section id="faq" className="home-faq" aria-labelledby="home-faq-title">
         <div className="section-inner">
           <div className="hp-head">
-            <span className="hp-eyebrow">ANSWERS BEFORE YOU COMMIT</span>
             <h2 id="home-faq-title" className="studio-h2">
               Frequently asked questions
             </h2>
@@ -555,7 +571,7 @@ export function HomePricingAndFaq() {
                       <span>{item.q}</span>
                     </span>
                     <span className="hp-faq-chev" aria-hidden="true">
-                      {isOpen ? '−' : '+'}
+                      <Icon name="chevron-down" size={16} />
                     </span>
                   </button>
                   <div
@@ -567,7 +583,7 @@ export function HomePricingAndFaq() {
                   >
                     <div className="hp-faq-chips">
                       {item.takeaways.map((chip) => (
-                        <span key={chip}>✓ {chip}</span>
+                        <span key={chip}><Icon name="check" size={12} /> {chip}</span>
                       ))}
                     </div>
                     <p>{item.a}</p>
@@ -585,7 +601,8 @@ export function HomePricingAndFaq() {
                 right.
               </p>
               <p className="hp-reassure__sub">
-                No credit card required on Solo Maker ($0/mo). Zero opaque enterprise lock-in.
+                Free forever in VS Code (Classic · $0). Step up to Native Mac ($8/mo annual) or flat
+                team plans anytime with zero lock-in.
               </p>
             </div>
             <div className="hp-reassure__actions">
@@ -597,22 +614,20 @@ export function HomePricingAndFaq() {
                   ? onboardingIncomplete
                     ? 'Resume Tier Onboarding'
                     : 'Open Intelligence Ops'
-                  : 'Start Free on Solo ($0/mo)'}{' '}
+                  : 'Start Free Classic ($0)'}{' '}
                 <Icon name="arrow-right" />
               </Link>
             </div>
           </div>
 
-          {/* GALXAI-Style Split Visual Final CTA ("WHENEVER YOU'RE READY") */}
+          {/* Split Visual Final CTA */}
           <div className="hp-split-cta">
             <div className="hp-split-cta__copy">
-              <span className="hp-eyebrow" style={{ color: '#ff7eb6' }}>
-                WHENEVER YOU&apos;RE READY
-              </span>
-              <h3>Launch your MEOW/ACC workspace &amp; pair MEOWACC in under two minutes.</h3>
+              <h3>Stop babysitting agents in a browser tab. Command them natively.</h3>
               <p>
-                Begin on $0/month Solo Maker, verify real engineering economics on your own repos,
-                and unlock flat-org Studio or Enterprise seats whenever your team is ready.
+                Begin free forever in VS Code with MEOWACC-VS Classic, upgrade to the signed Native
+                Mac cockpit at $8/mo annual to fund zero-bloat craft, or cover your whole team on
+                one flat Studio ledger.
               </p>
               <div className="hp-final-cta__actions" style={{ marginTop: 22 }}>
                 <Link href={primaryOnboardingHref} className="btn btn--pink">

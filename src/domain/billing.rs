@@ -94,15 +94,17 @@ impl SubscriptionBillingStatus {
 pub fn tier_rank(tier: AccountTier) -> u8 {
     match tier {
         AccountTier::Solo => 0,
-        AccountTier::Studio => 1,
-        AccountTier::Enterprise => 2,
+        AccountTier::Native => 1,
+        AccountTier::Studio => 2,
+        AccountTier::Enterprise => 3,
     }
 }
 
 pub fn parse_plan_code_or_tier(raw: &str) -> Option<AccountTier> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "solo" | "starter" | "free" | "maker" => Some(AccountTier::Solo),
-        "studio" | "small_studio" | "team" | "growth" | "pro" => Some(AccountTier::Studio),
+        "solo" | "classic" | "vscode" | "starter" | "free" | "maker" => Some(AccountTier::Solo),
+        "native" | "mac" | "cockpit" | "pro" | "plus" => Some(AccountTier::Native),
+        "studio" | "small_studio" | "team" | "growth" => Some(AccountTier::Studio),
         "enterprise" | "org" | "scale" => Some(AccountTier::Enterprise),
         _ => None,
     }
@@ -144,24 +146,52 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
         AccountTier::Solo => BillingPlanCatalogItem {
             tier,
             code: "solo".to_string(),
-            name: "Solo Maker".to_string(),
-            tagline: "Start free with zero card required — 0% BYOK token markup forever."
+            name: "Classic".to_string(),
+            tagline: "MEOWACC-VS for VS Code & CLI — free forever on your own computer."
                 .to_string(),
             monthly_price_cents: 0,
             annual_monthly_price_cents: 0,
             annual_total_cents: 0,
             annual_savings_cents: 0,
             byok_markup_bps: 0,
-            comparison_label: "vs Cursor Pro ($20/mo) & Copilot Pro ($19/mo)".to_string(),
-            badge: None,
+            comparison_label: "vs Restricted AI IDE trials — zero card, zero lock-in".to_string(),
+            badge: Some("FREE FOREVER".to_string()),
             highlighted: false,
             self_serve: true,
-            cta_label: "Start Free ($0/mo)".to_string(),
+            cta_label: "Start Free Classic ($0)".to_string(),
             features: vec![
-                "1 active seat & 2 concurrent MEOWACC workspaces".to_string(),
-                "0% markup on OpenAI, Anthropic, and Gemini BYOK keys".to_string(),
-                "Plan, Ask & Accept-Edits execution postures with Turn Undo".to_string(),
-                "Personal Usage & Insights — FinOps observability & alerts optional (zero GL setup)"
+                "MEOWACC-VS extension (LUMI sidebar + 11-tab Sovereign Studio) & CLI".to_string(),
+                "Built-in free models + 0% markup on 65+ BYOK keys & your own subscriptions"
+                    .to_string(),
+                "Full HEAV3NS-MICRO Rust engine: REWIND checkpoints, SPIDER & BROCCOLI".to_string(),
+                "Plan, Ask & Accept-Edits postures — zero GL or FinOps setup required".to_string(),
+            ],
+            native_permissions: perms,
+        },
+        AccountTier::Native => BillingPlanCatalogItem {
+            tier,
+            code: "native".to_string(),
+            name: "Native".to_string(),
+            tagline: "The signed Swift/AppKit macOS cockpit — craft-funded with 0% token markup."
+                .to_string(),
+            monthly_price_cents: 1_000,
+            annual_monthly_price_cents: 800,
+            annual_total_cents: 9_600,
+            annual_savings_cents: 2_400,
+            byok_markup_bps: 0,
+            comparison_label: "vs Cursor Pro ($20/mo) & Capy Lite ($20/mo) — save 50–60%"
+                .to_string(),
+            badge: Some("MOST POPULAR".to_string()),
+            highlighted: true,
+            self_serve: true,
+            cta_label: "Get Native Mac ($8/mo)".to_string(),
+            features: vec![
+                "Signed, notarized macOS Swift/AppKit cockpit (MEOWACC) + Sparkle auto-updates"
+                    .to_string(),
+                "Up to 4 concurrent native Mac Pods — zero Electron overhead".to_string(),
+                "Agent Swarm (Legion), Auto-Review posture & Double-Wrapped Computer Use"
+                    .to_string(),
+                "Pro Desk live rankings + funds Apple notarization & 65-provider maintenance"
                     .to_string(),
             ],
             native_permissions: perms,
@@ -170,7 +200,7 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
             tier,
             code: "studio".to_string(),
             name: "Small Studio".to_string(),
-            tagline: "Flat team pricing for up to 15 seats — unlock Agent Swarm & FinOps."
+            tagline: "One flat org license for up to 15 seats — includes Native Mac for everyone."
                 .to_string(),
             monthly_price_cents: 4_900,
             annual_monthly_price_cents: 3_900,
@@ -179,16 +209,16 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
             byok_markup_bps: 0,
             comparison_label: "vs Per-Seat AI IDE Teams ($39/seat/mo = $585/mo for 15 seats)"
                 .to_string(),
-            badge: Some("MOST POPULAR".to_string()),
-            highlighted: true,
+            badge: Some("FLAT TEAM".to_string()),
+            highlighted: false,
             self_serve: true,
             cta_label: "Upgrade to Small Studio".to_string(),
             features: vec![
-                "Up to 15 team seats & 6 concurrent workspaces ($2.60/seat/mo at capacity)"
+                "Up to 15 seats ($2.60/seat/mo at capacity) & 6 concurrent Mac windows"
                     .to_string(),
-                "Agent Swarm, Specialist Teams, Swarm Radar & Auto-Review posture".to_string(),
-                "Pro Desk brokered model rankings & Org Cost Analyzer".to_string(),
-                "Advisory spend alerts, idle-seat reclamation & SHA-256 quarterly GL statements"
+                "Shared Specialist Teams, Swarm Radar & Org Cost Analyzer".to_string(),
+                "0% BYOK markup across all 65+ providers & team subscriptions".to_string(),
+                "Advisory spend alerts, idle-seat reclaim & SHA-256 quarterly GL statements"
                     .to_string(),
             ],
             native_permissions: perms,
@@ -198,7 +228,7 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
             code: "enterprise".to_string(),
             name: "Enterprise".to_string(),
             tagline:
-                "Flat org-wide license for up to 250 seats—zero per-seat tax or sales lock-in."
+                "Flat org-wide license for up to 250 seats — zero per-seat tax or sales lock-in."
                     .to_string(),
             monthly_price_cents: 29_900,
             annual_monthly_price_cents: 24_900,
@@ -212,7 +242,7 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
             self_serve: true,
             cta_label: "Launch Enterprise".to_string(),
             features: vec![
-                "Up to 250 team seats & 32 concurrent workspaces ($1.00/seat/mo at capacity)"
+                "Up to 250 seats ($1.00/seat/mo at capacity) & 32 concurrent Mac workspaces"
                     .to_string(),
                 "All 5 execution postures including Full Access + Critical Review".to_string(),
                 "Read-only Finance auditor seats & multi-department GL cost centers".to_string(),
@@ -227,6 +257,7 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
 pub fn list_billing_plans() -> Vec<BillingPlanCatalogItem> {
     vec![
         billing_plan_for_tier(AccountTier::Solo),
+        billing_plan_for_tier(AccountTier::Native),
         billing_plan_for_tier(AccountTier::Studio),
         billing_plan_for_tier(AccountTier::Enterprise),
     ]
@@ -252,6 +283,12 @@ pub fn resolve_promo_code(raw: &str, target_tier: AccountTier) -> Option<PromoCo
             label: "Founder 25% First Cycle Discount".to_string(),
             discount_bps: 2_500,
             applies_to_tier: None,
+        },
+        "NATIVE20" => PromoCodeOffer {
+            code: clean,
+            label: "Native Mac 20% Launch Discount".to_string(),
+            discount_bps: 2_000,
+            applies_to_tier: Some(AccountTier::Native),
         },
         "STUDIO20" => PromoCodeOffer {
             code: clean,
@@ -314,7 +351,9 @@ pub fn estimate_ide_tco_savings(
     let effective_per_seat_cents = meow_monthly_cents / (seats as i64);
 
     let (legacy_tier_name, legacy_seat_cents) = match tier {
-        AccountTier::Solo => ("Cursor Pro / Copilot Pro ($20/seat/mo)", 2_000i64),
+        AccountTier::Solo | AccountTier::Native => {
+            ("Cursor Pro / Capy Lite ($20/seat/mo)", 2_000i64)
+        }
         AccountTier::Studio => ("Per-Seat AI IDE Business ($39/seat/mo)", 3_900i64),
         AccountTier::Enterprise => ("Legacy Enterprise AI Contract ($49/seat/mo)", 4_900i64),
     };
@@ -367,7 +406,9 @@ impl OrgBillingRecord {
     pub fn default_for_org(org_id: impl Into<String>, tier: AccountTier) -> Self {
         let status = match tier {
             AccountTier::Solo => SubscriptionBillingStatus::Free,
-            AccountTier::Studio | AccountTier::Enterprise => SubscriptionBillingStatus::Active,
+            AccountTier::Native | AccountTier::Studio | AccountTier::Enterprise => {
+                SubscriptionBillingStatus::Active
+            }
         };
         Self {
             org_id: org_id.into(),
@@ -433,10 +474,20 @@ pub fn list_workspace_archetypes() -> Vec<WorkspaceArchetypePreset> {
     vec![
         WorkspaceArchetypePreset {
             id: "solo_hacker".to_string(),
-            label: "Solo Maker".to_string(),
-            tagline: "Personal shipping desk with 0% BYOK markup — FinOps & spend caps optional."
+            label: "Classic Maker (VS Code)".to_string(),
+            tagline: "Free forever in MEOWACC-VS & CLI with 0% BYOK markup — zero FinOps setup."
                 .to_string(),
             recommended_tier: AccountTier::Solo,
+            default_cost_center: "PERSONAL".to_string(),
+            default_monthly_budget_usd: 0,
+            default_department: "Personal Engineering".to_string(),
+        },
+        WorkspaceArchetypePreset {
+            id: "native_pilot".to_string(),
+            label: "Native Mac Pilot".to_string(),
+            tagline: "Signed Swift/AppKit cockpit ($8/mo annual), 4 Mac Pods, Agent Swarm & Computer Use."
+                .to_string(),
+            recommended_tier: AccountTier::Native,
             default_cost_center: "PERSONAL".to_string(),
             default_monthly_budget_usd: 0,
             default_department: "Personal Engineering".to_string(),
@@ -709,7 +760,7 @@ mod tests {
     #[test]
     fn canonical_plans_align_with_native_seat_and_workspace_limits() {
         let plans = list_billing_plans();
-        assert_eq!(plans.len(), 3);
+        assert_eq!(plans.len(), 4);
 
         let solo = &plans[0];
         assert_eq!(solo.tier, AccountTier::Solo);
@@ -717,15 +768,25 @@ mod tests {
         assert_eq!(solo.native_permissions.seat_limit, 1);
         assert_eq!(solo.native_permissions.max_concurrent_workspaces, 2);
 
-        let studio = &plans[1];
+        let native = &plans[1];
+        assert_eq!(native.tier, AccountTier::Native);
+        assert_eq!(native.monthly_price_cents, 1_000);
+        assert_eq!(native.annual_monthly_price_cents, 800);
+        assert_eq!(native.annual_total_cents, 9_600);
+        assert_eq!(native.annual_savings_cents, 2_400);
+        assert_eq!(native.native_permissions.seat_limit, 1);
+        assert_eq!(native.native_permissions.max_concurrent_workspaces, 4);
+        assert!(native.native_permissions.agent_swarm_enabled);
+        assert!(native.highlighted);
+
+        let studio = &plans[2];
         assert_eq!(studio.tier, AccountTier::Studio);
         assert_eq!(studio.monthly_price_cents, 4_900);
         assert_eq!(studio.annual_monthly_price_cents, 3_900);
         assert_eq!(studio.annual_total_cents, 46_800);
         assert_eq!(studio.native_permissions.seat_limit, 15);
-        assert!(studio.highlighted);
 
-        let ent = &plans[2];
+        let ent = &plans[3];
         assert_eq!(ent.tier, AccountTier::Enterprise);
         assert_eq!(ent.monthly_price_cents, 29_900);
         assert_eq!(ent.annual_monthly_price_cents, 24_900);

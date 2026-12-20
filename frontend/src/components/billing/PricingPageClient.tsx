@@ -14,32 +14,33 @@ import {
   subscribeToPlan,
 } from '@/billing/client';
 import type { BillingInterval, BillingPlanCatalogItem } from '@/billing/types';
+import { Icon } from '@/components/Icon';
 
 const PRICING_FAQS: Array<{ question: string; answer: string }> = [
   {
-    question: 'Is Solo Maker really $0/month with no FinOps or credit card required?',
+    question: 'What is the difference between Classic (MEOWACC-VS, $0) and Native ($8/mo annual)?',
     answer:
-      'Yes. Sign in and launch MEOWACC on Solo Maker ($0/mo) with 1 seat, 2 concurrent workspaces, personal Usage & Insights, and 0% BYOK markup—no card, no GL cost center, and no spend cap required. Personal FinOps is completely opt-in if you ever want it.',
+      'Classic is MEOWACC-VS, our free-forever VS Code extension + CLI powered by the full HEAV3NS-MICRO Rust engine, built-in free models, and 0% BYOK markup. Native ($8/mo billed annually or $10/mo monthly) unlocks the signed, notarized Swift/AppKit macOS cockpit with zero Electron overhead, 4 concurrent Mac Pods, Agent Swarm (Legion), Auto-Review, Double-Wrapped Computer Use, Sparkle auto-updates, and Pro Desk live rankings.',
   },
   {
-    question: 'Why flat org-tier pricing instead of $40/seat/month?',
+    question: 'Why $8/mo instead of $20/seat/mo + token markups?',
     answer:
-      'Per-seat AI IDE contracts penalize studios for giving engineers, leads, and finance auditors visibility. Small Studio ($39/mo annual) covers up to 15 seats flat ($2.60/seat at capacity) and Enterprise ($249/mo annual) covers up to 250 seats ($1.00/seat at capacity).',
+      'Because HEAV3NS-MICRO runs locally on your own Apple Silicon — not rented cloud microVMs — and we never resell or mark up your LLM tokens. Your $8/mo annual ($10/mo monthly) membership directly funds Apple Developer notarization, 65+ provider dialect maintenance, Sparkle releases, and independent Rust/AppKit engineering.',
   },
   {
-    question: 'Does MEOW/ACC charge any markup on OpenAI, Anthropic, or Gemini BYOK keys?',
+    question: 'What happens if I cancel Native? Do I lose my workflow or history?',
     answer:
-      'No—0% markup on every plan. You pay providers directly while MEOW/ACC measures cost-per-completed-task, surfaces idle seats, and packages SHA-256-signed quarterly OPEX accounting statements.',
+      'Never. Both Classic (MEOWACC-VS) and Native (MEOWACC Mac) run the exact same HEAV3NS-MICRO Rust runtime. Your .heav3ns workspace history, REWIND checkpoints, BROCCOLI skills, and BYOK keys drop straight back into MEOWACC-VS Classic at $0 with zero lock-in.',
   },
   {
-    question: 'How fast do plan upgrades unlock features inside the native MEOWACC Mac app?',
+    question: 'Does MEOW/ACC charge any markup on OpenAI, Anthropic, Gemini, or personal subscriptions?',
     answer:
-      'Immediately upon checkout completion. MEOW/ACC updates your organization seat limit and canonical native permissions (concurrent windows, execution postures, Agent Swarm, Swarm Radar, and Critical Review), and your Mac app syncs live via its entitlement heartbeat.',
+      'No—0% markup on every plan. Bring any of 65+ BYOK API keys, local $0/tok runtimes, built-in free models, or your existing ChatGPT, Claude, and Gemini subscriptions without MEOW/ACC ever taxing your tokens.',
   },
   {
-    question: 'Can we downgrade or cancel without calling enterprise sales?',
+    question: 'Why flat org-tier pricing for Small Studio & Enterprise instead of $39–$49/seat?',
     answer:
-      'Yes. Every plan—including Enterprise—is self-serve with zero lock-in contracts. Reclaim excess seats in /ops/seats if moving to a smaller seat ceiling, and switch plans or schedule cancellation anytime from /account/billing.',
+      'Per-seat AI IDE contracts penalize studios for giving engineers, leads, and finance auditors visibility. Small Studio ($39/mo annual) covers up to 15 seats flat ($2.60/seat at capacity) — including Native Mac for everyone — and Enterprise ($249/mo annual) covers up to 250 seats ($1.00/seat at capacity).',
   },
 ];
 
@@ -75,14 +76,18 @@ export function PricingPageClient() {
   }, []);
 
   const recommendedTcoTier: AccountTier =
-    teamSeats <= 1 ? 'solo' : teamSeats <= 15 ? 'studio' : 'enterprise';
+    teamSeats <= 1 ? 'native' : teamSeats <= 15 ? 'studio' : 'enterprise';
 
   const tcoCalc = useMemo(() => {
     const plan = plans.find((p) => p.tier === recommendedTcoTier) ?? plans[1] ?? FALLBACK_BILLING_PLANS[1];
     const meowMonthlyCents =
       interval === 'annual' ? plan.annual_monthly_price_cents : plan.monthly_price_cents;
     const legacySeatCents =
-      recommendedTcoTier === 'solo' ? 2000 : recommendedTcoTier === 'studio' ? 3900 : 4900;
+      recommendedTcoTier === 'native'
+        ? 2000
+        : recommendedTcoTier === 'studio'
+          ? 3900
+          : 4900;
     const legacyMonthlyCents = legacySeatCents * teamSeats;
     const monthlySavingsCents = Math.max(0, legacyMonthlyCents - meowMonthlyCents);
     return {
@@ -137,60 +142,68 @@ export function PricingPageClient() {
 
   return (
     <div className="bill-main">
-      {/* Hero */}
+      {/* Editorial Hero Plate */}
       <section className="bill-hero" aria-label="Pricing overview">
         <div className="bill-hero__copy">
-          <span className="bill-eyebrow">
-            TRANSPARENT FLAT-ORG PRICING · 0% BYOK MARKUP · ZERO ENTERPRISE LOCK-IN
-          </span>
-          <h1>Start at $0/month. Scale your entire studio without per-seat tax.</h1>
+          <h1>Free on your own machine. $8/mo for the native macOS cockpit.</h1>
           <p>
-            One flat workspace license unlocks synced MEOWACC desktop capabilities, Agent Swarm,
-            brokered Pro Desk model rankings, and SHA-256-signed quarterly OPEX accounting
-            packets—from 1 solo maker to 250-seat engineering organizations.
+            Two doors, one Rust engine. Start free forever in VS Code with{' '}
+            <strong>MEOWACC-VS Classic</strong> (built-in free models &amp; 0% BYOK markup) — or
+            step into the signed Swift/AppKit <strong>Native Mac Cockpit</strong> to unlock Agent
+            Swarm, 4 Mac Pods, and Computer Use while directly funding ongoing craft &amp;
+            maintenance.
           </p>
+          <div className="bill-hero__controls">
+            <div className="bill-interval-toggle" role="group" aria-label="Billing interval">
+              <button
+                type="button"
+                className="bill-interval-btn"
+                aria-pressed={interval === 'monthly'}
+                onClick={() => setInterval('monthly')}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                className="bill-interval-btn"
+                aria-pressed={interval === 'annual'}
+                onClick={() => setInterval('annual')}
+              >
+                <span>Annual</span>
+                <span className="bill-save-chip">Save 20%</span>
+              </button>
+            </div>
+            <span className="bill-hero__caption">0% BYOK markup · Cancel anytime</span>
+          </div>
         </div>
 
-        <div className="bill-hero__right">
-          <figure className="bill-hero__still">
+        <figure className="bill-hero__still-wrap">
+          <div className="bill-hero__still-frame">
             <img
-              src="/studio/pricing-editorial-still.jpg"
-              alt="Minimalist architectural studio still life representing transparent flat-org pricing"
-              width={640}
-              height={360}
+              src="/studio/two-doors-classic-native.jpg"
+              alt="Architectural studio still life showing a cobalt ultramarine Classic card stack and a machined aluminum Native Mac dial resting on a studio-pink plate, linked by one brushed-brass bar on honed travertine stone"
+              width={1344}
+              height={756}
             />
-          </figure>
-          <div className="bill-interval-toggle" role="group" aria-label="Billing interval">
-          <button
-            type="button"
-            className="bill-interval-btn"
-            aria-pressed={interval === 'monthly'}
-            onClick={() => setInterval('monthly')}
-          >
-            Monthly
-          </button>
-          <button
-            type="button"
-            className="bill-interval-btn"
-            aria-pressed={interval === 'annual'}
-            onClick={() => setInterval('annual')}
-          >
-            Annual (Save ~20%)
-          </button>
-        </div>
-        </div>
+          </div>
+          <figcaption className="bill-hero__still-note">
+            <span>MA-002 Classic · $0</span>
+            <span>HEAV3NS-MICRO Rust Core</span>
+            <span>MA-001 Native · $8/mo</span>
+          </figcaption>
+        </figure>
       </section>
 
       {error && (
         <div className="bill-banner bill-banner--error" role="alert">
           <span>{error}</span>
           <Link href="/account/billing" className="acct-action-btn">
-            Open Account Billing →
+            Open Account Billing <Icon name="arrow-right" size={14} />
           </Link>
         </div>
       )}
 
-      {/* 3-Tier Cards */}
+      {/* 4-Tier Cards */}
       <section className="bill-grid" aria-label="Subscription tiers">
         {plans.map((plan) => {
           const displayCents =
@@ -201,11 +214,12 @@ export function PricingPageClient() {
               (w) => w.org_id === auth.session.active_org_id && w.tier === plan.tier,
             );
           const perms = plan.native_permissions;
+          const isClassic = plan.tier === 'solo';
 
           return (
             <article
               key={plan.code}
-              className={`bill-card ${plan.highlighted ? 'bill-card--featured' : ''}`}
+              className={`bill-card ${plan.highlighted ? 'bill-card--featured' : ''} ${isClassic ? 'bill-card--classic' : ''}`}
             >
               <div>
                 <div className="bill-card__head">
@@ -214,7 +228,7 @@ export function PricingPageClient() {
                     <span className="bill-badge bill-badge--green">CURRENT PLAN</span>
                   ) : plan.badge ? (
                     <span
-                      className={`bill-badge ${plan.highlighted ? 'bill-badge--pink' : ''}`}
+                      className={`bill-badge ${plan.highlighted ? 'bill-badge--pink' : isClassic ? 'bill-badge--ultra' : ''}`}
                     >
                       {plan.badge}
                     </span>
@@ -233,7 +247,9 @@ export function PricingPageClient() {
                     ? 'Free forever · No credit card required'
                     : interval === 'annual'
                       ? `Billed ${formatUsdFromCents(plan.annual_total_cents)}/yr · Save ${formatUsdFromCents(plan.annual_savings_cents)}/yr`
-                      : `Flat team license · Or ${formatUsdFromCents(plan.annual_monthly_price_cents)}/mo billed annually`}
+                      : plan.tier === 'native'
+                        ? `Craft-funded monthly · Or ${formatUsdFromCents(plan.annual_monthly_price_cents)}/mo billed annually`
+                        : `Flat team license · Or ${formatUsdFromCents(plan.annual_monthly_price_cents)}/mo billed annually`}
                 </div>
 
                 <p className="bill-tagline">{plan.tagline}</p>
@@ -244,7 +260,7 @@ export function PricingPageClient() {
                     {perms.seat_limit} seat{perms.seat_limit === 1 ? '' : 's'}
                   </span>
                   <span className="bill-spec-pill">
-                    {perms.max_concurrent_workspaces} windows
+                    {isClassic ? 'VS Code + CLI' : `${perms.max_concurrent_workspaces} Mac Pods`}
                   </span>
                   <span className="bill-spec-pill">
                     {perms.allowed_postures.length} postures
@@ -261,7 +277,7 @@ export function PricingPageClient() {
                   {plan.features.map((feat) => (
                     <li key={feat}>
                       <span className="bill-check" aria-hidden="true">
-                        ✓
+                        <Icon name="check" size={15} />
                       </span>
                       <span>{feat}</span>
                     </li>
@@ -275,29 +291,117 @@ export function PricingPageClient() {
                 onClick={() => void handleChoosePlan(plan.tier)}
                 className={`bill-cta ${plan.highlighted ? 'bill-cta--primary' : ''}`}
               >
-                {busyTier === plan.tier
-                  ? 'Preparing Checkout…'
-                  : isCurrent
-                    ? `Manage ${plan.name} →`
-                    : auth.session.authenticated
-                      ? plan.monthly_price_cents === 0
-                        ? 'Switch to Solo ($0/mo)'
-                        : `Checkout ${plan.name} →`
-                      : `${plan.cta_label} →`}
+                <span>
+                  {busyTier === plan.tier
+                    ? 'Preparing Checkout…'
+                    : isCurrent
+                      ? `Manage ${plan.name}`
+                      : auth.session.authenticated
+                        ? plan.monthly_price_cents === 0
+                          ? 'Switch to Classic ($0)'
+                          : `Checkout ${plan.name}`
+                        : plan.cta_label}
+                </span>
+                {busyTier !== plan.tier && <Icon name="arrow-right" size={15} />}
               </button>
             </article>
           );
         })}
       </section>
 
-      {/* Interactive Team TCO Savings Calculator (GALXAI Strategy) */}
+      {/* Asymmetric Editorial Spread: "What You Pay For" (Craft-Funded Silicon) */}
+      <section className="bill-editorial-spread" aria-labelledby="truth-heading">
+        <figure className="bill-editorial-spread__media">
+          <div className="bill-editorial-spread__frame">
+            <img
+              src="/studio/craft-funded-silicon.jpg"
+              alt="Sculptural studio still life of a matte obsidian CNC-milled aluminum heatsink monolith, a rose-magenta optical glass prism casting caustic light, and a cobalt cylinder beside a brushed brass bar on warm travertine stone"
+              width={1344}
+              height={756}
+              loading="lazy"
+            />
+          </div>
+          <figcaption className="bill-editorial-spread__caption">
+            Local Apple Silicon execution · 0% token resale · Direct craft funding
+          </figcaption>
+        </figure>
+
+        <div>
+          <h2 id="truth-heading" style={{ fontFamily: 'var(--font-studio)', fontSize: 'clamp(22px, 2.5vw, 28px)', lineHeight: 1.12, letterSpacing: '-0.02em', marginBottom: 14 }}>
+            What you pay for — and what stays $0 forever
+          </h2>
+          <div className="bill-editorial-spread__rows">
+            <div className="bill-truth-row">
+              <span className="bill-truth-row__metric bill-truth-row__metric--ultra">$0 Classic</span>
+              <div>
+                <h3 className="bill-truth-row__title">Free forever in VS Code (MEOWACC-VS)</h3>
+                <p className="bill-truth-row__body">
+                  Same HEAV3NS-MICRO Rust runtime, LUMI sidebar, built-in free models, and REWIND
+                  checkpoints on your own machine. Cancel Native anytime and drop straight back into
+                  Classic with zero lock-in.
+                </p>
+              </div>
+            </div>
+            <div className="bill-truth-row">
+              <span className="bill-truth-row__metric">0% markup</span>
+              <div>
+                <h3 className="bill-truth-row__title">Your keys &amp; subscriptions stay untouched</h3>
+                <p className="bill-truth-row__body">
+                  Connect 65+ API providers, local $0/tok runtimes, or your existing ChatGPT,
+                  Claude, and Gemini subscriptions at exact provider list rates. Zero credit
+                  multipliers or hidden token taxes.
+                </p>
+              </div>
+            </div>
+            <div className="bill-truth-row">
+              <span className="bill-truth-row__metric">$8/mo Native</span>
+              <div>
+                <h3 className="bill-truth-row__title">Craft-funded Mac app, not cloud-VM rent</h3>
+                <p className="bill-truth-row__body">
+                  Because agents run on your Apple Silicon instead of rented VMs, $8/mo annual
+                  ($10/mo monthly) directly funds Apple notarization, Sparkle updates, 65-provider
+                  maintenance, and independent Swift/Rust craft — with flat team tiers ($0/seat
+                  overage) when you grow.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Obsidian Architectural Blueprint Plate ("Two Doors, One Engine") */}
+      <section className="bill-blueprint-plate" aria-labelledby="blueprint-heading">
+        <div className="bill-blueprint-plate__copy">
+          <h2 id="blueprint-heading">Two doors into one sovereign Rust engine.</h2>
+          <p>
+            Both <strong>MEOWACC-VS Classic</strong> ($0) and the signed{' '}
+            <strong>MEOWACC Native Mac Cockpit</strong> ($8/mo annual) execute through the exact
+            same <code>HEAV3NS-MICRO</code> runtime. Your <code>.heav3ns</code> workspace history,
+            SHA-256 REWIND snapshots, BROCCOLI behavioral memory, and BYOK provider keys move cleanly
+            between them with zero migration friction.
+          </p>
+          <div className="bill-blueprint-plate__tags">
+            <span className="bill-blueprint-plate__tag">Shared .heav3ns WAL &amp; CAS</span>
+            <span className="bill-blueprint-plate__tag">macOS Seatbelt Sandbox</span>
+            <span className="bill-blueprint-plate__tag">65+ Providers · 0% Markup</span>
+          </div>
+        </div>
+        <figure className="bill-blueprint-plate__media">
+          <img
+            src="/studio/two-doors-architecture-plate.jpg"
+            alt="Obsidian isometric technical blueprint showing Classic ($0) and Native Mac ($8/mo) portals converging into the central HEAV3NS-MICRO Rust core feeding 65+ providers at 0% markup"
+            width={1344}
+            height={756}
+            loading="lazy"
+          />
+        </figure>
+      </section>
+
+      {/* Interactive Team TCO Savings Calculator */}
       <section className="bill-panel" aria-labelledby="tco-heading">
         <div>
-          <span className="bill-eyebrow" style={{ color: 'var(--pink-600)' }}>
-            INTERACTIVE TCO BENCHMARK
-          </span>
-          <h2 id="tco-heading" style={{ fontSize: 24, marginTop: 4 }}>
-            Flat-Org Pricing vs. Legacy Per-Seat AI IDE Contracts
+          <h2 id="tco-heading" style={{ fontFamily: 'var(--font-studio)', fontSize: 24 }}>
+            Compare Craft-Funded &amp; Flat-Org Pricing vs. Legacy Per-Seat IDEs
           </h2>
         </div>
 
@@ -305,7 +409,7 @@ export function PricingPageClient() {
           <div className="bill-slider-row">
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
               {[
-                { seats: 1, label: '1 · Solo' },
+                { seats: 1, label: '1 · Native' },
                 { seats: 5, label: '5 · Seed' },
                 { seats: 15, label: '15 · Studio' },
                 { seats: 50, label: '50 · Scale' },
@@ -348,7 +452,7 @@ export function PricingPageClient() {
                 className="acct-action-btn acct-action-btn--primary"
                 onClick={() => void handleChoosePlan(tcoCalc.plan.tier)}
               >
-                Start {tcoCalc.plan.name} ({formatUsdFromCents(tcoCalc.meowMonthlyCents)}/mo) →
+                Start {tcoCalc.plan.name} ({formatUsdFromCents(tcoCalc.meowMonthlyCents)}/mo) <Icon name="arrow-right" size={14} />
               </button>
               <Link href="/ops/roi" className="acct-action-btn">
                 Open CFO ROI Stress Test
@@ -388,10 +492,7 @@ export function PricingPageClient() {
       {/* Canonical Synced Desktop + FinOps Permission Matrix */}
       <section className="bill-panel" aria-labelledby="matrix-heading">
         <div>
-          <span className="bill-eyebrow" style={{ color: 'var(--pink-600)' }}>
-            LIVE SYNCED PERMISSIONS MATRIX
-          </span>
-          <h2 id="matrix-heading" style={{ fontSize: 22, marginTop: 4 }}>
+          <h2 id="matrix-heading" style={{ fontFamily: 'var(--font-studio)', fontSize: 22 }}>
             Exact MEOWACC &amp; FinOps Capabilities by Tier
           </h2>
         </div>
@@ -401,45 +502,59 @@ export function PricingPageClient() {
             <thead>
               <tr>
                 <th>Capability</th>
-                <th>Solo Maker ($0)</th>
+                <th>Classic ($0)</th>
+                <th className="is-native-col">Native ($8–$10)</th>
                 <th>Small Studio ($39–$49)</th>
                 <th>Enterprise ($249–$299)</th>
               </tr>
             </thead>
             <tbody>
               <tr>
+                <td>Primary Surface</td>
+                <td>MEOWACC-VS (VS Code) + CLI</td>
+                <td className="is-native-col"><strong>Signed Native macOS AppKit Cockpit</strong></td>
+                <td>Native Mac + Team FinOps</td>
+                <td>Org-Wide Native + Governance</td>
+              </tr>
+              <tr>
                 <td>Active Team Seats Included</td>
                 <td className="mono">1 seat</td>
+                <td className="mono is-native-col">1 seat</td>
                 <td className="mono">Up to 15 seats</td>
                 <td className="mono">Up to 250 seats</td>
               </tr>
               <tr>
-                <td>Concurrent MEOWACC Windows</td>
-                <td className="mono">2 windows</td>
-                <td className="mono">6 windows</td>
-                <td className="mono">32 windows</td>
+                <td>Concurrent Native Mac Pods</td>
+                <td className="mono">VS Code + CLI</td>
+                <td className="mono is-native-col">4 Mac Pods</td>
+                <td className="mono">6 Mac Pods / seat</td>
+                <td className="mono">32 Mac Pods / seat</td>
               </tr>
               <tr>
                 <td>Execution Postures</td>
                 <td>Plan, Ask, Accept Edits</td>
+                <td className="is-native-col">+ Auto-Review</td>
                 <td>+ Auto-Review</td>
                 <td>+ Full Access (cap-guarded)</td>
               </tr>
               <tr>
-                <td>Agent Swarm, Specialists &amp; Swarm Radar</td>
+                <td>Agent Swarm, Computer Use &amp; Swarm Radar</td>
                 <td>Single-Agent</td>
-                <td>Included</td>
+                <td className="is-native-col">Included (Legion + GUI)</td>
+                <td>Included + Shared Teams</td>
                 <td>Included + Critical Review</td>
               </tr>
               <tr>
-                <td>BYOK LLM Token Markup</td>
+                <td>BYOK &amp; Personal Subscription Markup</td>
                 <td className="mono">0%</td>
+                <td className="mono is-native-col">0%</td>
                 <td className="mono">0%</td>
                 <td className="mono">0%</td>
               </tr>
               <tr>
                 <td>FinOps Guardrails, Finance Seats &amp; GL OPEX Statements</td>
-                <td>Optional (off by default — zero GL setup)</td>
+                <td>Optional (zero GL setup)</td>
+                <td className="is-native-col">Optional (zero GL setup)</td>
                 <td>Quarterly &amp; Annual SHA-256</td>
                 <td>Multi-Dept GL + Priority SLA</td>
               </tr>
@@ -447,13 +562,13 @@ export function PricingPageClient() {
           </table>
         </div>
         <p style={{ fontSize: 12, color: 'rgba(51, 9, 31, 0.62)', fontFamily: 'var(--font-mono)' }}>
-          Checkout engine mode: {stripeMode === 'live' ? 'Live Stripe Checkout' : 'Interactive Local / Stripe-Ready Checkout'} · Promo codes accepted at checkout (MEOWFOUNDER, STUDIO20, HEAV3NSVIP).
+          Checkout engine mode: {stripeMode === 'live' ? 'Live Stripe Checkout' : 'Interactive Local / Stripe-Ready Checkout'} · Promo codes accepted at checkout (MEOWFOUNDER, NATIVE20, STUDIO20, HEAV3NSVIP).
         </p>
       </section>
 
       {/* FAQ Accordion */}
       <section aria-labelledby="faq-heading">
-        <h2 id="faq-heading" style={{ fontSize: 24, marginBottom: 14 }}>
+        <h2 id="faq-heading" style={{ fontFamily: 'var(--font-studio)', fontSize: 24, marginBottom: 14 }}>
           Pricing &amp; Checkout FAQ
         </h2>
         <div className="bill-faq">
@@ -468,7 +583,9 @@ export function PricingPageClient() {
                   onClick={() => setOpenFaq(expanded ? null : idx)}
                 >
                   <span>{item.question}</span>
-                  <span aria-hidden="true">{expanded ? '−' : '+'}</span>
+                  <span className="bill-faq__chev" aria-hidden="true">
+                    <Icon name="chevron-down" size={16} />
+                  </span>
                 </button>
                 <div className="bill-faq__ans" hidden={!expanded}>
                   {item.answer}
@@ -479,28 +596,31 @@ export function PricingPageClient() {
         </div>
       </section>
 
-      {/* Split Visual CTA (GALXAI Pattern) */}
+      {/* Split Visual CTA */}
       <section className="bill-split-cta" aria-label="Start workspace onboarding">
         <div className="bill-split-cta__copy">
-          <span className="bill-eyebrow">WHENEVER YOU&apos;RE READY</span>
-          <h2 style={{ fontSize: 'clamp(22px, 3vw, 32px)', marginTop: 6, color: 'var(--ivory)' }}>
-            Start free on Solo ($0/mo) and scale on one flat org ledger.
+          <h2 style={{ fontFamily: 'var(--font-studio)', fontSize: 'clamp(22px, 3vw, 32px)', color: 'var(--ivory)', lineHeight: 1.1 }}>
+            Start free in VS Code Classic, or step up to the Native Mac cockpit for $8/mo.
           </h2>
-          <p style={{ fontSize: 14.5, lineHeight: 1.6, opacity: 0.8, marginTop: 10 }}>
-            Complete the 3-stage onboarding in under two minutes—zero credit card on Solo, zero
-            BYOK markup, and instant permission sync to MEOWACC.
+          <p style={{ fontSize: 14.5, lineHeight: 1.6, opacity: 0.82, marginTop: 10 }}>
+            Both doors run the exact same HEAV3NS-MICRO Rust engine with 0% BYOK markup — switch
+            between Classic, Native, and flat-org Studio anytime with zero lock-in.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
             <button
               type="button"
               className="acct-action-btn acct-action-btn--primary"
+              onClick={() => void handleChoosePlan('native')}
+            >
+              Get Native Mac ($8/mo) <Icon name="arrow-right" size={14} />
+            </button>
+            <button
+              type="button"
+              className="acct-action-btn"
               onClick={() => void handleChoosePlan('solo')}
             >
-              Start Free on Solo ($0/mo) →
+              Start Free Classic ($0)
             </button>
-            <Link href="/harnesses" className="acct-action-btn">
-              Explore Coding Harnesses
-            </Link>
           </div>
         </div>
         <div className="bill-split-cta__media">

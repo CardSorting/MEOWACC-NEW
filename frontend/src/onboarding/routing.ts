@@ -34,9 +34,18 @@ export const ENTITLED_SUBSCRIPTION_STATUSES = new Set([
 export const DEFAULT_ARCHETYPES: WorkspaceArchetypePreset[] = [
   {
     id: 'solo_hacker',
-    label: 'Solo Maker',
-    tagline: 'Personal shipping desk with 0% BYOK markup — FinOps & spend caps optional.',
+    label: 'Classic Maker (VS Code)',
+    tagline: 'Free forever in MEOWACC-VS & CLI with 0% BYOK markup — zero FinOps setup.',
     recommended_tier: 'solo',
+    default_cost_center: 'PERSONAL',
+    default_monthly_budget_usd: 0,
+    default_department: 'Personal Engineering',
+  },
+  {
+    id: 'native_pilot',
+    label: 'Native Mac Pilot',
+    tagline: 'Signed Swift/AppKit cockpit ($8/mo annual), 4 Mac Pods, Agent Swarm & Computer Use.',
+    recommended_tier: 'native',
     default_cost_center: 'PERSONAL',
     default_monthly_budget_usd: 0,
     default_department: 'Personal Engineering',
@@ -122,8 +131,9 @@ export function normalizePlanParam(
   fallback: AccountTier = 'solo',
 ): AccountTier {
   const clean = (raw ?? '').trim().toLowerCase();
-  if (clean === 'solo' || clean === 'free' || clean === 'starter') return 'solo';
-  if (clean === 'studio' || clean === 'team' || clean === 'pro') return 'studio';
+  if (clean === 'solo' || clean === 'classic' || clean === 'vscode' || clean === 'free' || clean === 'starter') return 'solo';
+  if (clean === 'native' || clean === 'mac' || clean === 'cockpit' || clean === 'pro' || clean === 'plus') return 'native';
+  if (clean === 'studio' || clean === 'team') return 'studio';
   if (clean === 'enterprise' || clean === 'org' || clean === 'scale') return 'enterprise';
   return fallback;
 }

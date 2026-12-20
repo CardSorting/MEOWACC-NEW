@@ -175,11 +175,14 @@ export function CloseAndInstall() {
         </div>
 
         <div className="install__links">
+          <a href="/pricing">
+            Native Mac ($8/mo annual) · Free Classic in VS Code ($0) <Icon name="arrow-up-right" size={14} />
+          </a>
           <a href={releasePageUrl(release.tag)} rel="noopener">
             Release notes &amp; all assets <Icon name="arrow-up-right" size={14} />
           </a>
           <span>
-            <Icon name="shield" size={16} /> Signed · Notarized · Stapled
+            <Icon name="shield" size={16} /> Signed · Notarized · Stapled · 0% BYOK Markup
           </span>
         </div>
       </div>

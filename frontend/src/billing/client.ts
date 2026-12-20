@@ -45,10 +45,12 @@ export function tierOrder(tier?: AccountTier | null): number {
   switch (tier) {
     case 'solo':
       return 0;
-    case 'studio':
+    case 'native':
       return 1;
-    case 'enterprise':
+    case 'studio':
       return 2;
+    case 'enterprise':
+      return 3;
     default:
       return 0;
   }
@@ -68,27 +70,27 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
   {
     tier: 'solo',
     code: 'solo',
-    name: 'Solo Maker',
-    tagline: 'Start free with zero card required — 0% BYOK token markup forever.',
+    name: 'Classic',
+    tagline: 'MEOWACC-VS for VS Code & CLI — free forever on your own computer.',
     monthly_price_cents: 0,
     annual_monthly_price_cents: 0,
     annual_total_cents: 0,
     annual_savings_cents: 0,
     byok_markup_bps: 0,
-    comparison_label: 'vs Cursor Pro ($20/mo) & Copilot Pro ($19/mo)',
-    badge: null,
+    comparison_label: 'vs Restricted AI IDE trials — zero card, zero lock-in',
+    badge: 'FREE FOREVER',
     highlighted: false,
     self_serve: true,
-    cta_label: 'Start Free ($0/mo)',
+    cta_label: 'Start Free Classic ($0)',
     features: [
-      '1 active seat & 2 concurrent MEOWACC workspaces',
-      '0% markup on OpenAI, Anthropic, and Gemini BYOK keys',
-      'Plan, Ask & Accept-Edits execution postures with Turn Undo',
-      'Personal Usage & Insights — FinOps observability & alerts optional (zero GL setup)',
+      'MEOWACC-VS extension (LUMI sidebar + 11-tab Sovereign Studio) & CLI',
+      'Built-in free models + 0% markup on 65+ BYOK keys & your own subscriptions',
+      'Full HEAV3NS-MICRO Rust engine: REWIND checkpoints, SPIDER & BROCCOLI',
+      'Plan, Ask & Accept-Edits postures — zero GL or FinOps setup required',
     ],
     native_permissions: {
       tier: 'solo',
-      tier_label: 'Solo Maker',
+      tier_label: 'Classic',
       seat_limit: 1,
       max_concurrent_workspaces: 2,
       allowed_postures: ['plan', 'ask', 'accept_edits'],
@@ -105,25 +107,64 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
     },
   },
   {
+    tier: 'native',
+    code: 'native',
+    name: 'Native',
+    tagline: 'The signed Swift/AppKit macOS cockpit — craft-funded with 0% token markup.',
+    monthly_price_cents: 1000,
+    annual_monthly_price_cents: 800,
+    annual_total_cents: 9600,
+    annual_savings_cents: 2400,
+    byok_markup_bps: 0,
+    comparison_label: 'vs Cursor Pro ($20/mo) & Capy Lite ($20/mo) — save 50–60%',
+    badge: 'MOST POPULAR',
+    highlighted: true,
+    self_serve: true,
+    cta_label: 'Get Native Mac ($8/mo)',
+    features: [
+      'Signed, notarized macOS Swift/AppKit cockpit (MEOWACC) + Sparkle auto-updates',
+      'Up to 4 concurrent native Mac Pods — zero Electron overhead',
+      'Agent Swarm (Legion), Auto-Review posture & Double-Wrapped Computer Use',
+      'Pro Desk live rankings + funds Apple notarization & 65-provider maintenance',
+    ],
+    native_permissions: {
+      tier: 'native',
+      tier_label: 'Native',
+      seat_limit: 1,
+      max_concurrent_workspaces: 4,
+      allowed_postures: ['plan', 'ask', 'accept_edits', 'auto_review'],
+      agent_swarm_enabled: true,
+      specialist_teams_enabled: true,
+      critical_review_enabled: false,
+      swarm_radar_enabled: true,
+      pro_desk_rankings: true,
+      can_manage_seats: true,
+      can_manage_budgets: true,
+      can_view_statements: true,
+      can_rotate_desk_key: true,
+      org_guardrails_enforced: false,
+    },
+  },
+  {
     tier: 'studio',
     code: 'studio',
     name: 'Small Studio',
-    tagline: 'Flat team pricing for up to 15 seats — unlock Agent Swarm & FinOps.',
+    tagline: 'One flat org license for up to 15 seats — includes Native Mac for everyone.',
     monthly_price_cents: 4900,
     annual_monthly_price_cents: 3900,
     annual_total_cents: 46800,
     annual_savings_cents: 12000,
     byok_markup_bps: 0,
     comparison_label: 'vs Per-Seat AI IDE Teams ($39/seat/mo = $585/mo for 15 seats)',
-    badge: 'MOST POPULAR',
-    highlighted: true,
+    badge: 'FLAT TEAM',
+    highlighted: false,
     self_serve: true,
     cta_label: 'Upgrade to Small Studio',
     features: [
-      'Up to 15 team seats & 6 concurrent workspaces ($2.60/seat/mo at capacity)',
-      'Agent Swarm, Specialist Teams, Swarm Radar & Auto-Review posture',
-      'Pro Desk brokered model rankings & Org Cost Analyzer',
-      'Advisory spend alerts, idle-seat reclamation & SHA-256 quarterly GL statements',
+      'Up to 15 seats ($2.60/seat/mo at capacity) & 6 concurrent Mac windows',
+      'Shared Specialist Teams, Swarm Radar & Org Cost Analyzer',
+      '0% BYOK markup across all 65+ providers & team subscriptions',
+      'Advisory spend alerts, idle-seat reclaim & SHA-256 quarterly GL statements',
     ],
     native_permissions: {
       tier: 'studio',
@@ -147,7 +188,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
     tier: 'enterprise',
     code: 'enterprise',
     name: 'Enterprise',
-    tagline: 'Flat org-wide license for up to 250 seats—zero per-seat tax or sales lock-in.',
+    tagline: 'Flat org-wide license for up to 250 seats — zero per-seat tax or sales lock-in.',
     monthly_price_cents: 29900,
     annual_monthly_price_cents: 24900,
     annual_total_cents: 298800,
@@ -159,7 +200,7 @@ export const FALLBACK_BILLING_PLANS: BillingPlanCatalogItem[] = [
     self_serve: true,
     cta_label: 'Launch Enterprise',
     features: [
-      'Up to 250 team seats & 32 concurrent workspaces ($1.00/seat/mo at capacity)',
+      'Up to 250 seats ($1.00/seat/mo at capacity) & 32 concurrent Mac workspaces',
       'All 5 execution postures including Full Access + Critical Review',
       'Read-only Finance auditor seats & multi-department GL cost centers',
       'Cryptographically signed annual/quarterly accounting packets & priority SLA',

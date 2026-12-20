@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum AccountTier {
     Solo,
+    Native,
     Studio,
     Enterprise,
 }
@@ -16,7 +17,7 @@ pub enum AccountTier {
 impl AccountTier {
     pub fn default_seat_limit(self) -> usize {
         match self {
-            Self::Solo => 1,
+            Self::Solo | Self::Native => 1,
             Self::Studio => 15,
             Self::Enterprise => 250,
         }
@@ -24,13 +25,14 @@ impl AccountTier {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Solo => "Solo Maker",
+            Self::Solo => "Classic",
+            Self::Native => "Native",
             Self::Studio => "Small Studio",
             Self::Enterprise => "Enterprise",
         }
     }
 
-    /// FinOps budgets, GL cost centers, and accounting packets are opt-in (optional) on Solo,
+    /// FinOps budgets, GL cost centers, and accounting packets are opt-in (optional) on Classic and Native,
     /// and enabled by default on multi-seat Studio and Enterprise tiers.
     pub fn finops_enabled_by_default(self) -> bool {
         matches!(self, Self::Studio | Self::Enterprise)
@@ -38,14 +40,14 @@ impl AccountTier {
 
     pub fn default_cost_center_code(self) -> &'static str {
         match self {
-            Self::Solo => "PERSONAL",
+            Self::Solo | Self::Native => "PERSONAL",
             Self::Studio | Self::Enterprise => "R&D-6240",
         }
     }
 
     pub fn default_accounting_category(self) -> &'static str {
         match self {
-            Self::Solo => "Personal Development (Optional FinOps)",
+            Self::Solo | Self::Native => "Personal Development (Optional FinOps)",
             Self::Studio | Self::Enterprise => "R&D Software Compute — OPEX",
         }
     }
@@ -61,6 +63,7 @@ impl AccountTier {
     ) -> NativeClientPermissions {
         let max_concurrent_workspaces = match self {
             Self::Solo => 2,
+            Self::Native => 4,
             Self::Studio => 6,
             Self::Enterprise => 32,
         };
@@ -72,7 +75,7 @@ impl AccountTier {
                     "ask".to_string(),
                     "accept_edits".to_string(),
                 ],
-                Self::Studio => vec![
+                Self::Native | Self::Studio => vec![
                     "plan".to_string(),
                     "ask".to_string(),
                     "accept_edits".to_string(),
@@ -89,11 +92,13 @@ impl AccountTier {
         };
 
         let is_finance = role == SeatRole::Finance;
-        let agent_swarm_enabled = !is_finance && matches!(self, Self::Studio | Self::Enterprise);
+        let agent_swarm_enabled =
+            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
         let specialist_teams_enabled =
-            !is_finance && matches!(self, Self::Studio | Self::Enterprise);
+            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
         let critical_review_enabled = !is_finance && matches!(self, Self::Enterprise);
-        let swarm_radar_enabled = !is_finance && matches!(self, Self::Studio | Self::Enterprise);
+        let swarm_radar_enabled =
+            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
 
         NativeClientPermissions {
             tier: self,

@@ -171,10 +171,12 @@ export function OnboardingClient({
         if (st.archetypes?.length) setArchetypes(st.archetypes);
         setWorkspaceName((prev) => prev || st.org_name);
         const serverFinops =
-          typeof st.finops_enabled === 'boolean' ? st.finops_enabled : st.plan_tier !== 'solo';
+          typeof st.finops_enabled === 'boolean'
+            ? st.finops_enabled
+            : st.plan_tier !== 'solo' && st.plan_tier !== 'native';
         setFinopsEnabled(serverFinops);
-        if (st.plan_tier === 'solo') {
-          setArchetypeId(st.archetype || 'solo_hacker');
+        if (st.plan_tier === 'solo' || st.plan_tier === 'native') {
+          setArchetypeId(st.archetype || (st.plan_tier === 'native' ? 'native_pilot' : 'solo_hacker'));
           if (serverFinops) {
             setCostCenterCode((prev) => prev || (st.cost_center_code !== 'PERSONAL' ? st.cost_center_code : 'GL-6420-SOLO'));
             setMonthlyBudget((prev) => prev || (st.monthly_budget_usd > 0 ? String(Math.round(st.monthly_budget_usd)) : '150'));
@@ -255,7 +257,7 @@ export function OnboardingClient({
   const effectiveTier: AccountTier =
     statusData?.plan_tier ??
     (activeStep === 2 ? normalizePlanParam(initialPlan, 'solo') : 'solo');
-  const isSoloTier = effectiveTier === 'solo';
+  const isSoloTier = effectiveTier === 'solo' || effectiveTier === 'native';
   const effectiveSeatLimit =
     statusData?.seat_limit ??
     (effectiveTier === 'enterprise' ? 250 : effectiveTier === 'studio' ? 15 : 1);

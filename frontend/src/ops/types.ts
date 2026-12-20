@@ -4,7 +4,7 @@
  * Guarantees, and Quarterly/Annual Accounting Statements. Mirrors `src/domain/orgs.rs`.
  */
 
-export type AccountTier = 'solo' | 'studio' | 'enterprise';
+export type AccountTier = 'solo' | 'native' | 'studio' | 'enterprise';
 export type SeatRole = 'owner' | 'finance' | 'lead' | 'engineer';
 export type SeatStatus = 'active' | 'invited' | 'idle' | 'suspended';
 export type AccountingPeriod = 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'FY';
@@ -172,7 +172,7 @@ export interface DemoWorkspaceSeed {
 export const DEMO_WORKSPACES: Record<AccountTier, DemoWorkspaceSeed> = {
   solo: {
     id: 'solo',
-    label: 'Solo Maker',
+    label: 'Classic (VS Code)',
     org: {
       org_id: 'demo_solo_01',
       name: 'Kestrel Indie Studio',
@@ -237,8 +237,80 @@ export const DEMO_WORKSPACES: Record<AccountTier, DemoWorkspaceSeed> = {
         org_id: 'demo_solo_01',
         action: 'org_created',
         actor: 'alex-founder',
-        detail: 'Provisioned Kestrel Indie Studio (Solo Maker, Schedule C GL SCH-C-6240, $150/mo)',
+        detail: 'Provisioned Kestrel Indie Studio (Classic, Schedule C GL SCH-C-6240, $150/mo)',
         created_at: '2026-01-12T15:04:00Z',
+      },
+    ],
+  },
+  native: {
+    id: 'native',
+    label: 'Native Mac ($8/mo)',
+    org: {
+      org_id: 'demo_native_01',
+      name: 'Kestrel Native Cockpit',
+      tier: 'native',
+      cost_center_code: 'PERSONAL',
+      accounting_category: 'Personal Development (Optional FinOps)',
+      monthly_budget_usd: 200,
+      seat_limit: 1,
+      created_at: '2026-02-01T00:00:00Z',
+    },
+    seats: [
+      {
+        seat_id: 'seat_native_1',
+        display_handle: 'alex-founder',
+        role: 'owner',
+        department: 'Personal Engineering',
+        status: 'active',
+        turns: 1640,
+        verified_ship_rate: 0.946,
+        metered_usd: 242.0,
+        monthly_budget_cap_usd: 200,
+        budget_utilization_pct: 40.3,
+        cap_breached: false,
+        reclamation_recommended: false,
+      },
+    ],
+    quarterHistory: [
+      { period: 'Q1', shipRate: 0.82, costPerShipped: 0.36, verifiedLines: 44100, meteredUsd: 310 },
+      { period: 'Q2', shipRate: 0.88, costPerShipped: 0.28, verifiedLines: 52800, meteredUsd: 278 },
+      { period: 'Q3', shipRate: 0.92, costPerShipped: 0.24, verifiedLines: 61200, meteredUsd: 256 },
+      { period: 'Q4', shipRate: 0.946, costPerShipped: 0.21, verifiedLines: 68400, meteredUsd: 242 },
+    ],
+    providerLinesBase: [
+      {
+        provider: 'anthropic',
+        billing_mode: 'metered',
+        gl_classification: 'Variable API OPEX (GL 6240)',
+        turns: 1020,
+        verified_shipped_turns: 974,
+        metered_usd: 242.0,
+        productive_usd: 229.6,
+        failure_waste_usd: 12.4,
+        total_tokens: 14_820_000,
+        cached_tokens: 12_597_000,
+      },
+      {
+        provider: 'ollama',
+        billing_mode: 'local_no_bill',
+        gl_classification: 'Local Hardware ($0 Variable OPEX)',
+        turns: 620,
+        verified_shipped_turns: 577,
+        metered_usd: 0,
+        productive_usd: 0,
+        failure_waste_usd: 0,
+        total_tokens: 7_450_000,
+        cached_tokens: 5_960_000,
+      },
+    ],
+    auditSeed: [
+      {
+        id: 'aud_n1',
+        org_id: 'demo_native_01',
+        action: 'billing.plan.upgraded',
+        actor: 'alex-founder',
+        detail: 'Activated Native Mac Cockpit ($8/mo annual · 4 Pods · Agent Swarm & Computer Use)',
+        created_at: '2026-02-01T10:15:00Z',
       },
     ],
   },

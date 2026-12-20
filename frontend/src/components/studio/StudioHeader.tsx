@@ -142,7 +142,7 @@ interface HeaderUserSummary {
   initial: string;
   email: string;
   workspaceName: string | null;
-  tier: 'solo' | 'studio' | 'enterprise' | null;
+  tier: 'solo' | 'native' | 'studio' | 'enterprise' | null;
   tierLabel: string | null;
   finopsEnabled: boolean;
   needsTierActivation: boolean;
@@ -151,7 +151,8 @@ interface HeaderUserSummary {
 function formatTierLabel(raw?: string | null): string | null {
   if (!raw) return null;
   const lower = raw.trim().toLowerCase();
-  if (lower === 'solo') return 'Solo';
+  if (lower === 'solo') return 'Classic';
+  if (lower === 'native') return 'Native';
   if (lower === 'studio') return 'Studio';
   if (lower === 'enterprise') return 'Enterprise';
   return null;
@@ -173,7 +174,7 @@ function extractHeaderUser(data: Partial<AuthSessionState> | null): HeaderUserSu
   const finopsEnabled =
     typeof activeWs?.finops_enabled === 'boolean'
       ? activeWs.finops_enabled
-      : tier !== 'solo';
+      : tier !== 'solo' && tier !== 'native';
   return {
     displayName,
     shortName,

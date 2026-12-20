@@ -106,7 +106,8 @@ function extractDeviceCode(returnTo: string): string | null {
 }
 
 const PLAN_LABELS: Record<AccountTier, string> = {
-  solo: 'Solo Maker ($0/mo)',
+  solo: 'Classic · MEOWACC-VS ($0)',
+  native: 'Native Mac ($8/mo annual · $10/mo)',
   studio: 'Small Studio',
   enterprise: 'Enterprise',
 };
@@ -191,7 +192,7 @@ export function AuthPageClient() {
       setTab('signup');
     }
     const reqPlan = (params.get('plan') ?? '').trim().toLowerCase();
-    if (reqPlan === 'solo' || reqPlan === 'studio' || reqPlan === 'enterprise') {
+    if (reqPlan === 'solo' || reqPlan === 'native' || reqPlan === 'studio' || reqPlan === 'enterprise') {
       setTier(reqPlan);
       setHasExplicitPlan(true);
     }

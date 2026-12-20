@@ -466,10 +466,11 @@ impl StudioService {
         Ok(ctx)
     }
 
-    /// Enforces per-tier sliding-window MCP rate limits (`Solo`=60, `Studio`=300, `Enterprise`=1200 req/min).
+    /// Enforces per-tier sliding-window MCP rate limits (`Solo`=60, `Native`=180, `Studio`=300, `Enterprise`=1200 req/min).
     /// Returns `(allowed, remaining, retry_after_secs)`.
     pub fn check_mcp_rate_limit(&self, ctx: &McpAuthContext) -> (bool, usize, u64) {
         static SOLO_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
+        static NATIVE_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
         static STUDIO_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
         static ENT_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
         let limiter = match ctx.tier {
@@ -477,6 +478,12 @@ impl StudioService {
                 SlidingWindowRateLimiter::new(
                     StdDuration::from_secs(60),
                     McpTierLimits::for_tier(AccountTier::Solo).requests_per_minute as usize,
+                )
+            }),
+            AccountTier::Native => NATIVE_LIM.get_or_init(|| {
+                SlidingWindowRateLimiter::new(
+                    StdDuration::from_secs(60),
+                    McpTierLimits::for_tier(AccountTier::Native).requests_per_minute as usize,
                 )
             }),
             AccountTier::Studio => STUDIO_LIM.get_or_init(|| {

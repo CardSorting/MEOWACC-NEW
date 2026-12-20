@@ -85,6 +85,8 @@ export function TierSelectionPanel({
     saveOnboardingPromo(clean);
     if (clean === 'STUDIO20') {
       setSelectedTier('studio');
+    } else if (clean === 'NATIVE20') {
+      setSelectedTier('native');
     }
   };
 
@@ -138,7 +140,7 @@ export function TierSelectionPanel({
         <div className="bill-banner bill-banner--info" role="status">
           <span>
             Checkout was canceled before charging. Choose a paid plan again or start immediately on
-            Solo Maker ($0/mo — no card required).
+            Classic ($0 forever in MEOWACC-VS — no card required).
           </span>
         </div>
       )}
@@ -189,7 +191,7 @@ export function TierSelectionPanel({
           <input
             type="text"
             className="bill-input"
-            placeholder="MEOWFOUNDER · STUDIO20"
+            placeholder="MEOWFOUNDER · NATIVE20 · STUDIO20"
             value={promoCode}
             onChange={(e) => setPromoCode(e.target.value)}
             aria-label="Onboarding promo code"
@@ -287,7 +289,7 @@ export function TierSelectionPanel({
                   <span className="bill-spec-pill">Critical Review</span>
                 )}
                 <span className="bill-spec-pill">
-                  {plan.tier === 'solo' ? 'FinOps optional' : 'Team FinOps & GL'}
+                  {plan.tier === 'solo' || plan.tier === 'native' ? 'FinOps optional' : 'Team FinOps & GL'}
                 </span>
                 <span className="bill-spec-pill">0% BYOK markup</span>
               </div>

@@ -67,6 +67,14 @@ pub fn read_billing_portal_config_id() -> Option<String> {
 pub fn resolve_price_id_from_env(tier: AccountTier, interval: BillingInterval) -> Option<String> {
     match (tier, interval) {
         (AccountTier::Solo, _) => None,
+        (AccountTier::Native, BillingInterval::Monthly) => read_nonempty_env(&[
+            "MEOWACC_STRIPE_PRICE_NATIVE_MONTHLY",
+            "STRIPE_PRICE_NATIVE_MONTHLY",
+        ]),
+        (AccountTier::Native, BillingInterval::Annual) => read_nonempty_env(&[
+            "MEOWACC_STRIPE_PRICE_NATIVE_ANNUAL",
+            "STRIPE_PRICE_NATIVE_ANNUAL",
+        ]),
         (AccountTier::Studio, BillingInterval::Monthly) => read_nonempty_env(&[
             "MEOWACC_STRIPE_PRICE_STUDIO_MONTHLY",
             "STRIPE_PRICE_STUDIO_MONTHLY",
@@ -91,7 +99,11 @@ pub fn resolve_tier_from_price_id_env(price_id: &str) -> Option<(AccountTier, Bi
     if clean.is_empty() {
         return None;
     }
-    for tier in [AccountTier::Studio, AccountTier::Enterprise] {
+    for tier in [
+        AccountTier::Native,
+        AccountTier::Studio,
+        AccountTier::Enterprise,
+    ] {
         for interval in [BillingInterval::Monthly, BillingInterval::Annual] {
             if resolve_price_id_from_env(tier, interval).as_deref() == Some(clean) {
                 return Some((tier, interval));
@@ -112,6 +124,14 @@ pub fn stripe_readiness_view() -> StripeReadinessView {
         None => "simulated".to_string(),
     };
     let mut prices_configured = BTreeMap::new();
+    prices_configured.insert(
+        "native_monthly".to_string(),
+        resolve_price_id_from_env(AccountTier::Native, BillingInterval::Monthly).is_some(),
+    );
+    prices_configured.insert(
+        "native_annual".to_string(),
+        resolve_price_id_from_env(AccountTier::Native, BillingInterval::Annual).is_some(),
+    );
     prices_configured.insert(
         "studio_monthly".to_string(),
         resolve_price_id_from_env(AccountTier::Studio, BillingInterval::Monthly).is_some(),

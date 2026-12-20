@@ -65,7 +65,7 @@ export function AccountBillingClient() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const reqPlan = (params.get('plan') ?? '').trim().toLowerCase();
-    if (reqPlan === 'solo' || reqPlan === 'studio' || reqPlan === 'enterprise') {
+    if (reqPlan === 'solo' || reqPlan === 'native' || reqPlan === 'studio' || reqPlan === 'enterprise') {
       setRequestedTier(reqPlan);
     }
     const reqInterval = (params.get('interval') ?? params.get('billing') ?? '').trim().toLowerCase();
@@ -367,10 +367,12 @@ export function AccountBillingClient() {
                   {summary
                     ? summary.plan.name
                     : activeTier === 'solo'
-                      ? 'Solo Maker'
-                      : activeTier === 'enterprise'
-                        ? 'Enterprise'
-                        : 'Small Studio'}
+                      ? 'Classic'
+                      : activeTier === 'native'
+                        ? 'Native'
+                        : activeTier === 'enterprise'
+                          ? 'Enterprise'
+                          : 'Small Studio'}
                 </h1>
                 <p>
                   {summary ? (

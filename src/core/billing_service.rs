@@ -355,7 +355,7 @@ impl StudioService {
                 org.monthly_budget_usd = match target_tier {
                     AccountTier::Studio => 1_200.0,
                     AccountTier::Enterprise => 12_000.0,
-                    AccountTier::Solo => 0.0,
+                    AccountTier::Solo | AccountTier::Native => 0.0,
                 };
             }
         }

@@ -521,6 +521,7 @@ async fn client_switch_workspace_handler(
 async fn list_tiers_handler() -> impl IntoResponse {
     let tiers = [
         AccountTier::Solo.native_permissions(SeatRole::Owner, false),
+        AccountTier::Native.native_permissions(SeatRole::Owner, false),
         AccountTier::Studio.native_permissions(SeatRole::Owner, false),
         AccountTier::Enterprise.native_permissions(SeatRole::Owner, false),
     ];

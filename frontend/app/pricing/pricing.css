@@ -9,68 +9,125 @@
   color: var(--plum-900);
 }
 
+.bill-shell ::selection {
+  background: rgba(255, 45, 141, 0.18);
+  color: var(--plum-900);
+}
+
+.bill-shell :is(button, a, input):focus-visible {
+  outline: 2px solid var(--pink-500);
+  outline-offset: 2px;
+}
+
 .bill-main {
   flex: 1;
   width: 100%;
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: clamp(24px, 3.6vw, 48px) var(--page-pad) clamp(56px, 7vw, 96px);
+  padding: clamp(28px, 3.8vw, 52px) var(--page-pad) clamp(64px, 8vw, 108px);
   display: flex;
   flex-direction: column;
-  gap: clamp(28px, 4vw, 48px);
+  gap: clamp(32px, 4.4vw, 56px);
 }
 
 .bill-hero {
-  background: var(--ink);
+  background:
+    radial-gradient(64% 90% at 88% 12%, rgba(40, 73, 188, 0.28), transparent 68%),
+    radial-gradient(48% 64% at 14% 100%, rgba(255, 45, 141, 0.14), transparent 72%),
+    var(--ink);
   color: var(--ivory);
-  border-radius: var(--radius-panel);
-  padding: clamp(24px, 4vw, 44px);
+  border-radius: 24px;
+  padding: clamp(28px, 4.2vw, 48px);
   border: 1px solid rgba(169, 185, 255, 0.18);
-  box-shadow: 0 24px 56px -28px rgba(5, 6, 10, 0.55);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: clamp(24px, 3.6vw, 44px);
+}
+
+@media (max-width: 960px) {
+  .bill-hero {
+    grid-template-columns: 1fr;
+  }
 }
 
 .bill-hero__copy {
-  max-width: 720px;
+  max-width: 620px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.bill-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--pink-400, #ff7eb6);
+  gap: 16px;
 }
 
 .bill-hero h1 {
   font-family: var(--font-studio);
   font-weight: 700;
-  font-size: clamp(28px, 4.2vw, 48px);
-  line-height: 1.06;
+  font-size: clamp(30px, 4.2vw, 50px);
+  line-height: 1.04;
   letter-spacing: -0.025em;
   color: var(--ivory);
+  text-wrap: balance;
 }
 
 .bill-hero p {
-  font-size: clamp(14px, 1.4vw, 16px);
-  line-height: 1.6;
-  color: rgba(247, 245, 255, 0.8);
+  font-size: clamp(14.5px, 1.35vw, 16.5px);
+  line-height: 1.62;
+  color: rgba(247, 250, 255, 0.82);
+  max-width: 58ch;
+}
+
+.bill-hero__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.bill-hero__caption {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: rgba(169, 185, 255, 0.78);
+  letter-spacing: 0.02em;
+}
+
+.bill-hero__still-wrap {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bill-hero__still-frame {
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(247, 250, 255, 0.14);
+  background: #0c0e16;
+  aspect-ratio: 16 / 9;
+}
+
+.bill-hero__still-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bill-hero__still-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(247, 250, 255, 0.68);
 }
 
 .bill-interval-toggle {
   display: inline-flex;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(247, 250, 255, 0.08);
+  border: 1px solid rgba(247, 250, 255, 0.18);
   gap: 4px;
 }
 
@@ -84,12 +141,15 @@
   background: transparent;
   color: inherit;
   font-family: var(--font-studio);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
-  padding: 8px 16px;
+  padding: 9px 18px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease, transform 0.15s ease;
 }
 
 .bill-interval-btn[aria-pressed='true'] {
@@ -97,34 +157,292 @@
   color: #fff;
 }
 
-/* Tier Cards Grid */
-.bill-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+.bill-save-chip {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
 }
 
-@media (max-width: 960px) {
+.bill-interval-btn[aria-pressed='false'] .bill-save-chip {
+  background: rgba(255, 45, 141, 0.22);
+  color: #ff9ad0;
+}
+
+/* Tier Cards Grid (4-Tier Classic -> Native -> Studio -> Enterprise) */
+.bill-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+
+@media (max-width: 1180px) {
+  .bill-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
   .bill-grid {
     grid-template-columns: 1fr;
   }
 }
 
-.bill-card {
+/* Asymmetric Editorial Spread: "What You Pay For" (Craft-Funded Silicon) */
+.bill-editorial-spread {
   background: #fff;
   border-radius: 20px;
   border: 1px solid rgba(51, 9, 31, 0.14);
-  padding: 24px;
+  padding: clamp(22px, 3.2vw, 36px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: clamp(24px, 3.6vw, 44px);
+  align-items: center;
+}
+
+@media (max-width: 920px) {
+  .bill-editorial-spread {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bill-editorial-spread__media {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bill-editorial-spread__frame {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(51, 9, 31, 0.12);
+  aspect-ratio: 16 / 9;
+  background: #ede6dc;
+}
+
+.bill-editorial-spread__frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bill-editorial-spread__caption {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: rgba(51, 9, 31, 0.66);
+}
+
+.bill-editorial-spread__rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.bill-truth-row {
+  padding: 18px 0;
+  border-bottom: 1px solid rgba(51, 9, 31, 0.11);
+  display: grid;
+  grid-template-columns: minmax(112px, auto) minmax(0, 1fr);
+  gap: 14px;
+  align-items: baseline;
+}
+
+.bill-truth-row:first-child {
+  padding-top: 4px;
+}
+
+.bill-truth-row:last-child {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+@media (max-width: 520px) {
+  .bill-truth-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+.bill-truth-row__metric {
+  font-family: var(--font-studio);
+  font-size: clamp(22px, 2.3vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--pink-600);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.bill-truth-row__metric--ultra {
+  color: #2849bc;
+}
+
+.bill-truth-row__title {
+  font-family: var(--font-studio);
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--plum-900);
+  margin: 0;
+}
+
+.bill-truth-row__body {
+  font-size: 13.5px;
+  line-height: 1.56;
+  color: rgba(51, 9, 31, 0.76);
+  margin-top: 4px;
+}
+
+/* Dark Architectural Blueprint Plate (Two Doors, One Engine) */
+.bill-blueprint-plate {
+  background: var(--ink);
+  color: var(--ivory);
+  border-radius: 20px;
+  border: 1px solid rgba(169, 185, 255, 0.18);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
+}
+
+@media (max-width: 960px) {
+  .bill-blueprint-plate {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bill-blueprint-plate__copy {
+  padding: clamp(24px, 3.4vw, 40px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bill-blueprint-plate__copy h2 {
+  font-family: var(--font-studio);
+  font-size: clamp(22px, 2.6vw, 30px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ivory);
+  text-wrap: balance;
+}
+
+.bill-blueprint-plate__copy p {
+  font-size: 14px;
+  line-height: 1.62;
+  color: rgba(247, 250, 255, 0.78);
+}
+
+.bill-blueprint-plate__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.bill-blueprint-plate__tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(169, 185, 255, 0.24);
+  background: rgba(169, 185, 255, 0.08);
+  color: #cdd8ff;
+}
+
+.bill-blueprint-plate__media {
+  margin: 0;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #05060a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bill-blueprint-plate__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* Single-elevation cards (Border on standard, Lift on Featured Native) */
+.bill-card {
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid rgba(51, 9, 31, 0.16);
+  padding: 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 20px;
-  box-shadow: 0 12px 32px -20px rgba(51, 9, 31, 0.18);
+  transition: border-color 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bill-card:hover {
+  border-color: rgba(51, 9, 31, 0.32);
+}
+
+.bill-card--classic {
+  border-color: rgba(40, 73, 188, 0.28);
+}
+
+.bill-card--classic:hover {
+  border-color: rgba(40, 73, 188, 0.55);
 }
 
 .bill-card--featured {
   border: 2px solid var(--pink-500);
-  box-shadow: 0 22px 48px -24px rgba(235, 38, 130, 0.32);
+  box-shadow: 0 24px 52px -28px rgba(239, 21, 108, 0.38);
+}
+
+.bill-card--featured:hover {
+  border-color: var(--pink-600);
+  transform: translateY(-2px);
+}
+
+.bill-badge--ultra {
+  background: rgba(40, 73, 188, 0.12);
+  color: #1f3da3;
+}
+
+.bill-table th.is-native-col,
+.bill-table td.is-native-col {
+  background: rgba(255, 45, 141, 0.045);
+  color: var(--plum-900);
+}
+
+.bill-table th.is-native-col {
+  color: var(--pink-600);
+  font-weight: 800;
+}
+
+.bill-faq__chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(51, 9, 31, 0.58);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s ease;
+  flex-shrink: 0;
+}
+
+.bill-faq__btn[aria-expanded='true'] .bill-faq__chev {
+  transform: rotate(180deg);
+  color: var(--pink-600);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bill-card,
+  .bill-cta,
+  .bill-interval-btn,
+  .bill-faq__chev {
+    transition: none;
+  }
 }
 
 .bill-card__head {

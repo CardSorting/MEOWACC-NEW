@@ -1068,6 +1068,7 @@ fn mint_oauth_token_response(
 
     let tier_slug = match org.tier {
         AccountTier::Solo => "solo",
+        AccountTier::Native => "native",
         AccountTier::Studio => "studio",
         AccountTier::Enterprise => "enterprise",
     };

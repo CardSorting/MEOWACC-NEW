@@ -27,16 +27,16 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
   {
     id: 'faq-01',
     category: 'getting-started',
-    takeaways: ['$0 Solo forever', 'No credit card', '3-step onboarding'],
-    q: 'Can I start on MEOW/ACC for $0/month without a credit card?',
-    a: 'Yes. Create an account in Stage 1, click Activate Solo Maker ($0/mo) in Stage 2 with zero credit card required, and finish your workspace setup in Stage 3. You get 1 seat, 2 concurrent MEOWACC Mac windows, and 0% BYOK API token markup forever.',
+    takeaways: ['$0 Classic in VS Code', 'Full HEAV3NS-MICRO Rust engine', 'No credit card'],
+    q: 'Can I use MEOWACC-VS Classic for $0/month forever without a credit card?',
+    a: 'Yes. MEOWACC-VS Classic is free forever inside VS Code (plus CLI) with the full HEAV3NS-MICRO Rust runtime, LUMI sidebar, built-in free models, REWIND checkpoints, and 0% markup on 65+ BYOK keys and your own subscriptions.',
   },
   {
     id: 'faq-02',
     category: 'getting-started',
-    takeaways: ['Account → Plan → Workspace', 'Zero sales gatekeeping', 'Live Mac sync'],
-    q: 'How does the 3-stage onboarding flow work from signup to using MEOWACC?',
-    a: 'Stage 1 creates your account with PBKDF2-salted credentials and an HttpOnly session. Stage 2 activates Solo ($0/mo) immediately or completes Stripe Checkout for Small Studio or Enterprise. Stage 3 locks in your operating archetype, GL cost center, monthly API cap, and syncs permissions live to the native macOS app.',
+    takeaways: ['$8/mo annual · $10/mo monthly', 'Pure Swift/AppKit Mac app', 'Craft-funded maintenance'],
+    q: 'What unlocks when I upgrade from Classic ($0) to the Native Mac cockpit ($8/mo)?',
+    a: 'Native ($8/mo billed annually or $10/mo monthly) unlocks the signed, notarized Swift/AppKit macOS cockpit (MEOWACC / HEAV3NS-CODE) with zero Electron overhead, 4 concurrent Mac Pods, Agent Swarm (Legion), Auto-Review posture, Double-Wrapped Computer Use, Sparkle auto-updates, and Pro Desk live rankings — while directly funding ongoing Apple notarization and 65-provider maintenance.',
   },
   {
     id: 'faq-03',
@@ -62,9 +62,9 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
   {
     id: 'faq-06',
     category: 'pricing',
-    takeaways: ['Promo codes at checkout', 'Self-serve upgrades & downgrades', 'Zero lock-in'],
-    q: 'Can we apply promo codes, switch between monthly and annual, or cancel anytime?',
-    a: 'Yes. Apply launch promo codes like MEOWFOUNDER or STUDIO20 directly during onboarding or in /account/billing, switch between monthly and annual billing (~20% savings) in one click, or schedule cancellation at period end with zero enterprise sales calls.',
+    takeaways: ['Promo codes at checkout', 'Zero lock-in reversibility', 'Drop back to Classic anytime'],
+    q: 'Can we apply promo codes, switch intervals, or cancel Native without losing our work?',
+    a: 'Yes. Apply launch promo codes like MEOWFOUNDER, NATIVE20, or STUDIO20 directly during onboarding or in /account/billing, switch between monthly and annual billing (Save 20%) in one click, or cancel anytime — your .heav3ns workspace history, skills, and BYOK keys drop straight back into free MEOWACC-VS Classic.',
   },
   {
     id: 'faq-07',
@@ -106,7 +106,7 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
     category: 'desktop',
     takeaways: ['Role-based posture clamp', 'Finance = Plan/Ask only', 'Turn Undo built in'],
     q: 'How are execution postures and Finance read-only roles enforced?',
-    a: 'Solo unlocks Plan, Ask, and Accept-Edits; Small Studio adds Auto-Review and Agent Swarm; Enterprise adds Full Access and Critical Review. Finance auditor seats are strictly locked to read-only Plan and Ask postures across both the Mac UI and underlying runtime.',
+    a: 'Classic unlocks Plan, Ask, and Accept-Edits; Native ($8/mo annual) and Small Studio add Auto-Review, Agent Swarm, and Computer Use; Enterprise adds Full Access and Critical Review. Finance auditor seats are strictly locked to read-only Plan and Ask postures across both the Mac UI and underlying runtime.',
   },
 ];
 

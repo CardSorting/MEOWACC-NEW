@@ -59,21 +59,27 @@ async fn send_json(
 async fn pricing_catalog_checkout_promo_sync_and_seat_downgrade_guard() {
     let app = build_test_app();
 
-    // 1. Public pricing catalog matches canonical 1 / 15 / 250 seat & native permissions contract
+    // 1. Public pricing catalog matches canonical 4-tier (Classic / Native / Studio / Enterprise) contract
     let (status, catalog) = send_json(&app, Method::GET, "/api/billing/plans", None, None).await;
     assert_eq!(status, StatusCode::OK);
     let plans = catalog["plans"].as_array().unwrap();
-    assert_eq!(plans.len(), 3);
+    assert_eq!(plans.len(), 4);
     assert_eq!(plans[0]["tier"], "solo");
     assert_eq!(plans[0]["monthly_price_cents"], 0);
     assert_eq!(plans[0]["native_permissions"]["seat_limit"], 1);
-    assert_eq!(plans[1]["tier"], "studio");
-    assert_eq!(plans[1]["monthly_price_cents"], 4900);
-    assert_eq!(plans[1]["annual_monthly_price_cents"], 3900);
-    assert_eq!(plans[1]["native_permissions"]["seat_limit"], 15);
-    assert_eq!(plans[2]["tier"], "enterprise");
-    assert_eq!(plans[2]["monthly_price_cents"], 29900);
-    assert_eq!(plans[2]["native_permissions"]["seat_limit"], 250);
+    assert_eq!(plans[1]["tier"], "native");
+    assert_eq!(plans[1]["monthly_price_cents"], 1000);
+    assert_eq!(plans[1]["annual_monthly_price_cents"], 800);
+    assert_eq!(plans[1]["annual_total_cents"], 9600);
+    assert_eq!(plans[1]["native_permissions"]["seat_limit"], 1);
+    assert_eq!(plans[1]["native_permissions"]["max_concurrent_workspaces"], 4);
+    assert_eq!(plans[2]["tier"], "studio");
+    assert_eq!(plans[2]["monthly_price_cents"], 4900);
+    assert_eq!(plans[2]["annual_monthly_price_cents"], 3900);
+    assert_eq!(plans[2]["native_permissions"]["seat_limit"], 15);
+    assert_eq!(plans[3]["tier"], "enterprise");
+    assert_eq!(plans[3]["monthly_price_cents"], 29900);
+    assert_eq!(plans[3]["native_permissions"]["seat_limit"], 250);
 
     // 2. Sign up on Solo Maker ($0)
     let (status, signup) = send_json(

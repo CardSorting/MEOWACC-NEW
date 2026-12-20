@@ -67,7 +67,7 @@ impl StudioService {
         });
 
         let budget = req.monthly_budget_usd.unwrap_or(match req.tier {
-            crate::domain::AccountTier::Solo => {
+            crate::domain::AccountTier::Solo | crate::domain::AccountTier::Native => {
                 if finops_enabled {
                     150.0
                 } else {
@@ -130,11 +130,16 @@ impl StudioService {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or(if req.tier == crate::domain::AccountTier::Solo {
-                "Personal Engineering"
-            } else {
-                "Core Engineering"
-            })
+            .unwrap_or(
+                if matches!(
+                    req.tier,
+                    crate::domain::AccountTier::Solo | crate::domain::AccountTier::Native
+                ) {
+                    "Personal Engineering"
+                } else {
+                    "Core Engineering"
+                },
+            )
             .to_string();
 
         let owner_cap = if finops_enabled && budget > 0.0 {

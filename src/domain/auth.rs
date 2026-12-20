@@ -316,6 +316,15 @@ impl McpTierLimits {
                 org_seat_attribution: false,
                 pro_desk_queries: false,
             },
+            AccountTier::Native => Self {
+                tier,
+                tier_label: tier.label().to_string(),
+                max_batch_turns: 60,
+                requests_per_minute: 180,
+                seat_limit: tier.default_seat_limit(),
+                org_seat_attribution: false,
+                pro_desk_queries: true,
+            },
             AccountTier::Studio => Self {
                 tier,
                 tier_label: tier.label().to_string(),

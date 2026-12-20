@@ -34,7 +34,7 @@ export const SUBSCRIPTION_TIERS = [
   {
     tier: "solo",
     code: "solo",
-    name: "Solo Maker",
+    name: "Classic",
     monthlyPriceCents: 0,
     annualTotalCents: 0,
     byokMarkupBps: 0,
@@ -44,6 +44,23 @@ export const SUBSCRIPTION_TIERS = [
     agentSwarmEnabled: false,
     criticalReviewEnabled: false,
     priceEnvKeys: [],
+  },
+  {
+    tier: "native",
+    code: "native",
+    name: "Native",
+    monthlyPriceCents: 1000,
+    annualTotalCents: 9600,
+    byokMarkupBps: 0,
+    selfServe: true,
+    seatLimit: 1,
+    maxConcurrentWorkspaces: 4,
+    agentSwarmEnabled: true,
+    criticalReviewEnabled: false,
+    priceEnvKeys: [
+      { primary: "STRIPE_PRICE_NATIVE_MONTHLY", alias: "MEOWACC_STRIPE_PRICE_NATIVE_MONTHLY" },
+      { primary: "STRIPE_PRICE_NATIVE_ANNUAL", alias: "MEOWACC_STRIPE_PRICE_NATIVE_ANNUAL" },
+    ],
   },
   {
     tier: "studio",
@@ -88,6 +105,29 @@ export const SUBSCRIPTION_TIERS = [
 ];
 
 export const PLAN_CATALOG = [
+  {
+    code: "native",
+    name: "MEOW/ACC Native Mac Cockpit",
+    description:
+      "Signed, notarized Swift/AppKit macOS cockpit (MEOWACC / HEAV3NS-CODE) — 4 Mac Pods, Agent Swarm, Auto-Review, Computer Use, and 0% BYOK markup.",
+    selfServe: true,
+    prices: [
+      {
+        envKey: "STRIPE_PRICE_NATIVE_MONTHLY",
+        aliasKey: "MEOWACC_STRIPE_PRICE_NATIVE_MONTHLY",
+        interval: "month",
+        intervalTag: "monthly",
+        unitAmount: 1000,
+      },
+      {
+        envKey: "STRIPE_PRICE_NATIVE_ANNUAL",
+        aliasKey: "MEOWACC_STRIPE_PRICE_NATIVE_ANNUAL",
+        interval: "year",
+        intervalTag: "annual",
+        unitAmount: 9600,
+      },
+    ],
+  },
   {
     code: "studio",
     name: "MEOW/ACC Small Studio",
@@ -144,6 +184,14 @@ export const PROMO_OFFERS = [
     percentOff: 25,
     duration: "once",
     planCode: null,
+  },
+  {
+    code: "NATIVE20",
+    couponId: "meowacc_native_20",
+    name: "Native Mac 20% Launch Discount",
+    percentOff: 20,
+    duration: "once",
+    planCode: "native",
   },
   {
     code: "STUDIO20",

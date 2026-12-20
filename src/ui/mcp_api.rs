@@ -462,6 +462,7 @@ fn attach_mcp_tier_headers(
 ) -> Response {
     let tier_slug = match auth.tier {
         AccountTier::Solo => "solo",
+        AccountTier::Native => "native",
         AccountTier::Studio => "studio",
         AccountTier::Enterprise => "enterprise",
     };
