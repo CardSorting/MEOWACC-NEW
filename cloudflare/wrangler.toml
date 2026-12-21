@@ -68,6 +68,12 @@ bucket_name = "meowacc-r2"
 binding = "SOVEREIGN_TELEMETRY_BUCKET"
 bucket_name = "meowacc-sovereign-telemetry"
 
+# Cloudflare R2: Private Backend & Admin-Only CUA Session VOD Bucket
+# Strictly isolated from public ARTIFACTS and NEVER exposed to frontend/ASSETS.
+[[r2_buckets]]
+binding = "CUA_VOD_BUCKET"
+bucket_name = "meowacc-cua-vods"
+
 # Cloudflare KV: Edge Manifest Cache
 [[kv_namespaces]]
 binding = "MANIFEST_CACHE"

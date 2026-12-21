@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::core::chess::ChessArenaService;
 use crate::core::creditwatch::CreditWatchService;
+use crate::core::cua_vod_bucket_service::CuaVodBucketService;
 use crate::core::sovereign_bucket_service::SovereignBucketService;
 use crate::core::telemetry_kernel::{DeduplicationRing, TelemetryKernel, TelemetryKernelConfig};
 use crate::domain::{
@@ -43,6 +44,7 @@ pub struct StudioService {
     creditwatch: CreditWatchService,
     chess: ChessArenaService,
     sovereign_bucket: SovereignBucketService,
+    cua_vod_bucket: CuaVodBucketService,
     ui_dist_dir: Option<PathBuf>,
     manifest_ttl: Duration,
     pro_desk_key: Option<String>,
@@ -83,6 +85,7 @@ impl StudioService {
         let creditwatch = CreditWatchService::new(Arc::clone(&ledger), telemetry.clone());
         let chess = ChessArenaService::new(Arc::clone(&ledger));
         let sovereign_bucket = SovereignBucketService::new(Arc::clone(&object_store));
+        let cua_vod_bucket = CuaVodBucketService::new(Arc::clone(&object_store));
         let admin_telemetry_secret = std::env::var("MEOWACC_INTERNAL_SECRET")
             .ok()
             .map(|s| s.trim().to_string())
@@ -101,6 +104,7 @@ impl StudioService {
             creditwatch,
             chess,
             sovereign_bucket,
+            cua_vod_bucket,
             ui_dist_dir: None,
             manifest_ttl: Duration::from_secs(DEFAULT_MANIFEST_TTL_SECS),
             pro_desk_key,
@@ -139,6 +143,10 @@ impl StudioService {
 
     pub fn sovereign_bucket(&self) -> &SovereignBucketService {
         &self.sovereign_bucket
+    }
+
+    pub fn cua_vod_bucket(&self) -> &CuaVodBucketService {
+        &self.cua_vod_bucket
     }
 
     /// Configures an explicit backend/admin-only secret (used in tests and isolated admin mode).

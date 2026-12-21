@@ -11,6 +11,12 @@ import {
   handleAdminSovereignTelemetryRequest,
   type SovereignR2BucketLike,
 } from "./worker_sovereign_telemetry.ts";
+import {
+  ADMIN_CUA_VOD_PREFIX,
+  handleAdminCuaVodRequest,
+  sweepExpiredCuaVodsEdge,
+  type CuaVodR2BucketLike,
+} from "./worker_cua_vod.ts";
 
 export interface Env {
   ASSETS: {
@@ -19,6 +25,7 @@ export interface Env {
   DB?: D1DatabaseLike;
   ARTIFACTS?: R2BucketLike;
   SOVEREIGN_TELEMETRY_BUCKET?: SovereignR2BucketLike;
+  CUA_VOD_BUCKET?: CuaVodR2BucketLike;
   MANIFEST_CACHE?: KVNamespaceLike;
   SINGLE_FLIGHT?: DurableObjectNamespaceLike;
   MEOWACC_CONTAINER?: DurableObjectNamespaceLike;
@@ -451,6 +458,15 @@ export default {
       return attachSecurityHeaders(adminResp, reqId, Date.now() - startMs, null);
     }
 
+    // Backend & admin-only lightweight CUA session VOD bucket routes: NEVER exposed to frontend/CORS.
+    if (
+      url.pathname === ADMIN_CUA_VOD_PREFIX ||
+      url.pathname.startsWith(`${ADMIN_CUA_VOD_PREFIX}/`)
+    ) {
+      const vodResp = await handleAdminCuaVodRequest(request, url, env);
+      return attachSecurityHeaders(vodResp, reqId, Date.now() - startMs, null);
+    }
+
     const allowOrigin = resolveAllowedCorsOrigin(request.headers.get("origin"), env);
 
     if (
@@ -634,6 +650,7 @@ export default {
     ctx?: { waitUntil(promise: Promise<unknown>): void }
   ): Promise<void> {
     const run = (async () => {
+      await sweepExpiredCuaVodsEdge(env).catch(() => {});
       if (!env.MEOWACC_CONTAINER) {
         return;
       }
