@@ -415,15 +415,14 @@ impl StudioService {
         });
 
         let workspaces = self.build_workspace_summaries(&user);
-        let effective_tier = if org.tier == AccountTier::Solo
-            || subscription_status.is_paid_entitled()
-        {
-            org.tier
-        } else {
-            AccountTier::Solo
-        };
-        let native_desktop_entitled = effective_tier != AccountTier::Solo
-            && subscription_status.is_paid_entitled();
+        let effective_tier =
+            if org.tier == AccountTier::Solo || subscription_status.is_paid_entitled() {
+                org.tier
+            } else {
+                AccountTier::Solo
+            };
+        let native_desktop_entitled =
+            effective_tier != AccountTier::Solo && subscription_status.is_paid_entitled();
         let native_permissions = effective_tier.native_permissions(seat.role, false);
         Ok(DeviceBindingManifest {
             bearer_token,
@@ -534,15 +533,14 @@ impl StudioService {
             .unwrap_or_else(|| OrgBillingRecord::default_for_org(&org.org_id, org.tier));
         let (tier_subscribed, subscription_status, _, _) =
             self.resolve_onboarding_flags(&org.org_id, org.tier);
-        let effective_tier = if org.tier == AccountTier::Solo
-            || subscription_status.is_paid_entitled()
-        {
-            org.tier
-        } else {
-            AccountTier::Solo
-        };
-        let native_desktop_entitled = effective_tier != AccountTier::Solo
-            && subscription_status.is_paid_entitled();
+        let effective_tier =
+            if org.tier == AccountTier::Solo || subscription_status.is_paid_entitled() {
+                org.tier
+            } else {
+                AccountTier::Solo
+            };
+        let native_desktop_entitled =
+            effective_tier != AccountTier::Solo && subscription_status.is_paid_entitled();
 
         let now = Utc::now();
         let (spend, alert_crossed) = self

@@ -108,7 +108,9 @@ async fn admin_cua_vod_full_lifecycle_range_stream_and_security_guards() {
             .oneshot(
                 Request::builder()
                     .method("PUT")
-                    .uri(format!("/api/admin/cua-vod/sessions/{session_id}/parts/{idx}"))
+                    .uri(format!(
+                        "/api/admin/cua-vod/sessions/{session_id}/parts/{idx}"
+                    ))
                     .header("x-meowacc-internal-secret", TEST_SECRET)
                     .header("x-heav3ns-part-sha256", p_sha)
                     .body(Body::from(chunk.to_vec()))
@@ -173,7 +175,10 @@ async fn admin_cua_vod_full_lifecycle_range_stream_and_security_guards() {
                 .method("POST")
                 .uri(format!("/api/admin/cua-vod/sessions/{session_id}/timeline"))
                 .header("x-meowacc-internal-secret", TEST_SECRET)
-                .header("x-heav3ns-payload-sha256", meowacc::plumbing::sha256_hex(bad_tl))
+                .header(
+                    "x-heav3ns-payload-sha256",
+                    meowacc::plumbing::sha256_hex(bad_tl),
+                )
                 .body(Body::from(bad_tl.to_vec()))
                 .unwrap(),
         )
@@ -219,10 +224,8 @@ async fn admin_cua_vod_full_lifecycle_range_stream_and_security_guards() {
         .await
         .unwrap();
     assert_eq!(list_resp.status(), StatusCode::OK);
-    let list_json: Value = serde_json::from_slice(
-        &list_resp.into_body().collect().await.unwrap().to_bytes(),
-    )
-    .unwrap();
+    let list_json: Value =
+        serde_json::from_slice(&list_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(list_json["totalSessions"], 1);
     assert_eq!(
         list_json["sessions"][0]["diagnosticsSummary"]["totalActions"],

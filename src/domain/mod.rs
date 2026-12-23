@@ -21,8 +21,9 @@ pub use self::creditwatch::*;
 pub use self::cua_vod::*;
 pub use self::errors::StudioError;
 pub use self::interfaces::{
-    D1GlxbShardCatalogRecord, D1PersistenceStats, IObjectStore, IRateLimitCoordinator,
-    IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats, ReleaseBoxFuture,
+    D1GlxbShardCatalogRecord, D1ParityReport, D1PersistenceStats, D1TableParityRow, IObjectStore,
+    IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats,
+    ReleaseBoxFuture,
 };
 pub use self::orgs::*;
 pub use self::sovereign_bucket::*;

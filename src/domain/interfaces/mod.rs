@@ -67,6 +67,41 @@ pub struct D1PersistenceStats {
     pub last_failed_replay_ms: u64,
     pub mirror_recovery_status: String,
     pub last_commit_ms: u64,
+    #[serde(default)]
+    pub last_hydration_at_ms: u64,
+    #[serde(default)]
+    pub last_hydration_rows: u64,
+    #[serde(default)]
+    pub last_hydration_errors: Vec<String>,
+    #[serde(default)]
+    pub last_backfill_errors: Vec<String>,
+    #[serde(default)]
+    pub recent_mirror_errors: Vec<String>,
+}
+
+/// Per-table local-vs-D1 row count parity check entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct D1TableParityRow {
+    pub table: String,
+    pub local_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<i64>,
+    pub in_sync: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Full local-vs-remote Cloudflare D1 parity report across all mirrored tables.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct D1ParityReport {
+    pub checked_at_ms: u64,
+    pub d1_connected: bool,
+    pub all_in_sync: bool,
+    pub mismatched_tables: usize,
+    pub query_errors: usize,
+    pub tables: Vec<D1TableParityRow>,
 }
 
 /// Persistent D1 catalog entry for an exported `GLXB` v2 `.jsonb` curated or event shard.
@@ -178,6 +213,15 @@ pub trait IReleaseLedger: Send + Sync {
     }
     fn hydrate_from_remote_d1(&self) -> ReleaseBoxFuture<'_, usize> {
         Box::pin(async { Ok(0) })
+    }
+    fn backfill_local_state_to_d1(&self) -> ReleaseBoxFuture<'_, usize> {
+        Box::pin(async { Ok(0) })
+    }
+    fn drain_d1_mirror_queue(&self, _timeout: std::time::Duration) -> ReleaseBoxFuture<'_, bool> {
+        Box::pin(async { Ok(true) })
+    }
+    fn verify_d1_parity(&self) -> ReleaseBoxFuture<'_, D1ParityReport> {
+        Box::pin(async { Ok(D1ParityReport::default()) })
     }
 
     // MEOW/ACC CreditWatch ratings institution durable archive
@@ -390,6 +434,9 @@ pub trait IObjectStore: Send + Sync {
     fn object_count(&self) -> usize;
     fn total_bytes(&self) -> usize;
     fn cache_stats(&self) -> ObjectCacheStats;
+    fn drain_remote_r2(&self, _timeout: std::time::Duration) -> bool {
+        true
+    }
     // GLXB v2 sharded bundle catalog & D1 WAL/mirror durability hooks (GALXAI-NEW-main pattern)
     fn save_glxb_shard_catalog(
         &self,
@@ -412,6 +459,15 @@ pub trait IObjectStore: Send + Sync {
     }
     fn hydrate_from_remote_d1(&self) -> ReleaseBoxFuture<'_, usize> {
         Box::pin(async { Ok(0) })
+    }
+    fn backfill_local_state_to_d1(&self) -> ReleaseBoxFuture<'_, usize> {
+        Box::pin(async { Ok(0) })
+    }
+    fn drain_d1_mirror_queue(&self, _timeout: std::time::Duration) -> ReleaseBoxFuture<'_, bool> {
+        Box::pin(async { Ok(true) })
+    }
+    fn verify_d1_parity(&self) -> ReleaseBoxFuture<'_, D1ParityReport> {
+        Box::pin(async { Ok(D1ParityReport::default()) })
     }
 
     fn ping(&self) -> Result<(), StudioError>;

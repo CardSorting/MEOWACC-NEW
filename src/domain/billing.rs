@@ -214,8 +214,7 @@ pub fn billing_plan_for_tier(tier: AccountTier) -> BillingPlanCatalogItem {
             self_serve: true,
             cta_label: "Upgrade to Small Studio".to_string(),
             features: vec![
-                "Up to 15 seats ($2.60/seat/mo at capacity) & 6 concurrent Mac windows"
-                    .to_string(),
+                "Up to 15 seats ($2.60/seat/mo at capacity) & 6 concurrent Mac windows".to_string(),
                 "Shared Specialist Teams, Swarm Radar & Org Cost Analyzer".to_string(),
                 "0% BYOK markup across all 65+ providers & team subscriptions".to_string(),
                 "Advisory spend alerts, idle-seat reclaim & SHA-256 quarterly GL statements"

@@ -157,7 +157,11 @@ async fn delete_session_handler(
 ) -> Response {
     match service.cua_vod_bucket().delete_session(&id) {
         Ok(deleted) => attach_private_headers(
-            (StatusCode::OK, Json(json!({ "deleted": deleted, "sessionId": id }))).into_response(),
+            (
+                StatusCode::OK,
+                Json(json!({ "deleted": deleted, "sessionId": id })),
+            )
+                .into_response(),
         ),
         Err(e) => attach_private_headers(map_error(e)),
     }
@@ -169,7 +173,10 @@ async fn list_parts_handler(
     Path(id): Path<String>,
 ) -> Response {
     match service.cua_vod_bucket().get_session(&id) {
-        Ok(manifest) => match service.cua_vod_bucket().list_staged_parts(&manifest.session_id) {
+        Ok(manifest) => match service
+            .cua_vod_bucket()
+            .list_staged_parts(&manifest.session_id)
+        {
             Ok((parts, staged_bytes)) => attach_private_headers(
                 (
                     StatusCode::OK,
@@ -340,7 +347,9 @@ async fn stream_video_handler(
             if let Ok(v) = HeaderValue::from_str(&len.to_string()) {
                 resp.headers_mut().insert(header::CONTENT_LENGTH, v);
             }
-            if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{}", slice.total_size)) {
+            if let Ok(v) =
+                HeaderValue::from_str(&format!("bytes {start}-{end}/{}", slice.total_size))
+            {
                 resp.headers_mut().insert(header::CONTENT_RANGE, v);
             }
             if let Some(s) = slice.sha256 {
@@ -381,10 +390,7 @@ async fn stream_video_handler(
     }
 }
 
-async fn sweep_handler(
-    _admin: CuaVodAdminGuard,
-    State(service): State<StudioService>,
-) -> Response {
+async fn sweep_handler(_admin: CuaVodAdminGuard, State(service): State<StudioService>) -> Response {
     match service.cua_vod_bucket().sweep_expired() {
         Ok(val) => attach_private_headers((StatusCode::OK, Json(val)).into_response()),
         Err(e) => attach_private_headers(map_error(e)),

@@ -166,7 +166,8 @@ export async function tryEdgeReadGlxbShardsFromD1(
         },
       }
     );
-  } catch {
+  } catch (err) {
+    console.error("[meowacc:edge-d1] tryEdgeReadGlxbShardsFromD1 failed:", err);
     return null;
   }
 }
@@ -263,7 +264,8 @@ export async function tryEdgeReadScheduleFromD1(
         },
       }
     );
-  } catch {
+  } catch (err) {
+    console.error("[meowacc:edge-d1] tryEdgeReadGlxbShardsFromD1 failed:", err);
     return null;
   }
 }
@@ -360,8 +362,11 @@ export async function syncPublishedRevisionToD1(
         rec.revision
       )
       .run()
-      .catch(() => {});
-  } catch {
+      .catch((err) => {
+        console.error("[meowacc:edge-d1] telemetry_sync_runs insert failed:", err);
+      });
+  } catch (err) {
     // Non-fatal: container WAL + D1 mirror dead-letter journal remains authoritative.
+    console.error("[meowacc:edge-d1] syncPublishedRevisionToD1 failed:", err);
   }
 }

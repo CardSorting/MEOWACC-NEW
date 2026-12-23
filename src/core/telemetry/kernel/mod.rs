@@ -558,6 +558,25 @@ impl TelemetryKernel {
         }
         Ok(count)
     }
+
+    pub async fn backfill_local_state_to_d1(&self) -> Result<usize, StudioError> {
+        self.ledger.backfill_local_state_to_d1().await
+    }
+
+    pub async fn drain_d1_mirror_queue(&self, timeout: std::time::Duration) -> bool {
+        self.ledger
+            .drain_d1_mirror_queue(timeout)
+            .await
+            .unwrap_or(false)
+    }
+
+    pub async fn verify_d1_parity(&self) -> Result<crate::domain::D1ParityReport, StudioError> {
+        self.ledger.verify_d1_parity().await
+    }
+
+    pub fn drain_remote_r2(&self, timeout: std::time::Duration) -> bool {
+        self.r2.drain_remote_r2(timeout)
+    }
 }
 
 pub(crate) fn ratio(num: u64, denom: u64) -> f64 {

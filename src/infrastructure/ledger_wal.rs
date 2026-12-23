@@ -86,15 +86,21 @@ pub(crate) struct PersistenceMetrics {
     pub last_successful_replay_ms: AtomicU64,
     pub last_failed_replay_ms: AtomicU64,
     pub last_commit_ms: AtomicU64,
+    pub last_hydration_at_ms: AtomicU64,
+    pub last_hydration_rows: AtomicU64,
 }
 
 impl PersistenceMetrics {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn snapshot(
         &self,
         durability_mode: &str,
         unresolved_mirror_count: usize,
         oldest_unresolved_seq: Option<u64>,
         has_cf_d1: bool,
+        last_hydration_errors: Vec<String>,
+        last_backfill_errors: Vec<String>,
+        recent_mirror_errors: Vec<String>,
     ) -> D1PersistenceStats {
         let auth_seq = self.authoritative_seq.load(Ordering::Acquire);
         let mir_seq = self.mirrored_seq.load(Ordering::Acquire);
@@ -107,6 +113,8 @@ impl PersistenceMetrics {
             "disabled"
         } else if unresolved_mirror_count > 0 {
             "degraded_unresolved"
+        } else if !last_hydration_errors.is_empty() || !last_backfill_errors.is_empty() {
+            "degraded_hydration"
         } else if lag > 0 {
             "lagging"
         } else {
@@ -140,6 +148,11 @@ impl PersistenceMetrics {
             last_failed_replay_ms: self.last_failed_replay_ms.load(Ordering::Relaxed),
             mirror_recovery_status,
             last_commit_ms: self.last_commit_ms.load(Ordering::Relaxed),
+            last_hydration_at_ms: self.last_hydration_at_ms.load(Ordering::Relaxed),
+            last_hydration_rows: self.last_hydration_rows.load(Ordering::Relaxed),
+            last_hydration_errors,
+            last_backfill_errors,
+            recent_mirror_errors,
         }
     }
 }

@@ -1,6 +1,15 @@
 // [LAYER: INFRASTRUCTURE]
 // Cloudflare Worker + Durable Objects + D1 + R2 + KV + Container Gateway for MEOW/ACC Studio
 import {
+  INTERNAL_D1_BRIDGE_PREFIX,
+  handleInternalD1BridgeRequest,
+} from "./worker_d1_bridge.ts";
+import {
+  INTERNAL_R2_BRIDGE_PREFIX,
+  handleInternalR2BridgeRequest,
+  type InternalR2BucketLike,
+} from "./worker_r2_bridge.ts";
+import {
   type D1DatabaseLike,
   syncPublishedRevisionToD1,
   tryEdgeReadGlxbShardsFromD1,
@@ -23,7 +32,7 @@ export interface Env {
     fetch(request: Request): Promise<Response>;
   };
   DB?: D1DatabaseLike;
-  ARTIFACTS?: R2BucketLike;
+  ARTIFACTS?: InternalR2BucketLike;
   SOVEREIGN_TELEMETRY_BUCKET?: SovereignR2BucketLike;
   CUA_VOD_BUCKET?: CuaVodR2BucketLike;
   MANIFEST_CACHE?: KVNamespaceLike;
@@ -34,6 +43,9 @@ export interface Env {
   MEOWACC_D1_DATABASE_ID?: string;
   CLOUDFLARE_D1_API_TOKEN?: string;
   CLOUDFLARE_API_TOKEN?: string;
+  CLOUDFLARE_API_BASE_URL?: string;
+  MEOWACC_R2_BRIDGE_URL?: string;
+  MEOWACC_R2_BRIDGE_TOKEN?: string;
   MEOWACC_WAL_COMPACTION_THRESHOLD?: string;
   MEOWACC_D1_MIRROR_QUEUE_CAP?: string;
   MEOWACC_UPSTREAM_MANIFEST_URL?: string;
@@ -83,9 +95,6 @@ export interface Env {
   LOCAL_CONTAINER_URL?: string;
 }
 
-interface R2BucketLike {
-  get(key: string): Promise<unknown>;
-}
 interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
@@ -118,6 +127,9 @@ const CONTAINER_FORWARDED_ENV_KEYS = [
   "MEOWACC_D1_DATABASE_ID",
   "CLOUDFLARE_D1_API_TOKEN",
   "CLOUDFLARE_API_TOKEN",
+  "CLOUDFLARE_API_BASE_URL",
+  "MEOWACC_R2_BRIDGE_URL",
+  "MEOWACC_R2_BRIDGE_TOKEN",
   "MEOWACC_WAL_COMPACTION_THRESHOLD",
   "MEOWACC_D1_MIRROR_QUEUE_CAP",
   "MEOWACC_UPSTREAM_MANIFEST_URL",
@@ -315,6 +327,41 @@ export class MeowaccContainer {
           envMap[key] = val;
         }
       }
+      // Zero-config D1 persistence: if no external Cloudflare API token secret was provisioned,
+      // automatically bridge the container to this Worker's native `env.DB` binding using the
+      // already-provisioned `MEOWACC_INTERNAL_SECRET` so accounts, orgs, sessions, and billing
+      // always persist durably in Cloudflare D1.
+      const hasExplicitD1Token = Boolean(
+        envMap["CLOUDFLARE_D1_API_TOKEN"] || envMap["CLOUDFLARE_API_TOKEN"]
+      );
+      if (
+        !hasExplicitD1Token &&
+        this.env.DB &&
+        this.env.MEOWACC_INTERNAL_SECRET &&
+        envMap["CLOUDFLARE_ACCOUNT_ID"] &&
+        (envMap["CLOUDFLARE_D1_DATABASE_ID"] || envMap["MEOWACC_D1_DATABASE_ID"])
+      ) {
+        const bridgeOrigin = (
+          this.env.MEOWACC_PUBLIC_URL ||
+          this.env.MEOWACC_PUBLIC_ORIGIN ||
+          "https://meowacc.com"
+        ).replace(/\/+$/, "");
+        if (!envMap["CLOUDFLARE_API_BASE_URL"]) {
+          envMap["CLOUDFLARE_API_BASE_URL"] = `${bridgeOrigin}${INTERNAL_D1_BRIDGE_PREFIX}`;
+        }
+        envMap["CLOUDFLARE_D1_API_TOKEN"] = this.env.MEOWACC_INTERNAL_SECRET;
+      }
+      // Zero-config Cloudflare R2 persistence: bridge `R2ObjectStore` to this Worker's native
+      // `env.ARTIFACTS` (`meowacc-r2`) binding so sealed telemetry shards survive restarts.
+      if (!envMap["MEOWACC_R2_BRIDGE_URL"] && this.env.ARTIFACTS && this.env.MEOWACC_INTERNAL_SECRET) {
+        const bridgeOrigin = (
+          this.env.MEOWACC_PUBLIC_URL ||
+          this.env.MEOWACC_PUBLIC_ORIGIN ||
+          "https://meowacc.com"
+        ).replace(/\/+$/, "");
+        envMap["MEOWACC_R2_BRIDGE_URL"] = `${bridgeOrigin}${INTERNAL_R2_BRIDGE_PREFIX}`;
+        envMap["MEOWACC_R2_BRIDGE_TOKEN"] = this.env.MEOWACC_INTERNAL_SECRET;
+      }
       if (!container.running) {
         try {
           await container.start({ enableInternet: true, env: envMap });
@@ -448,6 +495,24 @@ export default {
     const startMs = Date.now();
     const reqId = resolveRequestId(request);
     const url = new URL(request.url);
+
+    // Private internal Worker-to-Container D1 bridge: NEVER exposed to frontend/CORS.
+    if (
+      url.pathname === INTERNAL_D1_BRIDGE_PREFIX ||
+      url.pathname.startsWith(`${INTERNAL_D1_BRIDGE_PREFIX}/`)
+    ) {
+      const d1Resp = await handleInternalD1BridgeRequest(request, url, env);
+      return attachSecurityHeaders(d1Resp, reqId, Date.now() - startMs, null);
+    }
+
+    // Private internal Worker-to-Container R2 bridge: NEVER exposed to frontend/CORS.
+    if (
+      url.pathname === INTERNAL_R2_BRIDGE_PREFIX ||
+      url.pathname.startsWith(`${INTERNAL_R2_BRIDGE_PREFIX}/`)
+    ) {
+      const r2Resp = await handleInternalR2BridgeRequest(request, url, env);
+      return attachSecurityHeaders(r2Resp, reqId, Date.now() - startMs, null);
+    }
 
     // Backend & admin-only sovereign telemetry bucket routes: NEVER exposed to frontend/CORS.
     if (

@@ -72,7 +72,10 @@ async fn pricing_catalog_checkout_promo_sync_and_seat_downgrade_guard() {
     assert_eq!(plans[1]["annual_monthly_price_cents"], 800);
     assert_eq!(plans[1]["annual_total_cents"], 9600);
     assert_eq!(plans[1]["native_permissions"]["seat_limit"], 1);
-    assert_eq!(plans[1]["native_permissions"]["max_concurrent_workspaces"], 4);
+    assert_eq!(
+        plans[1]["native_permissions"]["max_concurrent_workspaces"],
+        4
+    );
     assert_eq!(plans[2]["tier"], "studio");
     assert_eq!(plans[2]["monthly_price_cents"], 4900);
     assert_eq!(plans[2]["annual_monthly_price_cents"], 3900);
@@ -1012,7 +1015,10 @@ async fn native_tier_promo_checkout_device_entitlement_and_canceled_clamping() {
         enrolled["upgrade_url"],
         "https://meowacc.com/account/billing?plan=studio&interval=annual"
     );
-    assert_eq!(enrolled["native_permissions"]["max_concurrent_workspaces"], 4);
+    assert_eq!(
+        enrolled["native_permissions"]["max_concurrent_workspaces"],
+        4
+    );
     assert_eq!(enrolled["native_permissions"]["agent_swarm_enabled"], true);
     let device_bearer = enrolled["bearer_token"].as_str().unwrap().to_string();
 
@@ -1090,7 +1096,10 @@ async fn native_tier_promo_checkout_device_entitlement_and_canceled_clamping() {
     assert_eq!(relogin["plan_tier"], "solo");
     assert_eq!(relogin["subscription_status"], "canceled");
     assert_eq!(relogin["native_desktop_entitled"], false);
-    assert_eq!(relogin["native_permissions"]["max_concurrent_workspaces"], 2);
+    assert_eq!(
+        relogin["native_permissions"]["max_concurrent_workspaces"],
+        2
+    );
     assert_eq!(relogin["native_permissions"]["agent_swarm_enabled"], false);
     assert_eq!(
         relogin["upgrade_url"],

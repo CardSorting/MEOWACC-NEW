@@ -66,6 +66,15 @@ pub fn telemetry_router() -> Router<StudioService> {
         .route("/api/rankings/d1-health", get(rankings_d1_health_handler))
         .route("/api/rankings/d1-replay", post(rankings_d1_replay_handler))
         .route(
+            "/api/rankings/d1-backfill",
+            post(rankings_d1_backfill_handler),
+        )
+        .route(
+            "/api/rankings/d1-hydrate",
+            post(rankings_d1_hydrate_handler),
+        )
+        .route("/api/rankings/d1-parity", get(rankings_d1_parity_handler))
+        .route(
             "/api/rankings/sync-status",
             get(rankings_sync_status_handler),
         )
@@ -1067,6 +1076,8 @@ async fn rankings_d1_health_handler(State(service): State<StudioService>) -> Res
     let catalog_count = service.telemetry().glxb_shard_catalog().len();
     let status = if stats.unresolved_mirror_count > 0 {
         "degraded_unresolved"
+    } else if !stats.last_hydration_errors.is_empty() || !stats.last_backfill_errors.is_empty() {
+        "degraded_hydration"
     } else if stats.d1_mirror_lag > 0 {
         "lagging"
     } else {
@@ -1098,6 +1109,76 @@ async fn rankings_d1_replay_handler(
                 StatusCode::OK,
                 Json(json!({
                     "replayed_batches": replayed,
+                    "persistence": stats,
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => map_error(e),
+    }
+}
+
+async fn rankings_d1_backfill_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_operator_if_configured(&headers) {
+        return resp;
+    }
+    match service.telemetry().backfill_local_state_to_d1().await {
+        Ok(synced_rows) => {
+            let stats = service.telemetry().d1_persistence_stats();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "synced_rows": synced_rows,
+                    "persistence": stats,
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => map_error(e),
+    }
+}
+
+async fn rankings_d1_hydrate_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_operator_if_configured(&headers) {
+        return resp;
+    }
+    match service.telemetry().hydrate_from_remote_d1().await {
+        Ok(hydrated_rows) => {
+            let stats = service.telemetry().d1_persistence_stats();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "hydrated_rows": hydrated_rows,
+                    "persistence": stats,
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => map_error(e),
+    }
+}
+
+async fn rankings_d1_parity_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = require_operator_if_configured(&headers) {
+        return resp;
+    }
+    match service.telemetry().verify_d1_parity().await {
+        Ok(report) => {
+            let stats = service.telemetry().d1_persistence_stats();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "schema": "meowacc.d1.parity/v1",
+                    "parity": report,
                     "persistence": stats,
                 })),
             )

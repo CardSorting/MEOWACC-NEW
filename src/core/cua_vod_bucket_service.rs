@@ -428,8 +428,9 @@ impl CuaVodBucketService {
                 "unredacted_secret_rejected: CUA VOD timeline blocked fail-closed".to_string(),
             ));
         }
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| StudioError::BadRequest("timeline must be valid UTF-8 JSONL".to_string()))?;
+        let text = std::str::from_utf8(bytes).map_err(|_| {
+            StudioError::BadRequest("timeline must be valid UTF-8 JSONL".to_string())
+        })?;
         let mut event_count = 0usize;
         let mut diagnostics_summary: Option<Value> = None;
         for line in text.lines() {
@@ -437,8 +438,9 @@ impl CuaVodBucketService {
             if trimmed.is_empty() {
                 continue;
             }
-            let parsed: Value = serde_json::from_str(trimmed)
-                .map_err(|_| StudioError::BadRequest("invalid JSONL line in timeline".to_string()))?;
+            let parsed: Value = serde_json::from_str(trimmed).map_err(|_| {
+                StudioError::BadRequest("invalid JSONL line in timeline".to_string())
+            })?;
             if parsed.get("kind").and_then(Value::as_str) == Some("diagnostics_summary") {
                 if let Some(summary) = parsed.get("summary") {
                     diagnostics_summary = Some(summary.clone());
@@ -480,7 +482,11 @@ impl CuaVodBucketService {
             .ok_or_else(|| StudioError::NotFound(format!("session '{session_id}' not found")))
     }
 
-    pub fn list_sessions(&self, status_filter: Option<&str>, limit: usize) -> Result<Value, StudioError> {
+    pub fn list_sessions(
+        &self,
+        status_filter: Option<&str>,
+        limit: usize,
+    ) -> Result<Value, StudioError> {
         let cap = limit.clamp(1, 200);
         let filter = status_filter.map(|s| s.trim().to_ascii_lowercase());
         let keys = self.object_store.list_prefix(META_PREFIX);
@@ -513,7 +519,10 @@ impl CuaVodBucketService {
         }))
     }
 
-    pub fn get_timeline(&self, raw_session_id: &str) -> Result<(Vec<u8>, Option<String>), StudioError> {
+    pub fn get_timeline(
+        &self,
+        raw_session_id: &str,
+    ) -> Result<(Vec<u8>, Option<String>), StudioError> {
         let session_id =
             validate_cua_vod_session_id(raw_session_id).map_err(StudioError::BadRequest)?;
         let now_ms = Utc::now().timestamp_millis().max(0) as u64;
@@ -547,7 +556,10 @@ impl CuaVodBucketService {
         }
         let bytes = self
             .object_store
-            .get_bytes(&Self::media_key(&manifest.session_id, &manifest.container_format))?
+            .get_bytes(&Self::media_key(
+                &manifest.session_id,
+                &manifest.container_format,
+            ))?
             .ok_or_else(|| StudioError::NotFound("VOD media object missing".to_string()))?;
         let total = bytes.len();
         if let Some(rh) = range_header {
@@ -582,7 +594,9 @@ impl CuaVodBucketService {
         let _ = self
             .object_store
             .delete_key(&Self::media_key(&session_id, "video/webm"));
-        let _ = self.object_store.delete_key(&Self::timeline_key(&session_id));
+        let _ = self
+            .object_store
+            .delete_key(&Self::timeline_key(&session_id));
         let _ = self.object_store.delete_key(&Self::meta_key(&session_id));
         Ok(existed)
     }
@@ -599,12 +613,15 @@ impl CuaVodBucketService {
                     let is_stale = matches!(
                         m.status,
                         CuaVodBucketStatus::RecordingPending | CuaVodBucketStatus::Uploading
-                    ) && now_ms.saturating_sub(m.updated_at_ms) >= STALE_STAGING_TTL_MS;
+                    ) && now_ms.saturating_sub(m.updated_at_ms)
+                        >= STALE_STAGING_TTL_MS;
                     if is_expired {
                         let _ = self
                             .object_store
                             .delete_key(&Self::media_key(&m.session_id, &m.container_format));
-                        let _ = self.object_store.delete_key(&Self::timeline_key(&m.session_id));
+                        let _ = self
+                            .object_store
+                            .delete_key(&Self::timeline_key(&m.session_id));
                         cleaned_staging_parts += self.delete_staged_parts(&m.session_id)?;
                         m.status = CuaVodBucketStatus::Expired;
                         m.updated_at_ms = now_ms;

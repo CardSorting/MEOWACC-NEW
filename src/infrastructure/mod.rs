@@ -4,6 +4,7 @@
 pub mod cloudflare_d1;
 pub mod heav3ns_collector;
 pub mod ledger;
+pub mod ledger_auth_sql;
 pub mod ledger_chess_sql;
 pub mod ledger_d1_mirror;
 pub mod ledger_wal;
@@ -22,7 +23,7 @@ pub use self::ledger::D1Ledger;
 pub use self::ledger_d1_mirror::UnresolvedMirrorBatch;
 pub use self::rate_limiter::LocalRateLimitCoordinator;
 pub use self::release_client::{MockReleaseClient, UpstreamReleaseClient};
-pub use self::storage::R2ObjectStore;
+pub use self::storage::{CloudflareR2BridgeClient, R2ObjectStore};
 pub use self::stripe_client::{
     is_strict_stripe_billing_active, read_billing_portal_config_id, read_stripe_webhook_secret,
     resolve_price_id_from_env, resolve_tier_from_price_id_env, stripe_readiness_view,

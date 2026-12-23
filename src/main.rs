@@ -86,6 +86,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.ui_dist_dir.as_deref(),
             cfg.use_mock,
         )?;
+        // Cold-start hydration from Cloudflare D1 BEFORE accepting HTTP traffic so the very first
+        // auth/session/billing request after a container restart sees persisted accounts & orgs,
+        // and any local-only records created before D1 was enabled are automatically backfilled.
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            studio.telemetry().hydrate_from_remote_d1(),
+        )
+        .await
+        {
+            Ok(Ok(rows)) => {
+                let stats = studio.telemetry().d1_persistence_stats();
+                if !stats.last_hydration_errors.is_empty() || !stats.last_backfill_errors.is_empty()
+                {
+                    eprintln!(
+                        "[meowacc:startup] hydrated {} D1 rows with {} hydration error(s) and {} backfill error(s)",
+                        rows,
+                        stats.last_hydration_errors.len(),
+                        stats.last_backfill_errors.len()
+                    );
+                } else if rows > 0 {
+                    println!("[meowacc:startup] hydrated {rows} rows from Cloudflare D1");
+                }
+            }
+            Ok(Err(err)) => {
+                eprintln!("[meowacc:startup] Cloudflare D1 hydration failed: {err}");
+            }
+            Err(_) => {
+                eprintln!("[meowacc:startup] Cloudflare D1 hydration timed out after 10s");
+            }
+        }
         // Cold-start bootstrap: if the container starts with an empty ephemeral ledger and bundled
         // verified GLXB v2 event shards exist under `ui_dist_dir/rankings/shards/events`, stream
         // them in O(single shard) memory BEFORE accepting HTTP traffic so `/api/market/v1/*` and
@@ -110,8 +140,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let scheduler_studio = studio.clone();
         let scheduler_handle = tokio::spawn(async move {
             let cadence_secs = scheduler_studio.telemetry().cadence_seconds();
-            // Cold-start hydration from Cloudflare D1 (if configured) + unresolved mirror replay.
-            let _ = scheduler_studio.telemetry().hydrate_from_remote_d1().await;
+            // Replay any unresolved D1 mirror batches left over in the local dead-letter journal.
             let _ = scheduler_studio
                 .telemetry()
                 .replay_unresolved_d1_mirrors()
@@ -171,6 +200,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .telemetry()
                             .replay_unresolved_d1_mirrors()
                             .await;
+                        // Safe periodic D1 re-hydration when no local mirror writes are pending,
+                        // so direct D1 SQL edits propagate automatically without clobbering writes.
+                        let pre_stats = scheduler_studio.telemetry().d1_persistence_stats();
+                        if pre_stats.d1_mirror_queue_depth == 0
+                            && pre_stats.unresolved_mirror_count == 0
+                        {
+                            if let Err(err) = scheduler_studio
+                                .telemetry()
+                                .hydrate_from_remote_d1()
+                                .await
+                            {
+                                eprintln!(
+                                    "[meowacc:scheduler] periodic D1 re-hydration failed: {err}"
+                                );
+                            }
+                        }
                         if let Some(ws_dir) = resolve_heav3ns_workspaces_dir() {
                             let _ = sync_heav3ns_receipts_from_dir(&ws_dir, scheduler_studio.telemetry());
                         }
@@ -192,6 +237,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = shutdown_studio
             .telemetry()
             .publish_curated_snapshot("graceful_shutdown");
+        let _ = shutdown_studio
+            .telemetry()
+            .drain_d1_mirror_queue(std::time::Duration::from_secs(3))
+            .await;
+        let _ = shutdown_studio
+            .telemetry()
+            .drain_remote_r2(std::time::Duration::from_secs(3));
         return Ok(());
     }
 

@@ -7,7 +7,7 @@
 //! - Bounded async Cloudflare D1 SQL mirroring with durable dead-letter journal
 //!   (`d1_mirror_unresolved.jsonl`), checkpointing, and serialized idempotent replay reconciliation.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -20,17 +20,27 @@ use crate::domain::{
     BillingCheckoutSession, BillingInvoiceRecord, BillingWebhookEventRecord, CatalogEntry,
     ChessMatchRecord, ChessPlayerRating, ChessPool, ChessRatingHistoryEntry, CrashStage,
     CreditPublication, CreditRating, CreditWatchCase, CreditWatchCaseStatus, CreditWatchDirection,
-    CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1PersistenceStats, DecisionAuthority,
-    ErrorCodeSource, ErrorResolutionStatus, ErrorSeverity, EvidenceItem, EvidenceSufficiency,
-    ExternalEvidenceRecord, IReleaseLedger, OrgAccount, OrgAuditEntry, OrgBillingRecord, PillarId,
-    ProviderRatingState, PublicationKind, PublicationParagraph, RatingActionRecord,
-    RatingActionType, RatingOutlook, RatingStatus, ReleaseAuditEvent, ReleaseBoxFuture,
-    ReleaseManifestRecord, ScopedApiToken, SessionCrashEventRecord, SessionLifecycleStatus,
-    StoredOrgAccount, StoredUserAccount, StudioError, TeamSeat, TelemetryShardDescriptor,
-    UserAccount, UserDailyActivityRecord, UserErrorCodeRecord, UserSession,
-    UserTelemetrySessionRecord,
+    CuratedPublicationRecord, D1GlxbShardCatalogRecord, D1ParityReport, D1PersistenceStats,
+    D1TableParityRow, DecisionAuthority, ErrorCodeSource, ErrorResolutionStatus, ErrorSeverity,
+    EvidenceItem, EvidenceSufficiency, ExternalEvidenceRecord, IReleaseLedger, OrgAccount,
+    OrgAuditEntry, OrgBillingRecord, PillarId, ProviderRatingState, PublicationKind,
+    PublicationParagraph, RatingActionRecord, RatingActionType, RatingOutlook, RatingStatus,
+    ReleaseAuditEvent, ReleaseBoxFuture, ReleaseManifestRecord, ScopedApiToken,
+    SessionCrashEventRecord, SessionLifecycleStatus, StoredOrgAccount, StoredUserAccount,
+    StudioError, TeamSeat, TelemetryShardDescriptor, UserAccount, UserDailyActivityRecord,
+    UserErrorCodeRecord, UserSession, UserTelemetrySessionRecord,
 };
 use crate::infrastructure::cloudflare_d1::CloudflareD1Client;
+use crate::infrastructure::ledger_auth_sql::{
+    parse_audit_event_row, parse_billing_invoice_row, parse_catalog_row,
+    parse_checkout_session_row, parse_manifest_row, parse_org_audit_row, parse_org_billing_row,
+    parse_org_row, parse_scoped_token_row, parse_seat_row, parse_session_row, parse_user_row,
+    parse_webhook_event_row, sql_claim_webhook_event, sql_record_audit_event, sql_record_org_audit,
+    sql_release_webhook_claim, sql_revoke_scoped_token, sql_revoke_session,
+    sql_save_billing_invoice, sql_save_checkout_session, sql_save_manifest, sql_save_org,
+    sql_save_org_billing, sql_save_scoped_token, sql_save_seat, sql_save_session, sql_save_user,
+    sql_update_webhook_outcome, sql_upsert_catalog_entry, sql_upsert_d1_mirror_checkpoint,
+};
 use crate::infrastructure::ledger_chess_sql::{
     parse_chess_match_row, parse_chess_player_rating_row, parse_chess_rating_history_row,
     sql_record_chess_rating_history, sql_save_chess_match, sql_save_chess_player_rating,
@@ -817,1021 +827,1845 @@ impl D1Ledger {
                 vec![],
             ),
         );
+        let (
+            orgs_res,
+            seats_res,
+            org_audit_res,
+            users_res,
+            sessions_res,
+            scoped_tokens_res,
+            org_billing_res,
+            checkout_sessions_res,
+            billing_invoices_res,
+            webhook_events_res,
+        ) = tokio::join!(
+            d1.query(
+                "SELECT org_id, name, tier, cost_center_code, accounting_category, monthly_budget_usd, seat_limit, finops_enabled, desk_key_sha256, created_at FROM org_accounts",
+                vec![],
+            ),
+            d1.query(
+                "SELECT seat_id, org_id, display_handle, role, department, status, monthly_budget_cap_usd, install_hash, created_at, last_active_ms FROM org_team_seats",
+                vec![],
+            ),
+            d1.query(
+                "SELECT id, org_id, action, actor, detail, created_at FROM org_audit_log ORDER BY created_at DESC LIMIT 5000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT account_id, email, display_name, password_hash, role, active_org_id, org_ids_json, settings_json, legal_consent_json, created_at, last_login_at FROM user_accounts",
+                vec![],
+            ),
+            d1.query(
+                "SELECT session_id, token_hash, account_id, active_org_id, role, device_label, created_at, expires_at, revoked_at FROM user_sessions",
+                vec![],
+            ),
+            d1.query(
+                "SELECT token_id, token_hash, account_id, org_id, label, role, scopes_json, bound_seat_id, bound_install_hash, created_at, expires_at, revoked_at FROM scoped_api_tokens",
+                vec![],
+            ),
+            d1.query(
+                "SELECT org_id, stripe_customer_id, stripe_subscription_id, stripe_price_id, plan_tier, billing_interval, subscription_status, current_period_end, cancel_at_period_end, promo_code, onboarding_completed, archetype, last_event_created, updated_at FROM org_billing",
+                vec![],
+            ),
+            d1.query(
+                "SELECT session_id, org_id, target_tier, billing_interval, promo_code, base_amount_cents, discount_cents, final_amount_cents, currency, mode, status, checkout_url, success_url, cancel_url, created_at, completed_at FROM billing_checkout_sessions ORDER BY created_at DESC LIMIT 5000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT invoice_id, org_id, stripe_subscription_id, plan_tier, billing_interval, status, amount_due_cents, amount_paid_cents, currency, description, hosted_invoice_url, period_start, period_end, created_at FROM billing_invoices ORDER BY created_at DESC LIMIT 5000",
+                vec![],
+            ),
+            d1.query(
+                "SELECT event_id, event_type, livemode, org_id, outcome, detail, processed_at FROM billing_webhook_events ORDER BY processed_at DESC LIMIT 5000",
+                vec![],
+            ),
+        );
 
-        let mut hydrated = 0usize;
-        let mut guard = self.state.write();
+        let (catalog_res, manifests_res, audit_events_res) = tokio::join!(
+            d1.query(
+                "SELECT slug, catalog, name, line, status, platform, href, field, ink, icon FROM catalog_releases",
+                vec![],
+            ),
+            d1.query(
+                "SELECT slug, tag, version, build, payload_json, source, fetched_at FROM release_manifests",
+                vec![],
+            ),
+            d1.query(
+                "SELECT id, slug, event_type, detail, request_id, created_at FROM release_audit_log ORDER BY created_at DESC LIMIT 2000",
+                vec![],
+            ),
+        );
 
-        if let Ok(rows) = shards_res {
-            for row in rows {
-                if let (Some(r2_key), Some(bucket), Some(sha256)) = (
-                    row.get("r2_key").and_then(|v| v.as_str()),
-                    row.get("bucket").and_then(|v| v.as_str()),
-                    row.get("sha256").and_then(|v| v.as_str()),
-                ) {
-                    let desc = TelemetryShardDescriptor {
-                        r2_key: r2_key.to_string(),
-                        bucket: bucket.to_string(),
-                        shard_id: row.get("shard_id").and_then(|v| v.as_u64()).unwrap_or(0)
-                            as usize,
-                        seq: row.get("seq").and_then(|v| v.as_u64()).unwrap_or(0),
-                        format_version: row
-                            .get("format_version")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(3) as u16,
-                        encoding: row.get("encoding").and_then(|v| v.as_u64()).unwrap_or(1) as u8,
-                        key_interned: row
-                            .get("key_interned")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(1)
-                            != 0,
-                        record_count: row
-                            .get("record_count")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        byte_size: row.get("byte_size").and_then(|v| v.as_u64()).unwrap_or(0)
-                            as usize,
-                        raw_byte_size: row
-                            .get("raw_byte_size")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        min_timestamp_ms: row
-                            .get("min_timestamp_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        max_timestamp_ms: row
-                            .get("max_timestamp_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        crc32: row.get("crc32").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-                        sha256: sha256.to_string(),
-                        created_at: row
-                            .get("created_at")
-                            .and_then(|v| v.as_str())
-                            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                            .map(|dt| dt.with_timezone(&chrono::Utc))
-                            .unwrap_or_else(chrono::Utc::now),
-                    };
-                    guard.telemetry_shards.insert(desc.r2_key.clone(), desc);
-                    hydrated += 1;
+        let (hydrated, backfill_stmts, hydration_errors) = {
+            let mut hydrated = 0usize;
+            let mut hydration_errors: Vec<String> = Vec::new();
+            let mut record_err = |table: &str, err: StudioError| {
+                let msg = format!("{table}: {err}");
+                eprintln!("[meowacc:d1-hydrate] query failed for {msg}");
+                hydration_errors.push(msg);
+            };
+            let mut guard = self.state.write();
+
+            let mut remote_catalog_slugs = HashSet::new();
+            let catalog_ok = catalog_res.is_ok();
+            match catalog_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(entry) = parse_catalog_row(&row) {
+                            remote_catalog_slugs.insert(entry.slug.clone());
+                            guard.catalog.insert(entry.slug.clone(), entry);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("catalog_releases", err),
             }
-        }
 
-        if let Ok(rows) = pubs_res {
-            for row in rows {
-                if let (Some(rev), Some(sha)) = (
-                    row.get("revision").and_then(|v| v.as_u64()),
-                    row.get("snapshot_sha256").and_then(|v| v.as_str()),
-                ) {
-                    let rec = CuratedPublicationRecord {
-                        revision: rev,
-                        published_at_ms: row
-                            .get("published_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        next_refresh_at_ms: row
-                            .get("next_refresh_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        cadence_seconds: row
-                            .get("cadence_seconds")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(900),
-                        trigger_source: row
-                            .get("trigger_source")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("d1_hydrated")
-                            .to_string(),
-                        observed_turns: row
-                            .get("observed_turns")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        observed_models: row
-                            .get("observed_models")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        sealed_shards: row
-                            .get("sealed_shards")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        newly_sealed_shards: row
-                            .get("newly_sealed_shards")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        shards_compacted: row
-                            .get("shards_compacted")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        snapshot_sha256: sha.to_string(),
-                    };
+            let mut remote_manifest_slugs = HashSet::new();
+            let manifests_ok = manifests_res.is_ok();
+            match manifests_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_manifest_row(&row) {
+                            remote_manifest_slugs.insert(rec.slug.clone());
+                            guard.manifests.insert(rec.slug.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("release_manifests", err),
+            }
+
+            let mut remote_release_audit_ids = HashSet::new();
+            let release_audit_ok = audit_events_res.is_ok();
+            match audit_events_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(ev) = parse_audit_event_row(&row) {
+                            remote_release_audit_ids.insert(ev.id.clone());
+                            guard.audit_events.retain(|e| e.id != ev.id);
+                            guard.audit_events.push(ev);
+                            hydrated += 1;
+                        }
+                    }
+                    guard
+                        .audit_events
+                        .sort_by(|a, b| a.created_at.cmp(&b.created_at));
+                    if guard.audit_events.len() > 2000 {
+                        let drain = guard.audit_events.len() - 2000;
+                        guard.audit_events.drain(0..drain);
+                    }
+                }
+                Err(err) => record_err("release_audit_log", err),
+            }
+
+            match shards_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(r2_key), Some(bucket), Some(sha256)) = (
+                            row.get("r2_key").and_then(|v| v.as_str()),
+                            row.get("bucket").and_then(|v| v.as_str()),
+                            row.get("sha256").and_then(|v| v.as_str()),
+                        ) {
+                            let desc = TelemetryShardDescriptor {
+                                r2_key: r2_key.to_string(),
+                                bucket: bucket.to_string(),
+                                shard_id: row.get("shard_id").and_then(|v| v.as_u64()).unwrap_or(0)
+                                    as usize,
+                                seq: row.get("seq").and_then(|v| v.as_u64()).unwrap_or(0),
+                                format_version: row
+                                    .get("format_version")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(3)
+                                    as u16,
+                                encoding: row.get("encoding").and_then(|v| v.as_u64()).unwrap_or(1)
+                                    as u8,
+                                key_interned: row
+                                    .get("key_interned")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(1)
+                                    != 0,
+                                record_count: row
+                                    .get("record_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                byte_size: row
+                                    .get("byte_size")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                raw_byte_size: row
+                                    .get("raw_byte_size")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                min_timestamp_ms: row
+                                    .get("min_timestamp_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                max_timestamp_ms: row
+                                    .get("max_timestamp_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                crc32: row.get("crc32").and_then(|v| v.as_u64()).unwrap_or(0)
+                                    as u32,
+                                sha256: sha256.to_string(),
+                                created_at: row
+                                    .get("created_at")
+                                    .and_then(|v| v.as_str())
+                                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                                    .map(|dt| dt.with_timezone(&chrono::Utc))
+                                    .unwrap_or_else(chrono::Utc::now),
+                            };
+                            guard.telemetry_shards.insert(desc.r2_key.clone(), desc);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("telemetry_shards", err),
+            }
+
+            match pubs_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(rev), Some(sha)) = (
+                            row.get("revision").and_then(|v| v.as_u64()),
+                            row.get("snapshot_sha256").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = CuratedPublicationRecord {
+                                revision: rev,
+                                published_at_ms: row
+                                    .get("published_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                next_refresh_at_ms: row
+                                    .get("next_refresh_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                cadence_seconds: row
+                                    .get("cadence_seconds")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(900),
+                                trigger_source: row
+                                    .get("trigger_source")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("d1_hydrated")
+                                    .to_string(),
+                                observed_turns: row
+                                    .get("observed_turns")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                observed_models: row
+                                    .get("observed_models")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                sealed_shards: row
+                                    .get("sealed_shards")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                newly_sealed_shards: row
+                                    .get("newly_sealed_shards")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                shards_compacted: row
+                                    .get("shards_compacted")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                snapshot_sha256: sha.to_string(),
+                            };
+                            guard
+                                .curated_publications
+                                .retain(|existing| existing.revision != rec.revision);
+                            guard.curated_publications.push(rec);
+                            hydrated += 1;
+                        }
+                    }
                     guard
                         .curated_publications
-                        .retain(|existing| existing.revision != rec.revision);
-                    guard.curated_publications.push(rec);
-                    hydrated += 1;
+                        .sort_by(|a, b| b.revision.cmp(&a.revision));
+                    guard.curated_publications.truncate(64);
                 }
+                Err(err) => record_err("ranking_publication_snapshots", err),
             }
-            guard
-                .curated_publications
-                .sort_by(|a, b| b.revision.cmp(&a.revision));
-            guard.curated_publications.truncate(64);
-        }
 
-        if let Ok(rows) = glxb_res {
-            for row in rows {
-                if let (Some(rev), Some(route), Some(file_name), Some(sha256)) = (
-                    row.get("revision").and_then(|v| v.as_u64()),
-                    row.get("route").and_then(|v| v.as_str()),
-                    row.get("file_name").and_then(|v| v.as_str()),
-                    row.get("sha256").and_then(|v| v.as_str()),
-                ) {
-                    let rec = D1GlxbShardCatalogRecord {
-                        revision: rev,
-                        route: route.to_string(),
-                        shard_id: row.get("shard_id").and_then(|v| v.as_u64()).unwrap_or(0)
-                            as usize,
-                        schema_id: row
-                            .get("schema_id")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("meowacc.rankings.sharded_jsonb/v1")
-                            .to_string(),
-                        file_name: file_name.to_string(),
-                        record_count: row
-                            .get("record_count")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        byte_size: row.get("byte_size").and_then(|v| v.as_u64()).unwrap_or(0)
-                            as usize,
-                        raw_byte_size: row
-                            .get("raw_byte_size")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as usize,
-                        compressed: row.get("compressed").and_then(|v| v.as_u64()).unwrap_or(1)
-                            != 0,
-                        compression_ratio: row
-                            .get("compression_ratio")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0),
-                        sha256: sha256.to_string(),
-                        state_version: row
-                            .get("state_version")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        updated_at_ms: row
-                            .get("updated_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                    };
-                    guard.glxb_shard_catalog.insert(glxb_catalog_key(&rec), rec);
-                    hydrated += 1;
+            match glxb_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(rev), Some(route), Some(file_name), Some(sha256)) = (
+                            row.get("revision").and_then(|v| v.as_u64()),
+                            row.get("route").and_then(|v| v.as_str()),
+                            row.get("file_name").and_then(|v| v.as_str()),
+                            row.get("sha256").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = D1GlxbShardCatalogRecord {
+                                revision: rev,
+                                route: route.to_string(),
+                                shard_id: row.get("shard_id").and_then(|v| v.as_u64()).unwrap_or(0)
+                                    as usize,
+                                schema_id: row
+                                    .get("schema_id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("meowacc.rankings.sharded_jsonb/v1")
+                                    .to_string(),
+                                file_name: file_name.to_string(),
+                                record_count: row
+                                    .get("record_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                byte_size: row
+                                    .get("byte_size")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                raw_byte_size: row
+                                    .get("raw_byte_size")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    as usize,
+                                compressed: row
+                                    .get("compressed")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(1)
+                                    != 0,
+                                compression_ratio: row
+                                    .get("compression_ratio")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(1.0),
+                                sha256: sha256.to_string(),
+                                state_version: row
+                                    .get("state_version")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                updated_at_ms: row
+                                    .get("updated_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                            };
+                            guard.glxb_shard_catalog.insert(glxb_catalog_key(&rec), rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("ranking_glxb_shards", err),
             }
-        }
 
-        // Hydrate CreditWatch ratings agency tables on cold Container restart (gracefully ignored
-        // when connected to a D1 database that has not yet applied migration 0009).
-        if let Ok(rows) = cw_states_res {
-            for row in rows {
-                if let (Some(provider_id), Some(rating_str)) = (
-                    row.get("provider_id").and_then(|v| v.as_str()),
-                    row.get("current_rating").and_then(|v| v.as_str()),
-                ) {
-                    let Some(current_rating) = CreditRating::parse_code(rating_str) else {
-                        continue;
-                    };
-                    let state = ProviderRatingState {
-                        provider_id: provider_id.to_string(),
-                        current_rating,
-                        status: parse_sql_enum(&row, "status").unwrap_or(RatingStatus::NotRated),
-                        outlook: parse_sql_enum(&row, "outlook")
-                            .unwrap_or(RatingOutlook::NotMeaningful),
-                        creditwatch: parse_sql_enum(&row, "creditwatch")
-                            .unwrap_or(CreditWatchDirection::None),
-                        active_creditwatch_case_id: row
-                            .get("active_creditwatch_case_id")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        authority: parse_sql_enum(&row, "authority")
-                            .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
-                        committee_override: row
-                            .get("committee_override")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0)
-                            != 0,
-                        methodology_version: row
-                            .get("methodology_version")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("CW-METH-2026.1")
-                            .to_string(),
-                        last_action_id: row
-                            .get("last_action_id")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        last_action_type: parse_sql_enum(&row, "last_action_type"),
-                        last_decided_at_ms: row
-                            .get("last_decided_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        last_reviewed_at_ms: row
-                            .get("last_reviewed_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        next_review_due_ms: row
-                            .get("next_review_due_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        observation_window_start_ms: row
-                            .get("observation_window_start_ms")
-                            .and_then(|v| v.as_u64()),
-                        observation_window_end_ms: row
-                            .get("observation_window_end_ms")
-                            .and_then(|v| v.as_u64()),
-                        observed_turns_at_decision: row
-                            .get("observed_turns_at_decision")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        evidence_sufficiency: parse_sql_enum(&row, "evidence_sufficiency")
-                            .unwrap_or(EvidenceSufficiency::Insufficient),
-                        analyst_notes: row
-                            .get("analyst_notes")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                    };
-                    guard
-                        .creditwatch_states
-                        .insert(provider_id.to_ascii_lowercase(), state);
-                    hydrated += 1;
+            // Hydrate CreditWatch ratings agency tables on cold Container restart.
+            match cw_states_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(provider_id), Some(rating_str)) = (
+                            row.get("provider_id").and_then(|v| v.as_str()),
+                            row.get("current_rating").and_then(|v| v.as_str()),
+                        ) {
+                            let Some(current_rating) = CreditRating::parse_code(rating_str) else {
+                                continue;
+                            };
+                            let state = ProviderRatingState {
+                                provider_id: provider_id.to_string(),
+                                current_rating,
+                                status: parse_sql_enum(&row, "status")
+                                    .unwrap_or(RatingStatus::NotRated),
+                                outlook: parse_sql_enum(&row, "outlook")
+                                    .unwrap_or(RatingOutlook::NotMeaningful),
+                                creditwatch: parse_sql_enum(&row, "creditwatch")
+                                    .unwrap_or(CreditWatchDirection::None),
+                                active_creditwatch_case_id: row
+                                    .get("active_creditwatch_case_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                authority: parse_sql_enum(&row, "authority")
+                                    .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
+                                committee_override: row
+                                    .get("committee_override")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    != 0,
+                                methodology_version: row
+                                    .get("methodology_version")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("CW-METH-2026.1")
+                                    .to_string(),
+                                last_action_id: row
+                                    .get("last_action_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                last_action_type: parse_sql_enum(&row, "last_action_type"),
+                                last_decided_at_ms: row
+                                    .get("last_decided_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                last_reviewed_at_ms: row
+                                    .get("last_reviewed_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                next_review_due_ms: row
+                                    .get("next_review_due_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                observation_window_start_ms: row
+                                    .get("observation_window_start_ms")
+                                    .and_then(|v| v.as_u64()),
+                                observation_window_end_ms: row
+                                    .get("observation_window_end_ms")
+                                    .and_then(|v| v.as_u64()),
+                                observed_turns_at_decision: row
+                                    .get("observed_turns_at_decision")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                evidence_sufficiency: parse_sql_enum(&row, "evidence_sufficiency")
+                                    .unwrap_or(EvidenceSufficiency::Insufficient),
+                                analyst_notes: row
+                                    .get("analyst_notes")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                            };
+                            guard
+                                .creditwatch_states
+                                .insert(provider_id.to_ascii_lowercase(), state);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("creditwatch_provider_ratings", err),
             }
-        }
 
-        if let Ok(rows) = cw_actions_res {
-            for row in rows {
-                if let (
-                    Some(action_id),
-                    Some(provider_id),
-                    Some(provider_display_name),
-                    Some(action_type),
-                    Some(previous_rating),
-                    Some(new_rating),
-                ) = (
-                    row.get("action_id").and_then(|v| v.as_str()),
-                    row.get("provider_id").and_then(|v| v.as_str()),
-                    row.get("provider_display_name").and_then(|v| v.as_str()),
-                    parse_sql_enum::<RatingActionType>(&row, "action_type"),
-                    row.get("previous_rating")
-                        .and_then(|v| v.as_str())
-                        .and_then(CreditRating::parse_code),
-                    row.get("new_rating")
-                        .and_then(|v| v.as_str())
-                        .and_then(CreditRating::parse_code),
-                ) {
-                    let rec = RatingActionRecord {
-                        action_id: action_id.to_string(),
-                        provider_id: provider_id.to_string(),
-                        provider_display_name: provider_display_name.to_string(),
-                        action_type,
-                        authority: parse_sql_enum(&row, "authority")
-                            .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
-                        committee_chair: row
-                            .get("committee_chair")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("MEOW/ACC Surveillance Engine")
-                            .to_string(),
-                        methodology_version: row
-                            .get("methodology_version")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("CW-METH-2026.1")
-                            .to_string(),
-                        previous_rating,
-                        new_rating,
-                        previous_outlook: parse_sql_enum(&row, "previous_outlook")
-                            .unwrap_or(RatingOutlook::NotMeaningful),
-                        new_outlook: parse_sql_enum(&row, "new_outlook")
-                            .unwrap_or(RatingOutlook::NotMeaningful),
-                        creditwatch_direction: parse_sql_enum(&row, "creditwatch_direction")
-                            .unwrap_or(CreditWatchDirection::None),
-                        analytical_rationale: row
-                            .get("analytical_rationale")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        supporting_evidence: parse_sql_json::<Vec<EvidenceItem>>(
-                            &row,
-                            "supporting_evidence_json",
-                        )
-                        .unwrap_or_default(),
-                        triggering_events: parse_sql_json::<Vec<String>>(
-                            &row,
-                            "triggering_events_json",
-                        )
-                        .unwrap_or_default(),
-                        observation_window_start_ms: row
-                            .get("observation_window_start_ms")
-                            .and_then(|v| v.as_u64()),
-                        observation_window_end_ms: row
-                            .get("observation_window_end_ms")
-                            .and_then(|v| v.as_u64()),
-                        observed_turns: row
-                            .get("observed_turns")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        evidence_sufficiency: parse_sql_enum(&row, "evidence_sufficiency")
-                            .unwrap_or(EvidenceSufficiency::Insufficient),
-                        confidence_assessment: row
-                            .get("confidence_assessment")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        decided_at_ms: row
-                            .get("decided_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        publication_id: row
-                            .get("publication_id")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        record_sha256: row
-                            .get("record_sha256")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                    };
+            match cw_actions_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (
+                            Some(action_id),
+                            Some(provider_id),
+                            Some(provider_display_name),
+                            Some(action_type),
+                            Some(previous_rating),
+                            Some(new_rating),
+                        ) = (
+                            row.get("action_id").and_then(|v| v.as_str()),
+                            row.get("provider_id").and_then(|v| v.as_str()),
+                            row.get("provider_display_name").and_then(|v| v.as_str()),
+                            parse_sql_enum::<RatingActionType>(&row, "action_type"),
+                            row.get("previous_rating")
+                                .and_then(|v| v.as_str())
+                                .and_then(CreditRating::parse_code),
+                            row.get("new_rating")
+                                .and_then(|v| v.as_str())
+                                .and_then(CreditRating::parse_code),
+                        ) {
+                            let rec = RatingActionRecord {
+                                action_id: action_id.to_string(),
+                                provider_id: provider_id.to_string(),
+                                provider_display_name: provider_display_name.to_string(),
+                                action_type,
+                                authority: parse_sql_enum(&row, "authority")
+                                    .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
+                                committee_chair: row
+                                    .get("committee_chair")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("MEOW/ACC Surveillance Engine")
+                                    .to_string(),
+                                methodology_version: row
+                                    .get("methodology_version")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("CW-METH-2026.1")
+                                    .to_string(),
+                                previous_rating,
+                                new_rating,
+                                previous_outlook: parse_sql_enum(&row, "previous_outlook")
+                                    .unwrap_or(RatingOutlook::NotMeaningful),
+                                new_outlook: parse_sql_enum(&row, "new_outlook")
+                                    .unwrap_or(RatingOutlook::NotMeaningful),
+                                creditwatch_direction: parse_sql_enum(
+                                    &row,
+                                    "creditwatch_direction",
+                                )
+                                .unwrap_or(CreditWatchDirection::None),
+                                analytical_rationale: row
+                                    .get("analytical_rationale")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                supporting_evidence: parse_sql_json::<Vec<EvidenceItem>>(
+                                    &row,
+                                    "supporting_evidence_json",
+                                )
+                                .unwrap_or_default(),
+                                triggering_events: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "triggering_events_json",
+                                )
+                                .unwrap_or_default(),
+                                observation_window_start_ms: row
+                                    .get("observation_window_start_ms")
+                                    .and_then(|v| v.as_u64()),
+                                observation_window_end_ms: row
+                                    .get("observation_window_end_ms")
+                                    .and_then(|v| v.as_u64()),
+                                observed_turns: row
+                                    .get("observed_turns")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                evidence_sufficiency: parse_sql_enum(&row, "evidence_sufficiency")
+                                    .unwrap_or(EvidenceSufficiency::Insufficient),
+                                confidence_assessment: row
+                                    .get("confidence_assessment")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                decided_at_ms: row
+                                    .get("decided_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                publication_id: row
+                                    .get("publication_id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                record_sha256: row
+                                    .get("record_sha256")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                            };
+                            guard
+                                .creditwatch_actions
+                                .retain(|a| a.action_id != rec.action_id);
+                            guard.creditwatch_actions.push(rec);
+                            hydrated += 1;
+                        }
+                    }
                     guard
                         .creditwatch_actions
-                        .retain(|a| a.action_id != rec.action_id);
-                    guard.creditwatch_actions.push(rec);
-                    hydrated += 1;
+                        .sort_by(|a, b| b.decided_at_ms.cmp(&a.decided_at_ms));
+                    guard.creditwatch_actions.truncate(2_000);
                 }
+                Err(err) => record_err("creditwatch_rating_actions", err),
             }
-            guard
-                .creditwatch_actions
-                .sort_by(|a, b| b.decided_at_ms.cmp(&a.decided_at_ms));
-            guard.creditwatch_actions.truncate(2_000);
-        }
 
-        if let Ok(rows) = cw_cases_res {
-            for row in rows {
-                if let (
-                    Some(case_id),
-                    Some(provider_id),
-                    Some(provider_display_name),
-                    Some(rating_at_placement),
-                    Some(direction),
-                ) = (
-                    row.get("case_id").and_then(|v| v.as_str()),
-                    row.get("provider_id").and_then(|v| v.as_str()),
-                    row.get("provider_display_name").and_then(|v| v.as_str()),
-                    row.get("rating_at_placement")
-                        .and_then(|v| v.as_str())
-                        .and_then(CreditRating::parse_code),
-                    parse_sql_enum::<CreditWatchDirection>(&row, "direction"),
-                ) {
-                    let rec = CreditWatchCase {
-                        case_id: case_id.to_string(),
-                        provider_id: provider_id.to_string(),
-                        provider_display_name: provider_display_name.to_string(),
-                        rating_at_placement,
-                        direction,
-                        status: parse_sql_enum(&row, "status")
-                            .unwrap_or(CreditWatchCaseStatus::Active),
-                        authority: parse_sql_enum(&row, "authority")
-                            .unwrap_or(DecisionAuthority::RatingCommittee),
-                        placed_at_ms: row
-                            .get("placed_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
-                        expected_resolution_window: row
-                            .get("expected_resolution_window")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("30 days")
-                            .to_string(),
-                        trigger_events: parse_sql_json::<Vec<String>>(&row, "trigger_events_json")
-                            .unwrap_or_default(),
-                        analytical_basis: row
-                            .get("analytical_basis")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        monitoring_criteria: parse_sql_json::<Vec<String>>(
-                            &row,
-                            "monitoring_criteria_json",
-                        )
-                        .unwrap_or_default(),
-                        placement_bulletin_id: row
-                            .get("placement_bulletin_id")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        resolution_bulletin_id: row
-                            .get("resolution_bulletin_id")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        resolution_action_id: row
-                            .get("resolution_action_id")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        resolution_summary: row
-                            .get("resolution_summary")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                    };
-                    guard.creditwatch_cases.insert(rec.case_id.clone(), rec);
-                    hydrated += 1;
+            match cw_cases_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (
+                            Some(case_id),
+                            Some(provider_id),
+                            Some(provider_display_name),
+                            Some(rating_at_placement),
+                            Some(direction),
+                        ) = (
+                            row.get("case_id").and_then(|v| v.as_str()),
+                            row.get("provider_id").and_then(|v| v.as_str()),
+                            row.get("provider_display_name").and_then(|v| v.as_str()),
+                            row.get("rating_at_placement")
+                                .and_then(|v| v.as_str())
+                                .and_then(CreditRating::parse_code),
+                            parse_sql_enum::<CreditWatchDirection>(&row, "direction"),
+                        ) {
+                            let rec = CreditWatchCase {
+                                case_id: case_id.to_string(),
+                                provider_id: provider_id.to_string(),
+                                provider_display_name: provider_display_name.to_string(),
+                                rating_at_placement,
+                                direction,
+                                status: parse_sql_enum(&row, "status")
+                                    .unwrap_or(CreditWatchCaseStatus::Active),
+                                authority: parse_sql_enum(&row, "authority")
+                                    .unwrap_or(DecisionAuthority::RatingCommittee),
+                                placed_at_ms: row
+                                    .get("placed_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
+                                expected_resolution_window: row
+                                    .get("expected_resolution_window")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("30 days")
+                                    .to_string(),
+                                trigger_events: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "trigger_events_json",
+                                )
+                                .unwrap_or_default(),
+                                analytical_basis: row
+                                    .get("analytical_basis")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                monitoring_criteria: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "monitoring_criteria_json",
+                                )
+                                .unwrap_or_default(),
+                                placement_bulletin_id: row
+                                    .get("placement_bulletin_id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                resolution_bulletin_id: row
+                                    .get("resolution_bulletin_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                resolution_action_id: row
+                                    .get("resolution_action_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                resolution_summary: row
+                                    .get("resolution_summary")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                            };
+                            guard.creditwatch_cases.insert(rec.case_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("creditwatch_surveillance_cases", err),
             }
-        }
 
-        if let Ok(rows) = cw_pubs_res {
-            for row in rows {
-                if let (Some(publication_id), Some(kind), Some(title)) = (
-                    row.get("publication_id").and_then(|v| v.as_str()),
-                    parse_sql_enum::<PublicationKind>(&row, "kind"),
-                    row.get("title").and_then(|v| v.as_str()),
-                ) {
-                    let rec = CreditPublication {
-                        publication_id: publication_id.to_string(),
-                        kind,
-                        provider_id: row
-                            .get("provider_id")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        provider_display_name: row
-                            .get("provider_display_name")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        title: title.to_string(),
-                        subtitle: row
-                            .get("subtitle")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        dateline: row
-                            .get("dateline")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        published_at_ms: row
-                            .get("published_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        methodology_version: row
-                            .get("methodology_version")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("CW-METH-2026.1")
-                            .to_string(),
-                        authority: parse_sql_enum(&row, "authority")
-                            .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
-                        rating_at_publication: row
-                            .get("rating_at_publication")
-                            .and_then(|v| v.as_str())
-                            .and_then(CreditRating::parse_code),
-                        previous_rating: row
-                            .get("previous_rating")
-                            .and_then(|v| v.as_str())
-                            .and_then(CreditRating::parse_code),
-                        outlook_at_publication: parse_sql_enum(&row, "outlook_at_publication"),
-                        creditwatch_at_publication: parse_sql_enum(
-                            &row,
-                            "creditwatch_at_publication",
-                        ),
-                        related_action_id: row
-                            .get("related_action_id")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        related_case_id: row
-                            .get("related_case_id")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        summary: row
-                            .get("summary")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        paragraphs: parse_sql_json::<Vec<PublicationParagraph>>(
-                            &row,
-                            "paragraphs_json",
-                        )
-                        .unwrap_or_default(),
-                        key_metrics: parse_sql_json::<Vec<EvidenceItem>>(&row, "key_metrics_json")
-                            .unwrap_or_default(),
-                        disclosures: parse_sql_json::<Vec<String>>(&row, "disclosures_json")
-                            .unwrap_or_default(),
-                        document_sha256: row
-                            .get("document_sha256")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                    };
-                    guard
-                        .creditwatch_publications
-                        .insert(rec.publication_id.clone(), rec);
-                    hydrated += 1;
+            match cw_pubs_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(publication_id), Some(kind), Some(title)) = (
+                            row.get("publication_id").and_then(|v| v.as_str()),
+                            parse_sql_enum::<PublicationKind>(&row, "kind"),
+                            row.get("title").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = CreditPublication {
+                                publication_id: publication_id.to_string(),
+                                kind,
+                                provider_id: row
+                                    .get("provider_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                provider_display_name: row
+                                    .get("provider_display_name")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                title: title.to_string(),
+                                subtitle: row
+                                    .get("subtitle")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                dateline: row
+                                    .get("dateline")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                published_at_ms: row
+                                    .get("published_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                methodology_version: row
+                                    .get("methodology_version")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("CW-METH-2026.1")
+                                    .to_string(),
+                                authority: parse_sql_enum(&row, "authority")
+                                    .unwrap_or(DecisionAuthority::AlgorithmicSurveillance),
+                                rating_at_publication: row
+                                    .get("rating_at_publication")
+                                    .and_then(|v| v.as_str())
+                                    .and_then(CreditRating::parse_code),
+                                previous_rating: row
+                                    .get("previous_rating")
+                                    .and_then(|v| v.as_str())
+                                    .and_then(CreditRating::parse_code),
+                                outlook_at_publication: parse_sql_enum(
+                                    &row,
+                                    "outlook_at_publication",
+                                ),
+                                creditwatch_at_publication: parse_sql_enum(
+                                    &row,
+                                    "creditwatch_at_publication",
+                                ),
+                                related_action_id: row
+                                    .get("related_action_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                related_case_id: row
+                                    .get("related_case_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                summary: row
+                                    .get("summary")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                paragraphs: parse_sql_json::<Vec<PublicationParagraph>>(
+                                    &row,
+                                    "paragraphs_json",
+                                )
+                                .unwrap_or_default(),
+                                key_metrics: parse_sql_json::<Vec<EvidenceItem>>(
+                                    &row,
+                                    "key_metrics_json",
+                                )
+                                .unwrap_or_default(),
+                                disclosures: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "disclosures_json",
+                                )
+                                .unwrap_or_default(),
+                                document_sha256: row
+                                    .get("document_sha256")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                            };
+                            guard
+                                .creditwatch_publications
+                                .insert(rec.publication_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("creditwatch_publications", err),
             }
-        }
 
-        if let Ok(rows) = cw_ext_res {
-            for row in rows {
-                if let (Some(evidence_id), Some(provider_id), Some(pillar), Some(headline)) = (
-                    row.get("evidence_id").and_then(|v| v.as_str()),
-                    row.get("provider_id").and_then(|v| v.as_str()),
-                    parse_sql_enum::<PillarId>(&row, "pillar"),
-                    row.get("headline").and_then(|v| v.as_str()),
-                ) {
-                    let rec = ExternalEvidenceRecord {
-                        evidence_id: evidence_id.to_string(),
-                        provider_id: provider_id.to_string(),
-                        pillar,
-                        category: row
-                            .get("category")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("general")
-                            .to_string(),
-                        severity: row
-                            .get("severity")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("medium")
-                            .to_string(),
-                        headline: headline.to_string(),
-                        detail: row
-                            .get("detail")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        source_reference: row
-                            .get("source_reference")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        submitted_by: row
-                            .get("submitted_by")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("analyst")
-                            .to_string(),
-                        observed_at_ms: row
-                            .get("observed_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        recorded_at_ms: row
-                            .get("recorded_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        active: row.get("active").and_then(|v| v.as_u64()).unwrap_or(1) != 0,
-                        resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
-                        resolution_note: row
-                            .get("resolution_note")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                    };
-                    guard
-                        .creditwatch_external_evidence
-                        .insert(rec.evidence_id.clone(), rec);
-                    hydrated += 1;
+            match cw_ext_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (
+                            Some(evidence_id),
+                            Some(provider_id),
+                            Some(pillar),
+                            Some(headline),
+                        ) = (
+                            row.get("evidence_id").and_then(|v| v.as_str()),
+                            row.get("provider_id").and_then(|v| v.as_str()),
+                            parse_sql_enum::<PillarId>(&row, "pillar"),
+                            row.get("headline").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = ExternalEvidenceRecord {
+                                evidence_id: evidence_id.to_string(),
+                                provider_id: provider_id.to_string(),
+                                pillar,
+                                category: row
+                                    .get("category")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("general")
+                                    .to_string(),
+                                severity: row
+                                    .get("severity")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("medium")
+                                    .to_string(),
+                                headline: headline.to_string(),
+                                detail: row
+                                    .get("detail")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                source_reference: row
+                                    .get("source_reference")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                submitted_by: row
+                                    .get("submitted_by")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("analyst")
+                                    .to_string(),
+                                observed_at_ms: row
+                                    .get("observed_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                recorded_at_ms: row
+                                    .get("recorded_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                active: row.get("active").and_then(|v| v.as_u64()).unwrap_or(1)
+                                    != 0,
+                                resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
+                                resolution_note: row
+                                    .get("resolution_note")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                            };
+                            guard
+                                .creditwatch_external_evidence
+                                .insert(rec.evidence_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("creditwatch_external_evidence", err),
             }
-        }
 
-        // Hydrate Personal Session Telemetry, Daily Contribution Squares, Error-Code Triage,
-        // and Crash Events on cold Container boot (gracefully ignored before migration 0010).
-        if let Ok(rows) = user_sessions_res {
-            for row in rows {
-                if let (Some(account_id), Some(org_id), Some(session_id)) = (
-                    row.get("account_id").and_then(|v| v.as_str()),
-                    row.get("org_id").and_then(|v| v.as_str()),
-                    row.get("session_id").and_then(|v| v.as_str()),
-                ) {
-                    let rec = UserTelemetrySessionRecord {
-                        account_id: account_id.to_string(),
-                        org_id: org_id.to_string(),
-                        session_id: session_id.to_string(),
-                        harness: row
-                            .get("harness")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("meowacc")
-                            .to_string(),
-                        primary_provider: row
-                            .get("primary_provider")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("unknown")
-                            .to_string(),
-                        primary_model: row
-                            .get("primary_model")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("unknown")
-                            .to_string(),
-                        os_family: row
-                            .get("os_family")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        arch: row
-                            .get("arch")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        started_at_ms: row
-                            .get("started_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        last_event_at_ms: row
-                            .get("last_event_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        ended_at_ms: row.get("ended_at_ms").and_then(|v| v.as_u64()),
-                        active_duration_ms: row
-                            .get("active_duration_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        wall_duration_ms: row
-                            .get("wall_duration_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        llm_wait_ms: row.get("llm_wait_ms").and_then(|v| v.as_u64()).unwrap_or(0),
-                        tool_exec_ms: row
-                            .get("tool_exec_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        approval_wait_ms: row
-                            .get("approval_wait_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        turn_count: row.get("turn_count").and_then(|v| v.as_u64()).unwrap_or(0),
-                        completed_turns: row
-                            .get("completed_turns")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        failed_turns: row
-                            .get("failed_turns")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        verified_shipped_turns: row
-                            .get("verified_shipped_turns")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        prompt_tokens: row
-                            .get("prompt_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        cached_prompt_tokens: row
-                            .get("cached_prompt_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        completion_tokens: row
-                            .get("completion_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        reasoning_tokens: row
-                            .get("reasoning_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        metered_prompt_tokens: row
-                            .get("metered_prompt_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        metered_cached_prompt_tokens: row
-                            .get("metered_cached_prompt_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        metered_tokens: row
-                            .get("metered_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        non_metered_tokens: row
-                            .get("non_metered_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        estimated_usd: row
-                            .get("estimated_usd")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(0.0),
-                        lines_added: row.get("lines_added").and_then(|v| v.as_u64()).unwrap_or(0),
-                        lines_removed: row
-                            .get("lines_removed")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        files_changed: row
-                            .get("files_changed")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        status: parse_sql_enum::<SessionLifecycleStatus>(&row, "status")
-                            .unwrap_or(SessionLifecycleStatus::Active),
-                        crashed: row.get("crashed").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
-                        crash_stage: parse_sql_enum::<CrashStage>(&row, "crash_stage"),
-                        crash_component: row
-                            .get("crash_component")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        crash_signal: row
-                            .get("crash_signal")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        crash_error_code: row
-                            .get("crash_error_code")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        crash_at_ms: row.get("crash_at_ms").and_then(|v| v.as_u64()),
-                        crash_fatal: row.get("crash_fatal").and_then(|v| v.as_u64()).unwrap_or(0)
-                            != 0,
-                        recovered_via: row
-                            .get("recovered_via")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        error_codes: parse_sql_json::<Vec<String>>(&row, "error_codes_json")
-                            .unwrap_or_default(),
-                        recorded_days_utc: parse_sql_json::<Vec<String>>(
-                            &row,
-                            "recorded_days_utc_json",
-                        )
-                        .unwrap_or_default(),
-                        crashed_days_utc: parse_sql_json::<Vec<String>>(
-                            &row,
-                            "crashed_days_utc_json",
-                        )
-                        .unwrap_or_default(),
-                    };
-                    let key = user_session_key(&rec.account_id, &rec.session_id);
-                    guard.user_telemetry_sessions.insert(key, rec);
-                    hydrated += 1;
+            // Hydrate Personal Session Telemetry, Daily Contribution Squares, Error-Code Triage,
+            // and Crash Events on cold Container boot.
+            match user_sessions_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(account_id), Some(org_id), Some(session_id)) = (
+                            row.get("account_id").and_then(|v| v.as_str()),
+                            row.get("org_id").and_then(|v| v.as_str()),
+                            row.get("session_id").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = UserTelemetrySessionRecord {
+                                account_id: account_id.to_string(),
+                                org_id: org_id.to_string(),
+                                session_id: session_id.to_string(),
+                                harness: row
+                                    .get("harness")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("meowacc")
+                                    .to_string(),
+                                primary_provider: row
+                                    .get("primary_provider")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("unknown")
+                                    .to_string(),
+                                primary_model: row
+                                    .get("primary_model")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("unknown")
+                                    .to_string(),
+                                os_family: row
+                                    .get("os_family")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                arch: row
+                                    .get("arch")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                started_at_ms: row
+                                    .get("started_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                last_event_at_ms: row
+                                    .get("last_event_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                ended_at_ms: row.get("ended_at_ms").and_then(|v| v.as_u64()),
+                                active_duration_ms: row
+                                    .get("active_duration_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                wall_duration_ms: row
+                                    .get("wall_duration_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                llm_wait_ms: row
+                                    .get("llm_wait_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                tool_exec_ms: row
+                                    .get("tool_exec_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                approval_wait_ms: row
+                                    .get("approval_wait_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                turn_count: row
+                                    .get("turn_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                completed_turns: row
+                                    .get("completed_turns")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                failed_turns: row
+                                    .get("failed_turns")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                verified_shipped_turns: row
+                                    .get("verified_shipped_turns")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                prompt_tokens: row
+                                    .get("prompt_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                cached_prompt_tokens: row
+                                    .get("cached_prompt_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                completion_tokens: row
+                                    .get("completion_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                reasoning_tokens: row
+                                    .get("reasoning_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                metered_prompt_tokens: row
+                                    .get("metered_prompt_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                metered_cached_prompt_tokens: row
+                                    .get("metered_cached_prompt_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                metered_tokens: row
+                                    .get("metered_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                non_metered_tokens: row
+                                    .get("non_metered_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                estimated_usd: row
+                                    .get("estimated_usd")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0),
+                                lines_added: row
+                                    .get("lines_added")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                lines_removed: row
+                                    .get("lines_removed")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                files_changed: row
+                                    .get("files_changed")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                status: parse_sql_enum::<SessionLifecycleStatus>(&row, "status")
+                                    .unwrap_or(SessionLifecycleStatus::Active),
+                                crashed: row.get("crashed").and_then(|v| v.as_u64()).unwrap_or(0)
+                                    != 0,
+                                crash_stage: parse_sql_enum::<CrashStage>(&row, "crash_stage"),
+                                crash_component: row
+                                    .get("crash_component")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                crash_signal: row
+                                    .get("crash_signal")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                crash_error_code: row
+                                    .get("crash_error_code")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                crash_at_ms: row.get("crash_at_ms").and_then(|v| v.as_u64()),
+                                crash_fatal: row
+                                    .get("crash_fatal")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    != 0,
+                                recovered_via: row
+                                    .get("recovered_via")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                error_codes: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "error_codes_json",
+                                )
+                                .unwrap_or_default(),
+                                recorded_days_utc: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "recorded_days_utc_json",
+                                )
+                                .unwrap_or_default(),
+                                crashed_days_utc: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "crashed_days_utc_json",
+                                )
+                                .unwrap_or_default(),
+                            };
+                            let key = user_session_key(&rec.account_id, &rec.session_id);
+                            guard.user_telemetry_sessions.insert(key, rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("user_telemetry_sessions", err),
             }
-        }
 
-        if let Ok(rows) = user_daily_res {
-            for row in rows {
-                if let (Some(account_id), Some(org_id), Some(day_utc)) = (
-                    row.get("account_id").and_then(|v| v.as_str()),
-                    row.get("org_id").and_then(|v| v.as_str()),
-                    row.get("day_utc").and_then(|v| v.as_str()),
-                ) {
-                    let rec = UserDailyActivityRecord {
-                        account_id: account_id.to_string(),
-                        org_id: org_id.to_string(),
-                        day_utc: day_utc.to_string(),
-                        sessions_count: row
-                            .get("sessions_count")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        crashed_sessions_count: row
-                            .get("crashed_sessions_count")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        turns_count: row.get("turns_count").and_then(|v| v.as_u64()).unwrap_or(0),
-                        verified_ships_count: row
-                            .get("verified_ships_count")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        active_time_ms: row
-                            .get("active_time_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        total_tokens: row
-                            .get("total_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        prompt_tokens: row
-                            .get("prompt_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        cached_prompt_tokens: row
-                            .get("cached_prompt_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        completion_tokens: row
-                            .get("completion_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        reasoning_tokens: row
-                            .get("reasoning_tokens")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        estimated_usd: row
-                            .get("estimated_usd")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(0.0),
-                        error_events_count: row
-                            .get("error_events_count")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        lines_changed: row
-                            .get("lines_changed")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        top_model: row
-                            .get("top_model")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        top_harness: row
-                            .get("top_harness")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        seen_session_ids: parse_sql_json::<Vec<String>>(
-                            &row,
-                            "seen_session_ids_json",
-                        )
-                        .unwrap_or_default(),
-                        crashed_session_ids: parse_sql_json::<Vec<String>>(
-                            &row,
-                            "crashed_session_ids_json",
-                        )
-                        .unwrap_or_default(),
-                    };
-                    let key = user_daily_key(&rec.account_id, &rec.org_id, &rec.day_utc);
-                    guard.user_daily_activity.insert(key, rec);
-                    hydrated += 1;
+            match user_daily_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(account_id), Some(org_id), Some(day_utc)) = (
+                            row.get("account_id").and_then(|v| v.as_str()),
+                            row.get("org_id").and_then(|v| v.as_str()),
+                            row.get("day_utc").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = UserDailyActivityRecord {
+                                account_id: account_id.to_string(),
+                                org_id: org_id.to_string(),
+                                day_utc: day_utc.to_string(),
+                                sessions_count: row
+                                    .get("sessions_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                crashed_sessions_count: row
+                                    .get("crashed_sessions_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                turns_count: row
+                                    .get("turns_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                verified_ships_count: row
+                                    .get("verified_ships_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                active_time_ms: row
+                                    .get("active_time_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                total_tokens: row
+                                    .get("total_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                prompt_tokens: row
+                                    .get("prompt_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                cached_prompt_tokens: row
+                                    .get("cached_prompt_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                completion_tokens: row
+                                    .get("completion_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                reasoning_tokens: row
+                                    .get("reasoning_tokens")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                estimated_usd: row
+                                    .get("estimated_usd")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0),
+                                error_events_count: row
+                                    .get("error_events_count")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                lines_changed: row
+                                    .get("lines_changed")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                top_model: row
+                                    .get("top_model")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                top_harness: row
+                                    .get("top_harness")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                seen_session_ids: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "seen_session_ids_json",
+                                )
+                                .unwrap_or_default(),
+                                crashed_session_ids: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "crashed_session_ids_json",
+                                )
+                                .unwrap_or_default(),
+                            };
+                            let key = user_daily_key(&rec.account_id, &rec.org_id, &rec.day_utc);
+                            guard.user_daily_activity.insert(key, rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("user_daily_activity", err),
             }
-        }
 
-        if let Ok(rows) = user_errors_res {
-            for row in rows {
-                if let (Some(account_id), Some(org_id), Some(code)) = (
-                    row.get("account_id").and_then(|v| v.as_str()),
-                    row.get("org_id").and_then(|v| v.as_str()),
-                    row.get("code").and_then(|v| v.as_str()),
-                ) {
-                    let rec = UserErrorCodeRecord {
-                        account_id: account_id.to_string(),
-                        org_id: org_id.to_string(),
-                        code: code.to_string(),
-                        source: parse_sql_enum::<ErrorCodeSource>(&row, "source")
-                            .unwrap_or(ErrorCodeSource::Unknown),
-                        severity: parse_sql_enum::<ErrorSeverity>(&row, "severity")
-                            .unwrap_or(ErrorSeverity::Medium),
-                        stage: parse_sql_enum::<CrashStage>(&row, "stage")
-                            .unwrap_or(CrashStage::Unknown),
-                        http_status: row
-                            .get("http_status")
-                            .and_then(|v| v.as_u64())
-                            .and_then(|n| u16::try_from(n).ok()),
-                        exit_code: row
-                            .get("exit_code")
-                            .and_then(|v| v.as_i64())
-                            .and_then(|n| i32::try_from(n).ok()),
-                        retryable: row.get("retryable").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
-                        occurrences: row.get("occurrences").and_then(|v| v.as_u64()).unwrap_or(0),
-                        affected_sessions: row
-                            .get("affected_sessions")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        crashed_sessions: row
-                            .get("crashed_sessions")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        first_seen_ms: row
-                            .get("first_seen_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        last_seen_ms: row
-                            .get("last_seen_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        last_session_id: row
-                            .get("last_session_id")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        last_provider: row
-                            .get("last_provider")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        last_model: row
-                            .get("last_model")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        last_harness: row
-                            .get("last_harness")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        resolution_status: parse_sql_enum::<ErrorResolutionStatus>(
-                            &row,
-                            "resolution_status",
-                        )
-                        .unwrap_or(ErrorResolutionStatus::NeedsAttention),
-                        resolution_note: row
-                            .get("resolution_note")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
-                        affected_session_ids: parse_sql_json::<Vec<String>>(
-                            &row,
-                            "affected_session_ids_json",
-                        )
-                        .unwrap_or_default(),
-                    };
-                    let key = user_error_key(&rec.account_id, &rec.org_id, &rec.code);
-                    guard.user_error_codes.insert(key, rec);
-                    hydrated += 1;
+            match user_errors_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(account_id), Some(org_id), Some(code)) = (
+                            row.get("account_id").and_then(|v| v.as_str()),
+                            row.get("org_id").and_then(|v| v.as_str()),
+                            row.get("code").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = UserErrorCodeRecord {
+                                account_id: account_id.to_string(),
+                                org_id: org_id.to_string(),
+                                code: code.to_string(),
+                                source: parse_sql_enum::<ErrorCodeSource>(&row, "source")
+                                    .unwrap_or(ErrorCodeSource::Unknown),
+                                severity: parse_sql_enum::<ErrorSeverity>(&row, "severity")
+                                    .unwrap_or(ErrorSeverity::Medium),
+                                stage: parse_sql_enum::<CrashStage>(&row, "stage")
+                                    .unwrap_or(CrashStage::Unknown),
+                                http_status: row
+                                    .get("http_status")
+                                    .and_then(|v| v.as_u64())
+                                    .and_then(|n| u16::try_from(n).ok()),
+                                exit_code: row
+                                    .get("exit_code")
+                                    .and_then(|v| v.as_i64())
+                                    .and_then(|n| i32::try_from(n).ok()),
+                                retryable: row
+                                    .get("retryable")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0)
+                                    != 0,
+                                occurrences: row
+                                    .get("occurrences")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                affected_sessions: row
+                                    .get("affected_sessions")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                crashed_sessions: row
+                                    .get("crashed_sessions")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                first_seen_ms: row
+                                    .get("first_seen_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                last_seen_ms: row
+                                    .get("last_seen_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                last_session_id: row
+                                    .get("last_session_id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                last_provider: row
+                                    .get("last_provider")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                last_model: row
+                                    .get("last_model")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                last_harness: row
+                                    .get("last_harness")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                resolution_status: parse_sql_enum::<ErrorResolutionStatus>(
+                                    &row,
+                                    "resolution_status",
+                                )
+                                .unwrap_or(ErrorResolutionStatus::NeedsAttention),
+                                resolution_note: row
+                                    .get("resolution_note")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                resolved_at_ms: row.get("resolved_at_ms").and_then(|v| v.as_u64()),
+                                affected_session_ids: parse_sql_json::<Vec<String>>(
+                                    &row,
+                                    "affected_session_ids_json",
+                                )
+                                .unwrap_or_default(),
+                            };
+                            let key = user_error_key(&rec.account_id, &rec.org_id, &rec.code);
+                            guard.user_error_codes.insert(key, rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("user_error_code_diagnostics", err),
             }
-        }
 
-        if let Ok(rows) = crash_events_res {
-            for row in rows {
-                if let (Some(crash_event_id), Some(account_id), Some(org_id), Some(session_id)) = (
-                    row.get("crash_event_id").and_then(|v| v.as_str()),
-                    row.get("account_id").and_then(|v| v.as_str()),
-                    row.get("org_id").and_then(|v| v.as_str()),
-                    row.get("session_id").and_then(|v| v.as_str()),
-                ) {
-                    let rec = SessionCrashEventRecord {
-                        crash_event_id: crash_event_id.to_string(),
-                        account_id: account_id.to_string(),
-                        org_id: org_id.to_string(),
-                        session_id: session_id.to_string(),
-                        occurred_at_ms: row
-                            .get("occurred_at_ms")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                        stage: parse_sql_enum::<CrashStage>(&row, "stage")
-                            .unwrap_or(CrashStage::Unknown),
-                        component: row
-                            .get("component")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        signal: row
-                            .get("signal")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        error_code: row
-                            .get("error_code")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        fatal: row.get("fatal").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
-                        recovered_via: row
-                            .get("recovered_via")
-                            .and_then(|v| v.as_str())
-                            .map(ToString::to_string),
-                        provider: row
-                            .get("provider")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        model: row
-                            .get("model")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        harness: row
-                            .get("harness")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                    };
+            match crash_events_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (
+                            Some(crash_event_id),
+                            Some(account_id),
+                            Some(org_id),
+                            Some(session_id),
+                        ) = (
+                            row.get("crash_event_id").and_then(|v| v.as_str()),
+                            row.get("account_id").and_then(|v| v.as_str()),
+                            row.get("org_id").and_then(|v| v.as_str()),
+                            row.get("session_id").and_then(|v| v.as_str()),
+                        ) {
+                            let rec = SessionCrashEventRecord {
+                                crash_event_id: crash_event_id.to_string(),
+                                account_id: account_id.to_string(),
+                                org_id: org_id.to_string(),
+                                session_id: session_id.to_string(),
+                                occurred_at_ms: row
+                                    .get("occurred_at_ms")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0),
+                                stage: parse_sql_enum::<CrashStage>(&row, "stage")
+                                    .unwrap_or(CrashStage::Unknown),
+                                component: row
+                                    .get("component")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                signal: row
+                                    .get("signal")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                error_code: row
+                                    .get("error_code")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                fatal: row.get("fatal").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
+                                recovered_via: row
+                                    .get("recovered_via")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToString::to_string),
+                                provider: row
+                                    .get("provider")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                model: row
+                                    .get("model")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                harness: row
+                                    .get("harness")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                            };
+                            guard
+                                .session_crash_events
+                                .retain(|c| c.crash_event_id != rec.crash_event_id);
+                            guard.session_crash_events.push(rec);
+                            hydrated += 1;
+                        }
+                    }
                     guard
                         .session_crash_events
-                        .retain(|c| c.crash_event_id != rec.crash_event_id);
-                    guard.session_crash_events.push(rec);
-                    hydrated += 1;
+                        .sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
+                    guard.session_crash_events.truncate(5000);
                 }
+                Err(err) => record_err("session_crash_events", err),
             }
-            guard
-                .session_crash_events
-                .sort_by(|a, b| b.occurred_at_ms.cmp(&a.occurred_at_ms));
-            guard.session_crash_events.truncate(5000);
-        }
 
-        if let Ok(rows) = chess_ratings_res {
-            for row in rows {
-                if let Some(rec) = parse_chess_player_rating_row(&row) {
-                    let key = chess_rating_key(&rec.account_id, rec.pool);
-                    guard.chess_player_ratings.insert(key, rec);
-                    hydrated += 1;
+            match chess_ratings_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_chess_player_rating_row(&row) {
+                            let key = chess_rating_key(&rec.account_id, rec.pool);
+                            guard.chess_player_ratings.insert(key, rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("chess_player_ratings", err),
             }
-        }
-        if let Ok(rows) = chess_matches_res {
-            for row in rows {
-                if let Some(rec) = parse_chess_match_row(&row) {
-                    guard.chess_matches.insert(rec.match_id.clone(), rec);
-                    hydrated += 1;
+            match chess_matches_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_chess_match_row(&row) {
+                            guard.chess_matches.insert(rec.match_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
                 }
+                Err(err) => record_err("chess_matches", err),
             }
-        }
-        if let Ok(rows) = chess_history_res {
-            for row in rows {
-                if let Some(rec) = parse_chess_rating_history_row(&row) {
+            match chess_history_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_chess_rating_history_row(&row) {
+                            guard
+                                .chess_rating_history
+                                .retain(|h| h.history_id != rec.history_id);
+                            guard.chess_rating_history.push(rec);
+                            hydrated += 1;
+                        }
+                    }
                     guard
                         .chess_rating_history
-                        .retain(|h| h.history_id != rec.history_id);
-                    guard.chess_rating_history.push(rec);
-                    hydrated += 1;
+                        .sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+                    guard.chess_rating_history.truncate(20_000);
+                }
+                Err(err) => record_err("chess_rating_history", err),
+            }
+
+            // Hydrate auth, organization, seat, session, API token, and billing tables from D1,
+            // and collect any local-only records created before D1 mirroring was enabled so we can
+            // backfill them idempotently in strict foreign-key order.
+            let mut remote_org_ids = HashSet::new();
+            let orgs_ok = orgs_res.is_ok();
+            match orgs_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_org_row(&row) {
+                            remote_org_ids.insert(rec.org_id.clone());
+                            guard.orgs.insert(rec.org_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("org_accounts", err),
+            }
+            let mut remote_seat_ids = HashSet::new();
+            let seats_ok = seats_res.is_ok();
+            match seats_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_seat_row(&row) {
+                            remote_seat_ids.insert(rec.seat_id.clone());
+                            guard.seats.insert(rec.seat_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("org_team_seats", err),
+            }
+            let mut remote_audit_ids = HashSet::new();
+            let org_audit_ok = org_audit_res.is_ok();
+            match org_audit_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_org_audit_row(&row) {
+                            remote_audit_ids.insert(rec.id.clone());
+                            guard.org_audit_log.retain(|existing| existing.id != rec.id);
+                            guard.org_audit_log.push(rec);
+                            hydrated += 1;
+                        }
+                    }
+                    guard
+                        .org_audit_log
+                        .sort_by(|a, b| a.created_at.cmp(&b.created_at));
+                    if guard.org_audit_log.len() > 5000 {
+                        let drain = guard.org_audit_log.len() - 5000;
+                        guard.org_audit_log.drain(0..drain);
+                    }
+                }
+                Err(err) => record_err("org_audit_log", err),
+            }
+            let mut remote_user_ids = HashSet::new();
+            let users_ok = users_res.is_ok();
+            match users_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_user_row(&row) {
+                            remote_user_ids.insert(rec.account_id.clone());
+                            guard.users.insert(rec.account_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("user_accounts", err),
+            }
+            let mut remote_session_ids = HashSet::new();
+            let sessions_ok = sessions_res.is_ok();
+            match sessions_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_session_row(&row) {
+                            remote_session_ids.insert(rec.session_id.clone());
+                            guard.sessions.insert(rec.session_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("user_sessions", err),
+            }
+            let mut remote_token_ids = HashSet::new();
+            let tokens_ok = scoped_tokens_res.is_ok();
+            match scoped_tokens_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_scoped_token_row(&row) {
+                            remote_token_ids.insert(rec.token_id.clone());
+                            guard.scoped_tokens.insert(rec.token_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("scoped_api_tokens", err),
+            }
+            let mut remote_billing_org_ids = HashSet::new();
+            let billing_ok = org_billing_res.is_ok();
+            match org_billing_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_org_billing_row(&row) {
+                            remote_billing_org_ids.insert(rec.org_id.clone());
+                            guard.org_billing.insert(rec.org_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("org_billing", err),
+            }
+            let mut remote_checkout_ids = HashSet::new();
+            let checkouts_ok = checkout_sessions_res.is_ok();
+            match checkout_sessions_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_checkout_session_row(&row) {
+                            remote_checkout_ids.insert(rec.session_id.clone());
+                            guard.checkout_sessions.insert(rec.session_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("billing_checkout_sessions", err),
+            }
+            let mut remote_invoice_ids = HashSet::new();
+            let invoices_ok = billing_invoices_res.is_ok();
+            match billing_invoices_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_billing_invoice_row(&row) {
+                            remote_invoice_ids.insert(rec.invoice_id.clone());
+                            let list = guard
+                                .billing_invoices
+                                .entry(rec.org_id.clone())
+                                .or_default();
+                            list.retain(|existing| existing.invoice_id != rec.invoice_id);
+                            list.push(rec);
+                            hydrated += 1;
+                        }
+                    }
+                    for list in guard.billing_invoices.values_mut() {
+                        list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+                        list.truncate(100);
+                    }
+                }
+                Err(err) => record_err("billing_invoices", err),
+            }
+            let mut remote_webhook_ids = HashSet::new();
+            let webhooks_ok = webhook_events_res.is_ok();
+            match webhook_events_res {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(rec) = parse_webhook_event_row(&row) {
+                            remote_webhook_ids.insert(rec.event_id.clone());
+                            guard.webhook_events.insert(rec.event_id.clone(), rec);
+                            hydrated += 1;
+                        }
+                    }
+                }
+                Err(err) => record_err("billing_webhook_events", err),
+            }
+
+            // Build ordered backfill list for any local records missing from remote D1.
+            let mut backfill_stmts: Vec<(String, Vec<serde_json::Value>)> = Vec::new();
+            if catalog_ok {
+                for entry in guard.catalog.values() {
+                    if !remote_catalog_slugs.contains(&entry.slug) {
+                        backfill_stmts.push(sql_upsert_catalog_entry(entry));
+                    }
                 }
             }
-            guard
-                .chess_rating_history
-                .sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
-            guard.chess_rating_history.truncate(20_000);
+            if manifests_ok {
+                for rec in guard.manifests.values() {
+                    if !remote_manifest_slugs.contains(&rec.slug) {
+                        backfill_stmts.push(sql_save_manifest(rec));
+                    }
+                }
+            }
+            if release_audit_ok {
+                for ev in &guard.audit_events {
+                    if !remote_release_audit_ids.contains(&ev.id) {
+                        backfill_stmts.push(sql_record_audit_event(ev));
+                    }
+                }
+            }
+            if orgs_ok {
+                for org in guard.orgs.values() {
+                    if !remote_org_ids.contains(&org.org_id) {
+                        backfill_stmts.push(sql_save_org(org));
+                    }
+                }
+            }
+            if seats_ok {
+                for seat in guard.seats.values() {
+                    if !remote_seat_ids.contains(&seat.seat_id) {
+                        backfill_stmts.push(sql_save_seat(seat));
+                    }
+                }
+            }
+            if org_audit_ok {
+                for entry in &guard.org_audit_log {
+                    if !remote_audit_ids.contains(&entry.id) {
+                        backfill_stmts.push(sql_record_org_audit(entry));
+                    }
+                }
+            }
+            if users_ok {
+                for user in guard.users.values() {
+                    if !remote_user_ids.contains(&user.account_id) {
+                        backfill_stmts.push(sql_save_user(user));
+                    }
+                }
+            }
+            if billing_ok {
+                for rec in guard.org_billing.values() {
+                    if !remote_billing_org_ids.contains(&rec.org_id) {
+                        backfill_stmts.push(sql_save_org_billing(rec));
+                    }
+                }
+            }
+            if checkouts_ok {
+                for sess in guard.checkout_sessions.values() {
+                    if !remote_checkout_ids.contains(&sess.session_id) {
+                        backfill_stmts.push(sql_save_checkout_session(sess));
+                    }
+                }
+            }
+            if invoices_ok {
+                for list in guard.billing_invoices.values() {
+                    for inv in list {
+                        if !remote_invoice_ids.contains(&inv.invoice_id) {
+                            backfill_stmts.push(sql_save_billing_invoice(inv));
+                        }
+                    }
+                }
+            }
+            if webhooks_ok {
+                for ev in guard.webhook_events.values() {
+                    if !remote_webhook_ids.contains(&ev.event_id) {
+                        backfill_stmts.push(sql_claim_webhook_event(ev));
+                    }
+                }
+            }
+            if sessions_ok {
+                for sess in guard.sessions.values() {
+                    if !remote_session_ids.contains(&sess.session_id) {
+                        backfill_stmts.push(sql_save_session(sess));
+                    }
+                }
+            }
+            if tokens_ok {
+                for tok in guard.scoped_tokens.values() {
+                    if !remote_token_ids.contains(&tok.token_id) {
+                        backfill_stmts.push(sql_save_scoped_token(tok));
+                    }
+                }
+            }
+
+            (hydrated, backfill_stmts, hydration_errors)
+        };
+
+        self.metrics
+            .last_hydration_at_ms
+            .store(now_ms_utc(), Ordering::Relaxed);
+        self.metrics
+            .last_hydration_rows
+            .store(hydrated as u64, Ordering::Relaxed);
+        self.mirror_state.set_hydration_errors(hydration_errors);
+
+        let mut backfill_errors: Vec<String> = Vec::new();
+        for (sql, params) in backfill_stmts {
+            if let Err(err) = d1.query(&sql, params.clone()).await {
+                let msg = format!("{err}");
+                eprintln!("[meowacc:d1-backfill] startup backfill failed: {msg}");
+                backfill_errors.push(msg.clone());
+                let seq = self
+                    .metrics
+                    .authoritative_seq
+                    .fetch_add(1, Ordering::AcqRel)
+                    + 1;
+                self.mirror_state.push_unresolved(UnresolvedMirrorBatch {
+                    seq,
+                    reason: format!("startup_backfill: {msg}"),
+                    stmts: vec![(sql, params)],
+                });
+            }
         }
+        self.mirror_state.set_backfill_errors(backfill_errors);
 
         Ok(hydrated)
+    }
+
+    async fn backfill_local_state_to_d1_inner(&self) -> Result<usize, StudioError> {
+        let Some(ref d1) = self.cf_d1 else {
+            return Ok(0);
+        };
+        let state_ver = self.metrics.state_version.load(Ordering::Acquire);
+        let auth_seq = self.metrics.authoritative_seq.load(Ordering::Acquire);
+        let mir_seq = self.metrics.mirrored_seq.load(Ordering::Acquire);
+        let stmts: Vec<(String, Vec<serde_json::Value>)> = {
+            let guard = self.state.read();
+            let mut out = Vec::new();
+            // 1. Control-plane catalog, manifests, release audit log
+            for entry in guard.catalog.values() {
+                out.push(sql_upsert_catalog_entry(entry));
+            }
+            for rec in guard.manifests.values() {
+                out.push(sql_save_manifest(rec));
+            }
+            for ev in &guard.audit_events {
+                out.push(sql_record_audit_event(ev));
+            }
+            // 2. Telemetry shards, curated publications, GLXB shard catalog
+            for desc in guard.telemetry_shards.values() {
+                out.push(sql_save_telemetry_shard(desc));
+            }
+            for pub_rec in &guard.curated_publications {
+                out.extend(sql_save_curated_publication(pub_rec, state_ver));
+            }
+            if !guard.glxb_shard_catalog.is_empty() {
+                let glxb_records: Vec<D1GlxbShardCatalogRecord> =
+                    guard.glxb_shard_catalog.values().cloned().collect();
+                out.extend(sql_save_glxb_shard_catalog(&glxb_records, state_ver));
+            }
+            // 3. Auth, organizations, seats, sessions, scoped tokens, billing (strict FK order)
+            for org in guard.orgs.values() {
+                out.push(sql_save_org(org));
+            }
+            for seat in guard.seats.values() {
+                out.push(sql_save_seat(seat));
+            }
+            for entry in &guard.org_audit_log {
+                out.push(sql_record_org_audit(entry));
+            }
+            for user in guard.users.values() {
+                out.push(sql_save_user(user));
+            }
+            for rec in guard.org_billing.values() {
+                out.push(sql_save_org_billing(rec));
+            }
+            for sess in guard.checkout_sessions.values() {
+                out.push(sql_save_checkout_session(sess));
+            }
+            for list in guard.billing_invoices.values() {
+                for inv in list {
+                    out.push(sql_save_billing_invoice(inv));
+                }
+            }
+            for ev in guard.webhook_events.values() {
+                out.push(sql_claim_webhook_event(ev));
+            }
+            for sess in guard.sessions.values() {
+                out.push(sql_save_session(sess));
+            }
+            for tok in guard.scoped_tokens.values() {
+                out.push(sql_save_scoped_token(tok));
+            }
+            // 4. CreditWatch ratings agency tables
+            for state in guard.creditwatch_states.values() {
+                out.push(sql_save_creditwatch_state(state, state_ver));
+            }
+            for action in &guard.creditwatch_actions {
+                out.push(sql_save_creditwatch_action(action));
+            }
+            for case in guard.creditwatch_cases.values() {
+                out.push(sql_save_creditwatch_case(case));
+            }
+            for pub_doc in guard.creditwatch_publications.values() {
+                out.push(sql_save_creditwatch_publication(pub_doc));
+            }
+            for ev in guard.creditwatch_external_evidence.values() {
+                out.push(sql_save_creditwatch_external_evidence(ev));
+            }
+            // 5. Personal session telemetry insights
+            for sess in guard.user_telemetry_sessions.values() {
+                out.push(sql_upsert_user_telemetry_session(sess));
+            }
+            for day in guard.user_daily_activity.values() {
+                out.push(sql_upsert_user_daily_activity(day));
+            }
+            for err_rec in guard.user_error_codes.values() {
+                out.push(sql_upsert_user_error_code(err_rec));
+            }
+            for crash in &guard.session_crash_events {
+                out.push(sql_record_session_crash_event(crash));
+            }
+            // 6. Pooled Chess ELO arena
+            for rating in guard.chess_player_ratings.values() {
+                out.push(sql_save_chess_player_rating(rating));
+            }
+            for m in guard.chess_matches.values() {
+                out.push(sql_save_chess_match(m));
+            }
+            for hist in &guard.chess_rating_history {
+                out.push(sql_record_chess_rating_history(hist));
+            }
+            // 7. Mirror checkpoint watermark
+            out.push(sql_upsert_d1_mirror_checkpoint(
+                "primary", auth_seq, mir_seq, state_ver,
+            ));
+            out
+        };
+
+        let mut synced = 0usize;
+        let mut errors = Vec::new();
+        for (sql, params) in stmts {
+            match d1.query(&sql, params).await {
+                Ok(_) => synced += 1,
+                Err(err) => {
+                    let msg = format!("{err}");
+                    eprintln!("[meowacc:d1-backfill] backfill statement failed: {msg}");
+                    errors.push(msg);
+                }
+            }
+        }
+        self.mirror_state.set_backfill_errors(errors.clone());
+        if let Some(first_err) = errors.first() {
+            return Err(StudioError::StorageError(format!(
+                "backfill synced {synced} statement(s) with {} error(s); first: {first_err}",
+                errors.len()
+            )));
+        }
+        Ok(synced)
+    }
+
+    async fn verify_d1_parity_inner(&self) -> Result<D1ParityReport, StudioError> {
+        let local_counts: Vec<(&'static str, usize)> = {
+            let guard = self.state.read();
+            let invoice_count: usize = guard.billing_invoices.values().map(Vec::len).sum();
+            vec![
+                ("catalog_releases", guard.catalog.len()),
+                ("release_manifests", guard.manifests.len()),
+                ("release_audit_log", guard.audit_events.len()),
+                ("telemetry_shards", guard.telemetry_shards.len()),
+                (
+                    "ranking_publication_snapshots",
+                    guard.curated_publications.len(),
+                ),
+                ("ranking_glxb_shards", guard.glxb_shard_catalog.len()),
+                ("org_accounts", guard.orgs.len()),
+                ("org_team_seats", guard.seats.len()),
+                ("org_audit_log", guard.org_audit_log.len()),
+                ("user_accounts", guard.users.len()),
+                ("user_sessions", guard.sessions.len()),
+                ("scoped_api_tokens", guard.scoped_tokens.len()),
+                ("org_billing", guard.org_billing.len()),
+                ("billing_checkout_sessions", guard.checkout_sessions.len()),
+                ("billing_invoices", invoice_count),
+                ("billing_webhook_events", guard.webhook_events.len()),
+                (
+                    "creditwatch_provider_ratings",
+                    guard.creditwatch_states.len(),
+                ),
+                (
+                    "creditwatch_rating_actions",
+                    guard.creditwatch_actions.len(),
+                ),
+                (
+                    "creditwatch_surveillance_cases",
+                    guard.creditwatch_cases.len(),
+                ),
+                (
+                    "creditwatch_publications",
+                    guard.creditwatch_publications.len(),
+                ),
+                (
+                    "creditwatch_external_evidence",
+                    guard.creditwatch_external_evidence.len(),
+                ),
+                (
+                    "user_telemetry_sessions",
+                    guard.user_telemetry_sessions.len(),
+                ),
+                ("user_daily_activity", guard.user_daily_activity.len()),
+                ("user_error_code_diagnostics", guard.user_error_codes.len()),
+                ("session_crash_events", guard.session_crash_events.len()),
+                ("chess_player_ratings", guard.chess_player_ratings.len()),
+                ("chess_matches", guard.chess_matches.len()),
+                ("chess_rating_history", guard.chess_rating_history.len()),
+            ]
+        };
+
+        let Some(ref d1) = self.cf_d1 else {
+            return Ok(D1ParityReport {
+                checked_at_ms: now_ms_utc(),
+                d1_connected: false,
+                all_in_sync: false,
+                mismatched_tables: 0,
+                query_errors: 0,
+                tables: local_counts
+                    .into_iter()
+                    .map(|(t, local)| D1TableParityRow {
+                        table: t.to_string(),
+                        local_count: local,
+                        remote_count: None,
+                        delta: None,
+                        in_sync: false,
+                        error: Some("D1 client not configured".to_string()),
+                    })
+                    .collect(),
+            });
+        };
+
+        // Query remote table counts in 4-table UNION ALL chunks (well within D1 compound SELECT limits).
+        let mut remote_map: HashMap<String, usize> = HashMap::new();
+        let mut chunk_errors: HashMap<String, String> = HashMap::new();
+        for chunk in local_counts.chunks(4) {
+            let sql = chunk
+                .iter()
+                .map(|(t, _)| format!("SELECT '{t}' AS t, COUNT(*) AS c FROM \"{t}\""))
+                .collect::<Vec<_>>()
+                .join(" UNION ALL ");
+            match d1.query(&sql, vec![]).await {
+                Ok(rows) => {
+                    for row in rows {
+                        if let (Some(t), Some(c)) = (
+                            row.get("t").and_then(|v| v.as_str()),
+                            row.get("c").and_then(|v| v.as_u64()),
+                        ) {
+                            remote_map.insert(t.to_string(), c as usize);
+                        }
+                    }
+                }
+                Err(err) => {
+                    let msg = format!("{err}");
+                    for (t, _) in chunk {
+                        chunk_errors.insert((*t).to_string(), msg.clone());
+                    }
+                }
+            }
+        }
+
+        let mut mismatched_tables = 0usize;
+        let mut query_errors = 0usize;
+        let mut tables = Vec::with_capacity(local_counts.len());
+        for (tbl, local_count) in local_counts {
+            if let Some(err) = chunk_errors.get(tbl) {
+                query_errors += 1;
+                tables.push(D1TableParityRow {
+                    table: tbl.to_string(),
+                    local_count,
+                    remote_count: None,
+                    delta: None,
+                    in_sync: false,
+                    error: Some(err.clone()),
+                });
+            } else if let Some(&remote_count) = remote_map.get(tbl) {
+                let delta = (remote_count as i64) - (local_count as i64);
+                let in_sync = remote_count == local_count;
+                if !in_sync {
+                    mismatched_tables += 1;
+                }
+                tables.push(D1TableParityRow {
+                    table: tbl.to_string(),
+                    local_count,
+                    remote_count: Some(remote_count),
+                    delta: Some(delta),
+                    in_sync,
+                    error: None,
+                });
+            } else {
+                query_errors += 1;
+                tables.push(D1TableParityRow {
+                    table: tbl.to_string(),
+                    local_count,
+                    remote_count: None,
+                    delta: None,
+                    in_sync: false,
+                    error: Some("missing count row in D1 response".to_string()),
+                });
+            }
+        }
+
+        Ok(D1ParityReport {
+            checked_at_ms: now_ms_utc(),
+            d1_connected: true,
+            all_in_sync: mismatched_tables == 0 && query_errors == 0,
+            mismatched_tables,
+            query_errors,
+            tables,
+        })
     }
 }
 
@@ -2005,35 +2839,7 @@ impl IReleaseLedger for D1Ledger {
     fn upsert_catalog_entry(&self, entry: CatalogEntry) -> Result<(), StudioError> {
         let mut guard = self.state.write();
         guard.catalog.insert(entry.slug.clone(), entry.clone());
-        let stmts = vec![(
-            "INSERT INTO catalog_releases (
-                slug, catalog, name, line, status, platform, href, field, ink, icon, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'))
-             ON CONFLICT(slug) DO UPDATE SET
-               catalog = excluded.catalog,
-               name = excluded.name,
-               line = excluded.line,
-               status = excluded.status,
-               platform = excluded.platform,
-               href = excluded.href,
-               field = excluded.field,
-               ink = excluded.ink,
-               icon = excluded.icon,
-               updated_at = datetime('now')"
-                .to_string(),
-            vec![
-                serde_json::json!(entry.slug),
-                serde_json::json!(entry.catalog),
-                serde_json::json!(entry.name),
-                serde_json::json!(entry.line),
-                serde_json::json!(format!("{:?}", entry.status)),
-                serde_json::json!(entry.platform),
-                serde_json::json!(entry.href),
-                serde_json::json!(entry.field),
-                serde_json::json!(entry.ink),
-                serde_json::json!(entry.icon),
-            ],
-        )];
+        let stmts = vec![sql_upsert_catalog_entry(&entry)];
         self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::UpsertCatalog { entry }, stmts)
     }
 
@@ -2055,12 +2861,9 @@ impl IReleaseLedger for D1Ledger {
 
     fn save_manifest_snapshot(&self, record: ReleaseManifestRecord) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_save_manifest(&record)];
         guard.manifests.insert(record.slug.clone(), record.clone());
-        self.commit_wal_and_mirror(
-            &mut guard,
-            LedgerWalEntry::SaveManifest { record },
-            Vec::new(),
-        )
+        self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::SaveManifest { record }, mirror)
     }
 
     fn get_manifest_snapshot(&self, slug: &str) -> Option<ReleaseManifestRecord> {
@@ -2074,16 +2877,13 @@ impl IReleaseLedger for D1Ledger {
 
     fn record_audit_event(&self, event: ReleaseAuditEvent) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_record_audit_event(&event)];
         guard.audit_events.push(event.clone());
         if guard.audit_events.len() > 2000 {
             let drain_count = guard.audit_events.len() - 2000;
             guard.audit_events.drain(0..drain_count);
         }
-        self.commit_wal_and_mirror(
-            &mut guard,
-            LedgerWalEntry::RecordAudit { event },
-            Vec::new(),
-        )
+        self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::RecordAudit { event }, mirror)
     }
 
     fn list_audit_events(&self, slug: &str, limit: usize) -> Vec<ReleaseAuditEvent> {
@@ -2225,6 +3025,9 @@ impl IReleaseLedger for D1Ledger {
             self.mirror_state.len(),
             self.mirror_state.oldest_seq(),
             self.cf_d1.is_some(),
+            self.mirror_state.hydration_errors(),
+            self.mirror_state.backfill_errors(),
+            self.mirror_state.recent_mirror_errors(16),
         )
     }
 
@@ -2241,15 +3044,24 @@ impl IReleaseLedger for D1Ledger {
         Box::pin(async move { self.hydrate_from_d1_inner().await })
     }
 
+    fn backfill_local_state_to_d1(&self) -> ReleaseBoxFuture<'_, usize> {
+        Box::pin(async move { self.backfill_local_state_to_d1_inner().await })
+    }
+
+    fn drain_d1_mirror_queue(&self, timeout: Duration) -> ReleaseBoxFuture<'_, bool> {
+        Box::pin(async move { Ok(self.drain_d1_mirror(timeout).await) })
+    }
+
+    fn verify_d1_parity(&self) -> ReleaseBoxFuture<'_, D1ParityReport> {
+        Box::pin(async move { self.verify_d1_parity_inner().await })
+    }
+
     fn save_org(&self, org: OrgAccount) -> Result<(), StudioError> {
         let mut guard = self.state.write();
         let stored = StoredOrgAccount::from(org);
+        let mirror = vec![sql_save_org(&stored)];
         guard.orgs.insert(stored.org_id.clone(), stored.clone());
-        self.commit_wal_and_mirror(
-            &mut guard,
-            LedgerWalEntry::SaveOrg { org: stored },
-            Vec::new(),
-        )
+        self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::SaveOrg { org: stored }, mirror)
     }
 
     fn get_org(&self, org_id: &str) -> Result<OrgAccount, StudioError> {
@@ -2282,8 +3094,9 @@ impl IReleaseLedger for D1Ledger {
 
     fn save_seat(&self, seat: TeamSeat) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_save_seat(&seat)];
         guard.seats.insert(seat.seat_id.clone(), seat.clone());
-        self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::SaveSeat { seat }, Vec::new())
+        self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::SaveSeat { seat }, mirror)
     }
 
     fn get_seat(&self, org_id: &str, seat_id: &str) -> Result<TeamSeat, StudioError> {
@@ -2312,16 +3125,13 @@ impl IReleaseLedger for D1Ledger {
 
     fn record_org_audit(&self, entry: OrgAuditEntry) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_record_org_audit(&entry)];
         guard.org_audit_log.push(entry.clone());
         if guard.org_audit_log.len() > 5000 {
             let drain = guard.org_audit_log.len() - 5000;
             guard.org_audit_log.drain(0..drain);
         }
-        self.commit_wal_and_mirror(
-            &mut guard,
-            LedgerWalEntry::RecordOrgAudit { entry },
-            Vec::new(),
-        )
+        self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::RecordOrgAudit { entry }, mirror)
     }
 
     fn list_org_audit(&self, org_id: &str, limit: usize) -> Vec<OrgAuditEntry> {
@@ -2339,13 +3149,14 @@ impl IReleaseLedger for D1Ledger {
     fn save_user(&self, user: UserAccount) -> Result<(), StudioError> {
         let mut guard = self.state.write();
         let stored = StoredUserAccount::from(user);
+        let mirror = vec![sql_save_user(&stored)];
         guard
             .users
             .insert(stored.account_id.clone(), stored.clone());
         self.commit_wal_and_mirror(
             &mut guard,
             LedgerWalEntry::SaveUser { user: stored },
-            Vec::new(),
+            mirror,
         )
     }
 
@@ -2371,14 +3182,11 @@ impl IReleaseLedger for D1Ledger {
 
     fn save_session(&self, session: UserSession) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_save_session(&session)];
         guard
             .sessions
             .insert(session.session_id.clone(), session.clone());
-        self.commit_wal_and_mirror(
-            &mut guard,
-            LedgerWalEntry::SaveSession { session },
-            Vec::new(),
-        )
+        self.commit_wal_and_mirror(&mut guard, LedgerWalEntry::SaveSession { session }, mirror)
     }
 
     fn find_session_by_token_hash(&self, sha256_hex: &str) -> Option<UserSession> {
@@ -2408,6 +3216,7 @@ impl IReleaseLedger for D1Ledger {
             if sess.account_id == account_id {
                 let now = chrono::Utc::now();
                 sess.revoked_at = Some(now);
+                let mirror = vec![sql_revoke_session(account_id, session_id, now)];
                 self.commit_wal_and_mirror(
                     &mut guard,
                     LedgerWalEntry::RevokeSession {
@@ -2415,7 +3224,7 @@ impl IReleaseLedger for D1Ledger {
                         session_id: session_id.to_string(),
                         revoked_at: now,
                     },
-                    Vec::new(),
+                    mirror,
                 )?;
                 return Ok(true);
             }
@@ -2425,13 +3234,14 @@ impl IReleaseLedger for D1Ledger {
 
     fn save_scoped_token(&self, token: ScopedApiToken) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_save_scoped_token(&token)];
         guard
             .scoped_tokens
             .insert(token.token_id.clone(), token.clone());
         self.commit_wal_and_mirror(
             &mut guard,
             LedgerWalEntry::SaveScopedToken { token },
-            Vec::new(),
+            mirror,
         )
     }
 
@@ -2462,6 +3272,7 @@ impl IReleaseLedger for D1Ledger {
             if tok.org_id == org_id {
                 let now = chrono::Utc::now();
                 tok.revoked_at = Some(now);
+                let mirror = vec![sql_revoke_scoped_token(org_id, token_id, now)];
                 self.commit_wal_and_mirror(
                     &mut guard,
                     LedgerWalEntry::RevokeScopedToken {
@@ -2469,7 +3280,7 @@ impl IReleaseLedger for D1Ledger {
                         token_id: token_id.to_string(),
                         revoked_at: now,
                     },
-                    Vec::new(),
+                    mirror,
                 )?;
                 return Ok(true);
             }
@@ -2479,13 +3290,14 @@ impl IReleaseLedger for D1Ledger {
 
     fn save_org_billing(&self, record: OrgBillingRecord) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_save_org_billing(&record)];
         guard
             .org_billing
             .insert(record.org_id.clone(), record.clone());
         self.commit_wal_and_mirror(
             &mut guard,
             LedgerWalEntry::SaveOrgBilling { record },
-            Vec::new(),
+            mirror,
         )
     }
 
@@ -2519,13 +3331,14 @@ impl IReleaseLedger for D1Ledger {
 
     fn save_checkout_session(&self, session: BillingCheckoutSession) -> Result<(), StudioError> {
         let mut guard = self.state.write();
+        let mirror = vec![sql_save_checkout_session(&session)];
         guard
             .checkout_sessions
             .insert(session.session_id.clone(), session.clone());
         self.commit_wal_and_mirror(
             &mut guard,
             LedgerWalEntry::SaveCheckoutSession { session },
-            Vec::new(),
+            mirror,
         )
     }
 
@@ -2546,10 +3359,11 @@ impl IReleaseLedger for D1Ledger {
         if list.len() > 100 {
             list.truncate(100);
         }
+        let mirror = vec![sql_save_billing_invoice(&invoice)];
         self.commit_wal_and_mirror(
             &mut guard,
             LedgerWalEntry::SaveBillingInvoice { invoice },
-            Vec::new(),
+            mirror,
         )
     }
 
@@ -2567,13 +3381,14 @@ impl IReleaseLedger for D1Ledger {
         if guard.webhook_events.contains_key(&event.event_id) {
             return Ok(false);
         }
+        let mirror = vec![sql_claim_webhook_event(&event)];
         guard
             .webhook_events
             .insert(event.event_id.clone(), event.clone());
         self.commit_wal_and_mirror(
             &mut guard,
             LedgerWalEntry::ClaimWebhookEvent { event },
-            Vec::new(),
+            mirror,
         )?;
         Ok(true)
     }
@@ -2581,12 +3396,13 @@ impl IReleaseLedger for D1Ledger {
     fn release_webhook_event_claim(&self, event_id: &str) -> Result<(), StudioError> {
         let mut guard = self.state.write();
         if guard.webhook_events.remove(event_id).is_some() {
+            let mirror = vec![sql_release_webhook_claim(event_id)];
             self.commit_wal_and_mirror(
                 &mut guard,
                 LedgerWalEntry::ReleaseWebhookClaim {
                     event_id: event_id.to_string(),
                 },
-                Vec::new(),
+                mirror,
             )?;
         }
         Ok(())
@@ -2604,6 +3420,12 @@ impl IReleaseLedger for D1Ledger {
             rec.org_id = org_id.clone();
             rec.outcome = Some(outcome.clone());
             rec.detail = detail.clone();
+            let mirror = vec![sql_update_webhook_outcome(
+                event_id,
+                org_id.as_deref(),
+                &outcome,
+                detail.as_deref(),
+            )];
             self.commit_wal_and_mirror(
                 &mut guard,
                 LedgerWalEntry::UpdateWebhookOutcome {
@@ -2612,7 +3434,7 @@ impl IReleaseLedger for D1Ledger {
                     outcome,
                     detail,
                 },
-                Vec::new(),
+                mirror,
             )?;
         }
         Ok(())

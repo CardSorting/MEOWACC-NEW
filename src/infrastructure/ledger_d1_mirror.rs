@@ -42,6 +42,8 @@ pub(crate) struct D1MirrorState {
     pub journal_path: Mutex<Option<PathBuf>>,
     pub checkpoint_path: Mutex<Option<PathBuf>>,
     pub replay_lock: tokio::sync::Mutex<()>,
+    pub last_hydration_errors: Mutex<Vec<String>>,
+    pub last_backfill_errors: Mutex<Vec<String>>,
 }
 
 impl Default for D1MirrorState {
@@ -51,6 +53,8 @@ impl Default for D1MirrorState {
             journal_path: Mutex::new(None),
             checkpoint_path: Mutex::new(None),
             replay_lock: tokio::sync::Mutex::new(()),
+            last_hydration_errors: Mutex::new(Vec::new()),
+            last_backfill_errors: Mutex::new(Vec::new()),
         }
     }
 }
@@ -200,6 +204,47 @@ impl D1MirrorState {
             .iter()
             .map(|b| b.seq)
             .min()
+    }
+
+    pub(crate) fn recent_mirror_errors(&self, limit: usize) -> Vec<String> {
+        self.unresolved
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .rev()
+            .take(limit)
+            .map(|b| format!("seq={}: {}", b.seq, b.reason))
+            .collect()
+    }
+
+    pub(crate) fn set_hydration_errors(&self, mut errors: Vec<String>) {
+        errors.truncate(32);
+        *self
+            .last_hydration_errors
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = errors;
+    }
+
+    pub(crate) fn hydration_errors(&self) -> Vec<String> {
+        self.last_hydration_errors
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn set_backfill_errors(&self, mut errors: Vec<String>) {
+        errors.truncate(32);
+        *self
+            .last_backfill_errors
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = errors;
+    }
+
+    pub(crate) fn backfill_errors(&self) -> Vec<String> {
+        self.last_backfill_errors
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 }
 
@@ -387,9 +432,41 @@ pub(crate) fn enqueue_mirror_batch(
                         advance_mirrored_seq(&worker_metrics, item.seq);
                         if worker_mirror.len() == 0 {
                             worker_mirror.persist_checkpoint(item.seq);
+                            // Flush a single remote checkpoint row when the burst drains to idle.
+                            if worker_metrics.d1_mirror_queue_depth.load(Ordering::Acquire) <= 1 {
+                                let auth_seq =
+                                    worker_metrics.authoritative_seq.load(Ordering::Acquire);
+                                let mir_seq = worker_metrics.mirrored_seq.load(Ordering::Acquire);
+                                let state_ver =
+                                    worker_metrics.state_version.load(Ordering::Acquire);
+                                let _ = d1_client
+                                    .query(
+                                        "INSERT INTO d1_mirror_checkpoints (
+                                            node_id, authoritative_seq, mirrored_seq, state_version, updated_at
+                                         ) VALUES (?1, ?2, ?3, ?4, datetime('now'))
+                                         ON CONFLICT(node_id) DO UPDATE SET
+                                           authoritative_seq = excluded.authoritative_seq,
+                                           mirrored_seq = excluded.mirrored_seq,
+                                           state_version = excluded.state_version,
+                                           updated_at = datetime('now')",
+                                        vec![
+                                            serde_json::json!("primary"),
+                                            serde_json::json!(auth_seq),
+                                            serde_json::json!(mir_seq),
+                                            serde_json::json!(state_ver),
+                                        ],
+                                    )
+                                    .await;
+                            }
                         }
                     }
                     Err((err, remaining)) => {
+                        eprintln!(
+                            "[meowacc:d1-mirror] seq={} failed ({} stmt(s) queued to dead-letter): {}",
+                            item.seq,
+                            remaining.len(),
+                            err
+                        );
                         worker_mirror.push_unresolved(UnresolvedMirrorBatch {
                             seq: item.seq,
                             reason: err,
