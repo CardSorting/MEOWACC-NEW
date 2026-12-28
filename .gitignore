@@ -16,3 +16,41 @@ cloudflare/.wrangler/
 .env.*
 !.env.example
 cloudflare/.dev.vars
+# ==============================================================================
+# Cloudflare & Secrets Hardening
+# ==============================================================================
+.wrangler/
+**/.wrangler/
+.mf/
+**/.mf/
+.dev.vars
+.dev.vars.*
+**/.dev.vars
+**/.dev.vars.*
+!.dev.vars.example
+wrangler.local.*
+wrangler.*.local.*
+wrangler.secrets*
+wrangler-secrets*
+wrangler-account.json
+.cloudflared/
+**/.cloudflared/
+cloudflared*.log
+cloudflare.ini
+r2-credentials*
+*.d1.sql
+d1-export*.sql
+.env
+.env.*
+*.env
+*.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+*.secret
+*.secrets
+credentials.json
+*-credentials.json

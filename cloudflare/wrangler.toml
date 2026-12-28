@@ -3,8 +3,8 @@ name = "meowacc-studio"
 main = "src/worker.ts"
 compatibility_date = "2026-10-04"
 compatibility_flags = ["nodejs_compat"]
-workers_dev = true
-
+workers_dev = false
+preview_urls = false
 routes = [
   { pattern = "meowacc.com", custom_domain = true },
   { pattern = "www.meowacc.com", custom_domain = true }
