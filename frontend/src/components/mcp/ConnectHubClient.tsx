@@ -152,9 +152,9 @@ export function ConnectHubClient() {
 
           <div className="conn-stat">
             <span className="conn-stat__label">MCP Capabilities</span>
-            <strong className="conn-stat__value">16 tools · 8 resources</strong>
+            <strong className="conn-stat__value">16 tools · 9 resources</strong>
             <span className="conn-stat__sub">
-              OAuth 2.1 PKCE · RFC 9728 · Zero-PII firewall
+              13 read-only auto-approved · OAuth 2.1 · Zero-PII
             </span>
           </div>
         </section>
@@ -230,17 +230,17 @@ export function ConnectHubClient() {
               [
                 [
                   'login',
-                  '1. Browser Device Login (0600 local creds)',
+                  '1. Browser Device Login (or shares native Mac app auth)',
                   'node scripts/meowacc-mcp-bridge.mjs --login',
                 ],
                 [
                   'install',
-                  '2. Auto-Merge into IDE Config',
+                  '2. Atomic Backup-Guarded IDE Install (or --inspect)',
                   'node scripts/meowacc-mcp-bridge.mjs --install cursor',
                 ],
                 [
                   'doctor',
-                  '3. End-to-End Diagnostics',
+                  '3. End-to-End MCP 2025-06-18 & Usage Diagnostics',
                   'node scripts/meowacc-mcp-bridge.mjs --doctor',
                 ],
               ] as const

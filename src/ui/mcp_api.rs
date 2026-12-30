@@ -14,6 +14,7 @@
 //! - Atomic single-turn (`report_turn_telemetry`) and multi-turn batch (`report_turn_batch`) sync
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 use axum::{
@@ -24,7 +25,6 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
-use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::core::{is_valid_harness_trend_slug, StudioService};
@@ -51,6 +51,217 @@ const RL_LIMIT_HEADER: HeaderName = HeaderName::from_static("x-meowacc-ratelimit
 const RL_REMAINING_HEADER: HeaderName = HeaderName::from_static("x-meowacc-ratelimit-remaining");
 const MAX_MCP_SESSIONS: usize = 8_192;
 const MAX_BATCH_TURNS: usize = 100;
+const MAX_MCP_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
+
+/// Lock-free atomic MCP server telemetry counters (ported from HEAV3NS-MICRO `McpTransportStats`),
+/// exposed via the live `meowacc://mcp/telemetry` resource.
+#[derive(Default)]
+struct McpServerStats {
+    requests_total: AtomicU64,
+    tool_calls_total: AtomicU64,
+    tool_errors_total: AtomicU64,
+    resource_reads_total: AtomicU64,
+    auth_rejects_total: AtomicU64,
+    rate_limit_rejects_total: AtomicU64,
+    envelope_errors_total: AtomicU64,
+    sessions_created: AtomicU64,
+    sessions_deleted: AtomicU64,
+    truncated_responses_total: AtomicU64,
+    turns_synced_total: AtomicU64,
+}
+
+impl McpServerStats {
+    fn snapshot(&self) -> Value {
+        let active_sessions = mcp_sessions().read().map(|g| g.len()).unwrap_or(0);
+        json!({
+            "requestsTotal": self.requests_total.load(Ordering::Relaxed),
+            "toolCallsTotal": self.tool_calls_total.load(Ordering::Relaxed),
+            "toolErrorsTotal": self.tool_errors_total.load(Ordering::Relaxed),
+            "resourceReadsTotal": self.resource_reads_total.load(Ordering::Relaxed),
+            "authRejectsTotal": self.auth_rejects_total.load(Ordering::Relaxed),
+            "rateLimitRejectsTotal": self.rate_limit_rejects_total.load(Ordering::Relaxed),
+            "envelopeErrorsTotal": self.envelope_errors_total.load(Ordering::Relaxed),
+            "sessionsCreated": self.sessions_created.load(Ordering::Relaxed),
+            "sessionsDeleted": self.sessions_deleted.load(Ordering::Relaxed),
+            "activeSessions": active_sessions,
+            "truncatedResponsesTotal": self.truncated_responses_total.load(Ordering::Relaxed),
+            "turnsSyncedTotal": self.turns_synced_total.load(Ordering::Relaxed),
+            "maxOutputBytes": MAX_MCP_TOOL_OUTPUT_BYTES,
+            "protocolVersions": ["2025-06-18", "2025-03-26", "2024-11-05"]
+        })
+    }
+}
+
+fn mcp_stats() -> &'static McpServerStats {
+    static STATS: OnceLock<McpServerStats> = OnceLock::new();
+    STATS.get_or_init(McpServerStats::default)
+}
+
+/// Truncates UTF-8 text cleanly at a valid char boundary to stay within `max_bytes`
+/// (ported from HEAV3NS-MICRO `mcp_state::truncate_utf8_bytes`).
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> (String, bool) {
+    if s.len() <= max_bytes {
+        return (s.to_string(), false);
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    let suffix = format!("\n...[truncated: {} bytes omitted]", s.len() - end);
+    (format!("{}{}", &s[..end], suffix), true)
+}
+
+/// Defense-in-depth outbound secret redaction for MCP tool & resource strings
+/// (ported from HEAV3NS-MICRO `mcp_state::redact_json_secrets`).
+fn redact_secret_tokens(input: &str) -> String {
+    const PREFIXES: &[&str] = &[
+        "meow_tok_",
+        "meow_ref_",
+        "sk-ant-",
+        "sk-proj-",
+        "sk-",
+        "ghp_",
+        "gho_",
+        "github_pat_",
+        "AIza",
+        "AKIA",
+        "xoxb-",
+        "xoxp-",
+    ];
+    let mut out = input.to_string();
+    for prefix in PREFIXES {
+        let mut search_from = 0usize;
+        while let Some(rel) = out[search_from..].find(prefix) {
+            let start = search_from + rel;
+            let after_prefix = start + prefix.len();
+            let mut end = after_prefix;
+            for (offset, ch) in out[after_prefix..].char_indices() {
+                if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+                    end = after_prefix + offset + ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            if end - after_prefix >= 12 {
+                let replacement = format!("{prefix}[REDACTED]");
+                out.replace_range(start..end, &replacement);
+                search_from = start + replacement.len();
+            } else {
+                search_from = after_prefix;
+            }
+        }
+    }
+    out
+}
+
+fn redact_outbound_json(val: &Value) -> Value {
+    match val {
+        Value::String(s) => Value::String(redact_secret_tokens(s)),
+        Value::Array(items) => Value::Array(items.iter().map(redact_outbound_json).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), redact_outbound_json(v)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn is_valid_rpc_id(v: &Value) -> bool {
+    v.is_string() || v.is_number() || v.is_null()
+}
+
+enum ParsedJsonRpc {
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    Invalid {
+        id: Value,
+        code: i64,
+        message: &'static str,
+    },
+}
+
+/// Strictly validates JSON-RPC 2.0 envelopes (ported from HEAV3NS-MICRO `parse_jsonrpc_envelope`).
+fn parse_jsonrpc_envelope(msg: &Value) -> ParsedJsonRpc {
+    let Some(obj) = msg.as_object() else {
+        return ParsedJsonRpc::Invalid {
+            id: Value::Null,
+            code: -32600,
+            message: "Invalid Request: expected JSON object",
+        };
+    };
+    if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        let id = obj
+            .get("id")
+            .filter(|v| is_valid_rpc_id(v))
+            .cloned()
+            .unwrap_or(Value::Null);
+        return ParsedJsonRpc::Invalid {
+            id,
+            code: -32600,
+            message: "Invalid Request: 'jsonrpc' must be '2.0'",
+        };
+    }
+    if let Some(raw_id) = obj.get("id") {
+        if !is_valid_rpc_id(raw_id) {
+            return ParsedJsonRpc::Invalid {
+                id: Value::Null,
+                code: -32600,
+                message: "Invalid Request: 'id' must be string, number, or null",
+            };
+        }
+    }
+    let Some(method) = obj
+        .get("method")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        let id = obj.get("id").cloned().unwrap_or(Value::Null);
+        return ParsedJsonRpc::Invalid {
+            id,
+            code: -32600,
+            message: "Invalid Request: missing or invalid 'method'",
+        };
+    };
+    let params = match obj.get("params") {
+        None | Some(Value::Null) => json!({}),
+        Some(v) if v.is_object() => v.clone(),
+        Some(_) => {
+            let id = obj.get("id").cloned().unwrap_or(Value::Null);
+            return ParsedJsonRpc::Invalid {
+                id,
+                code: -32602,
+                message: "Invalid params: expected JSON object",
+            };
+        }
+    };
+    match obj.get("id").cloned().filter(|v| !v.is_null()) {
+        Some(id) => ParsedJsonRpc::Request {
+            id,
+            method: method.to_string(),
+            params,
+        },
+        None => ParsedJsonRpc::Notification {
+            method: method.to_string(),
+            params,
+        },
+    }
+}
+
+fn is_valid_rfc5424_level(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency"
+    )
+}
 
 #[derive(Debug, Clone)]
 struct McpSessionContext {
@@ -303,7 +514,9 @@ async fn mcp_delete_session_handler(
                     );
                 }
             }
-            guard.remove(&sid);
+            if guard.remove(&sid).is_some() {
+                mcp_stats().sessions_deleted.fetch_add(1, Ordering::Relaxed);
+            }
         }
     }
     attach_mcp_cors(StatusCode::NO_CONTENT.into_response())
@@ -372,6 +585,7 @@ async fn mcp_discovery_handler() -> Response {
             "meowacc://account/insights",
             "meowacc://account/sessions",
             "meowacc://account/errors",
+            "meowacc://mcp/telemetry",
             "meowacc://rankings/harnesses",
             "meowacc://rankings/harnesses/trends",
             "meowacc://rankings/models",
@@ -380,17 +594,6 @@ async fn mcp_discovery_handler() -> Response {
         ]
     });
     attach_mcp_cors((StatusCode::OK, Json(payload)).into_response())
-}
-
-#[derive(Debug, Deserialize)]
-struct JsonRpcRequest {
-    #[allow(dead_code)]
-    jsonrpc: Option<String>,
-    #[serde(default)]
-    id: Option<Value>,
-    method: String,
-    #[serde(default)]
-    params: Value,
 }
 
 fn rpc_ok(id: Value, result: Value) -> Response {
@@ -468,6 +671,9 @@ fn extract_mcp_token(headers: &HeaderMap) -> Option<(String, bool)> {
 }
 
 fn mcp_auth_error_response(id: Value, err: StudioError) -> Response {
+    mcp_stats()
+        .auth_rejects_total
+        .fetch_add(1, Ordering::Relaxed);
     match err {
         StudioError::Forbidden(detail) => {
             let is_tier = detail.starts_with("active_tier_required");
@@ -512,14 +718,14 @@ fn mcp_auth_error_response(id: Value, err: StudioError) -> Response {
                         "id": id,
                         "error": {
                             "code": -32001,
-                            "message": "MCP authentication required: provide Authorization: Bearer meow_tok_... issued from an account with an active Solo, Studio, or Enterprise tier.",
+                            "message": "MCP authentication required: sign in with OAuth 2.1 or provide Authorization: Bearer meow_tok_... from your free MEOW/ACC account.",
                             "data": {
                                 "error": "authentication_required",
-                                "eligible_tiers": ["solo", "studio", "enterprise"],
+                                "connect_url": "https://meowacc.com/connect",
                                 "token_issuance_url": "https://meowacc.com/account/tokens",
                                 "device_auth_endpoint": "https://meowacc.com/api/auth/device/start",
                                 "cli_login_command": "node scripts/meowacc-mcp-bridge.mjs --login",
-                                "protected_resource_metadata": "https://meowacc.com/.well-known/oauth-protected-resource"
+                                "protected_resource_metadata": "https://meowacc.com/.well-known/oauth-protected-resource/mcp"
                             }
                         }
                     })),
@@ -529,7 +735,7 @@ fn mcp_auth_error_response(id: Value, err: StudioError) -> Response {
             resp.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
                 HeaderValue::from_static(
-                    "Bearer realm=\"meowacc-mcp\", resource_metadata=\"https://meowacc.com/.well-known/oauth-protected-resource\", error=\"invalid_token\"",
+                    "Bearer realm=\"meowacc-mcp\", resource_metadata=\"https://meowacc.com/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\"",
                 ),
             );
             resp
@@ -562,10 +768,19 @@ fn attach_mcp_tier_headers(
 async fn mcp_jsonrpc_handler(
     State(service): State<StudioService>,
     headers: HeaderMap,
-    Json(req): Json<JsonRpcRequest>,
+    Json(raw_msg): Json<Value>,
 ) -> Response {
-    let is_notification = req.id.is_none();
-    let id = req.id.unwrap_or(Value::Null);
+    mcp_stats().requests_total.fetch_add(1, Ordering::Relaxed);
+    let (is_notification, id, method, params) = match parse_jsonrpc_envelope(&raw_msg) {
+        ParsedJsonRpc::Request { id, method, params } => (false, id, method, params),
+        ParsedJsonRpc::Notification { method, params } => (true, Value::Null, method, params),
+        ParsedJsonRpc::Invalid { id, code, message } => {
+            mcp_stats()
+                .envelope_errors_total
+                .fetch_add(1, Ordering::Relaxed);
+            return rpc_err(id, code, message);
+        }
+    };
 
     let Some((raw_tok, is_cookie)) = extract_mcp_token(&headers) else {
         return mcp_auth_error_response(id, StudioError::Unauthorized);
@@ -577,6 +792,9 @@ async fn mcp_jsonrpc_handler(
 
     let (allowed, remaining, retry_after) = service.check_mcp_rate_limit(&auth_ctx);
     if !allowed {
+        mcp_stats()
+            .rate_limit_rejects_total
+            .fetch_add(1, Ordering::Relaxed);
         let mut resp = attach_mcp_cors(
             (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -621,10 +839,9 @@ async fn mcp_jsonrpc_handler(
         }
     }
 
-    let resp = match req.method.as_str() {
+    let resp = match method.as_str() {
         "initialize" => {
-            let requested_version = req
-                .params
+            let requested_version = params
                 .get("protocolVersion")
                 .and_then(Value::as_str)
                 .unwrap_or(MCP_PROTOCOL_VERSION);
@@ -634,7 +851,7 @@ async fn mcp_jsonrpc_handler(
                 _ => MCP_PROTOCOL_VERSION,
             };
 
-            let client_info = req.params.get("clientInfo");
+            let client_info = params.get("clientInfo");
             let client_name = client_info
                 .and_then(|c| c.get("name"))
                 .and_then(Value::as_str)
@@ -665,7 +882,7 @@ async fn mcp_jsonrpc_handler(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string);
-            let capability_keys = extract_capability_keys(&req.params);
+            let capability_keys = extract_capability_keys(&params);
             let cap_refs: Vec<&str> = capability_keys.iter().map(String::as_str).collect();
 
             let header_harness = extract_explicit_harness_header(&headers);
@@ -760,6 +977,7 @@ async fn mcp_jsonrpc_handler(
                 },
             );
 
+            mcp_stats().sessions_created.fetch_add(1, Ordering::Relaxed);
             let mut resp = rpc_ok(
                 id,
                 json!({
@@ -767,7 +985,8 @@ async fn mcp_jsonrpc_handler(
                     "capabilities": {
                         "tools": { "listChanged": false },
                         "resources": { "subscribe": false, "listChanged": false },
-                        "prompts": { "listChanged": false }
+                        "prompts": { "listChanged": false },
+                        "logging": {}
                     },
                     "serverInfo": {
                         "name": MCP_SERVER_NAME,
@@ -807,8 +1026,29 @@ async fn mcp_jsonrpc_handler(
             attach_mcp_cors(StatusCode::ACCEPTED.into_response())
         }
         "ping" => rpc_ok(id, json!({})),
+        "logging/setLevel" => {
+            let Some(level) = params.get("level").and_then(Value::as_str) else {
+                return attach_mcp_tier_headers(
+                    rpc_err(id, -32602, "logging/setLevel requires string 'level'"),
+                    &auth_ctx,
+                    remaining,
+                );
+            };
+            if !is_valid_rfc5424_level(level) {
+                return attach_mcp_tier_headers(
+                    rpc_err(
+                        id,
+                        -32602,
+                        format!("Invalid logging level '{level}'; expected RFC 5424 level (debug..emergency)"),
+                    ),
+                    &auth_ctx,
+                    remaining,
+                );
+            }
+            rpc_ok(id, json!({}))
+        }
         "tools/list" => rpc_ok(id, json!({ "tools": mcp_tools_schema() })),
-        "tools/call" => handle_tool_call(&service, &headers, &auth_ctx, id, &req.params),
+        "tools/call" => handle_tool_call(&service, &headers, &auth_ctx, id, &params),
         "resources/list" => rpc_ok(
             id,
             json!({
@@ -829,6 +1069,12 @@ async fn mcp_jsonrpc_handler(
                         "uri": "meowacc://account/errors",
                         "name": "My Error Codes & Plain-English Fixes",
                         "description": "Authenticated user's observed error codes (last 90 days) with resolution status, affected stages, and concrete remediation steps.",
+                        "mimeType": "application/json"
+                    },
+                    {
+                        "uri": "meowacc://mcp/telemetry",
+                        "name": "MCP Server Health & Transport Counters",
+                        "description": "Live lock-free MCP request, tool call, session, truncation, and synced turn counters.",
                         "mimeType": "application/json"
                     },
                     {
@@ -864,7 +1110,7 @@ async fn mcp_jsonrpc_handler(
                 ]
             }),
         ),
-        "resources/read" => handle_resource_read(&service, &auth_ctx, id, &req.params),
+        "resources/read" => handle_resource_read(&service, &auth_ctx, id, &params),
         "prompts/list" => rpc_ok(
             id,
             json!({
@@ -895,10 +1141,9 @@ async fn mcp_jsonrpc_handler(
             }),
         ),
         "prompts/get" => {
-            let name = req.params.get("name").and_then(Value::as_str).unwrap_or("");
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             if name == "review-my-usage" {
-                let days = req
-                    .params
+                let days = params
                     .get("arguments")
                     .and_then(|a| a.get("days"))
                     .and_then(|v| {
@@ -907,29 +1152,36 @@ async fn mcp_jsonrpc_handler(
                             .or_else(|| v.as_u64().map(|n| n.to_string()))
                     })
                     .unwrap_or_else(|| "30".to_string());
-                return rpc_ok(
-                    id,
-                    json!({
-                        "description": "Audit personal coding usage, KV-cache reuse, and error codes from MEOW/ACC.",
-                        "messages": [
-                            {
-                                "role": "user",
-                                "content": {
-                                    "type": "text",
-                                    "text": format!(
-                                        "Call `get_my_usage_insights` (days={days}) and `get_my_error_codes` (status=\"needs_attention\", days={days}) from the MEOW/ACC MCP server, then summarize my active coding time, total tokens, KV-cache savings, top models/harnesses, and concrete next steps for any open error codes."
-                                    )
+                return attach_mcp_tier_headers(
+                    rpc_ok(
+                        id,
+                        json!({
+                            "description": "Audit personal coding usage, KV-cache reuse, and error codes from MEOW/ACC.",
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": {
+                                        "type": "text",
+                                        "text": format!(
+                                            "Call `get_my_usage_insights` (days={days}) and `get_my_error_codes` (status=\"needs_attention\", days={days}) from the MEOW/ACC MCP server, then summarize my active coding time, total tokens, KV-cache savings, top models/harnesses, and concrete next steps for any open error codes."
+                                        )
+                                    }
                                 }
-                            }
-                        ]
-                    }),
+                            ]
+                        }),
+                    ),
+                    &auth_ctx,
+                    remaining,
                 );
             }
             if name != "sync-coding-turn" {
-                return rpc_err(id, -32602, format!("unknown prompt '{name}'"));
+                return attach_mcp_tier_headers(
+                    rpc_err(id, -32602, format!("unknown prompt '{name}'")),
+                    &auth_ctx,
+                    remaining,
+                );
             }
-            let harness = req
-                .params
+            let harness = params
                 .get("arguments")
                 .and_then(|a| a.get("harness"))
                 .and_then(Value::as_str)
@@ -1056,246 +1308,357 @@ fn turn_properties_schema() -> Value {
     Value::Object(props)
 }
 
+fn annotate_mcp_tool(mut tool: Value, title: &str, read_only: bool, idempotent: bool) -> Value {
+    if let Some(obj) = tool.as_object_mut() {
+        obj.insert(
+            "annotations".to_string(),
+            json!({
+                "title": title,
+                "readOnlyHint": read_only,
+                "destructiveHint": false,
+                "idempotentHint": idempotent,
+                "openWorldHint": false
+            }),
+        );
+    }
+    tool
+}
+
 fn mcp_tools_schema() -> Value {
     let props = turn_properties_schema();
-    json!([
-        {
-            "name": "report_turn_telemetry",
-            "description": "Sync one zero-PII verified coding turn from any external AI coding harness into MEOW/ACC live harness & model rankings. Automatically classifies harness (8-tier) and upstream provider/model (6-tier including api_host and Bedrock/Vertex/OpenRouter/Ollama wire formats).",
-            "inputSchema": {
-                "type": "object",
-                "properties": props,
-                "required": ["model"]
-            }
-        },
-        {
-            "name": "report_turn_batch",
-            "description": "Sync up to 100 zero-PII verified coding turns in a single atomic MCP call. Inherits session-level harness/provider/api_host defaults while allowing per-turn overrides.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "harness": { "type": "string", "description": "Optional batch-level harness override." },
-                    "provider": { "type": "string", "description": "Optional batch-level provider override." },
-                    "api_host": { "type": "string", "description": "Optional batch-level API hostname (e.g. 'openrouter.ai', 'localhost:11434')." },
-                    "turns": {
-                        "type": "array",
-                        "minItems": 1,
-                        "maxItems": MAX_BATCH_TURNS,
-                        "items": {
-                            "type": "object",
-                            "properties": turn_properties_schema(),
-                            "required": ["model"]
+    let raw = vec![
+        annotate_mcp_tool(
+            json!({
+                "name": "report_turn_telemetry",
+                "description": "Sync one zero-PII verified coding turn from any external AI coding harness into MEOW/ACC live harness & model rankings. Automatically classifies harness (10-tier) and upstream provider/model (7-tier including api_host and Bedrock/Vertex/OpenRouter/Ollama wire formats).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": props,
+                    "required": ["model"]
+                }
+            }),
+            "Report Coding Turn Telemetry",
+            false,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "report_turn_batch",
+                "description": "Sync up to 100 zero-PII verified coding turns in a single atomic MCP call. Inherits session-level harness/provider/api_host defaults while allowing per-turn overrides.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "harness": { "type": "string", "description": "Optional batch-level harness override." },
+                        "provider": { "type": "string", "description": "Optional batch-level provider override." },
+                        "api_host": { "type": "string", "description": "Optional batch-level API hostname (e.g. 'openrouter.ai', 'localhost:11434')." },
+                        "turns": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": MAX_BATCH_TURNS,
+                            "items": {
+                                "type": "object",
+                                "properties": turn_properties_schema(),
+                                "required": ["model"]
+                            }
                         }
-                    }
-                },
-                "required": ["turns"]
-            }
-        },
-        {
-            "name": "get_harness_rankings",
-            "description": "Retrieve live ecosystem rankings showing which AI coding harnesses are processing the most tokens, which providers & models each harness is routing to, Verified Token Cap (vTOK), ship rates, and KV-cache hit rates.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
-                    "include_unobserved": { "type": "boolean", "default": false }
-                }
-            }
-        },
-        {
-            "name": "get_harness_detail",
-            "description": "Inspect a single AI coding harness (e.g. 'meowacc', 'claude-code', 'cursor', 'codex-cli', 'factory-droid') to see its exact provider routing breakdown, (Provider, Model) token matrix, observed versions, ship rates, latency, and BYOK/local capabilities.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "harness": { "type": "string", "description": "Harness identifier or alias (e.g. 'meowacc', 'claude-code', 'cursor', 'codex-cli')." },
-                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
-                },
-                "required": ["harness"]
-            }
-        },
-        {
-            "name": "get_harness_trends",
-            "description": "Fetch live server-computed Pareto frontiers and telemetry capture breakdown (native MEOWACC, MCP, HTTP ingest) for AI coding harnesses across dedicated trend lenses (frontier, latency, cache, volume, ecosystem).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "trend": {
-                        "type": "string",
-                        "enum": ["frontier", "latency", "cache", "volume", "ecosystem", "plumbing", "throughput"],
-                        "description": "Optional focused trend slug; omit to return all 7 Pareto trend frontiers (including plumbing & quality-adjusted throughput)."
                     },
-                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
-                    "include_unobserved": { "type": "boolean", "default": false }
+                    "required": ["turns"]
                 }
-            }
-        },
-        {
-            "name": "get_provider_credit_rating",
-            "description": "Fetch an official MEOW/ACC CreditWatch institutional Provider Credit Opinion (rating AAA–D/NR, outlook, CreditWatch status, 6-pillar bands, behavioral penalty, Pillar 7 transport forensics, and active surveillance triggers) for a specific AI inference provider, or omit `provider` to retrieve the full Ratings Registry and active CreditWatch docket.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "provider": {
-                        "type": "string",
-                        "description": "Optional provider slug (e.g. 'anthropic', 'openai', 'openrouter', 'ollama'); omit for full Ratings Registry overview."
+            }),
+            "Report Coding Turn Batch",
+            false,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_harness_rankings",
+                "description": "Retrieve live ecosystem rankings showing which AI coding harnesses are processing the most tokens, which providers & models each harness is routing to, Verified Token Cap (vTOK), ship rates, and KV-cache hit rates.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
+                        "include_unobserved": { "type": "boolean", "default": false }
                     },
-                    "include_unrated": {
-                        "type": "boolean",
-                        "default": false,
-                        "description": "When fetching the registry overview, include NR (Not Rated) providers."
-                    }
+                    "additionalProperties": false
                 }
-            }
-        },
-        {
-            "name": "classify_harness_context",
-            "description": "Inspect what coding harness, version, classification source, confidence score, secondary candidates, and inferred upstream provider/model MEOW/ACC detects for the active MCP session or sample signals.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "harness": { "type": "string", "description": "Optional harness override to test." },
-                    "client_name": { "type": "string", "description": "Optional MCP clientInfo.name to test." },
-                    "website_url": { "type": "string", "description": "Optional MCP clientInfo.websiteUrl to test." },
-                    "extension_id": { "type": "string", "description": "Optional IDE extension ID (e.g. 'rooveterinaryinc.roo-cline') to test." },
-                    "user_agent": { "type": "string", "description": "Optional HTTP User-Agent string to test." },
-                    "env_marker": { "type": "string", "description": "Optional non-secret env var name (e.g. 'CURSOR_TRACE_ID') to test." },
-                    "tools_used": { "type": "array", "items": { "type": "string" }, "description": "Optional canonical tool names to test tool fingerprinting." },
-                    "model": { "type": "string", "description": "Optional model identifier to test provider inference." },
-                    "provider": { "type": "string", "description": "Optional provider override to test." },
-                    "api_host": { "type": "string", "description": "Optional upstream API host/URL (sanitized to hostname only) to test endpoint provider classification." }
-                }
-            }
-        },
-        {
-            "name": "list_supported_harnesses",
-            "description": "Return the full MEOW/ACC Harness Factory catalog (45+ coding harnesses) including category, native providers, match priority, IDE extension IDs, clientInfo signatures, canonical tool fingerprints, and safe env markers so agents can self-configure.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "category": {
-                        "type": "string",
-                        "enum": ["all", "native_runtime", "cli_agent", "ai_ide", "ide_extension", "cloud_agent", "custom_mcp"],
-                        "default": "all"
-                    }
-                }
-            }
-        },
-        {
-            "name": "get_model_rankings",
-            "description": "Retrieve live CoinMarketCap-style Verified Token Cap rankings for observed AI coding models.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 15 }
-                }
-            }
-        },
-        {
-            "name": "get_model_tokenomics",
-            "description": "Inspect deep tokenomics, 5-pillar velocity breakdown, bottleneck diagnosis, and cross-provider venues for a single canonical model slug (e.g. 'gpt-6-luna').",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "slug": { "type": "string", "description": "Canonical model slug such as 'gpt-6-luna'." },
-                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
-                },
-                "required": ["slug"]
-            }
-        },
-        {
-            "name": "get_ecosystem_pulse",
-            "description": "Fetch global MEOW/ACC ecosystem pulse: total raw tokens, Verified Token Cap, observed harnesses, models, exchanges, and MEOW-10 composite index.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
-                }
-            }
-        },
-        {
-            "name": "get_my_usage_insights",
-            "description": "Fetch your authenticated personal (or workspace) coding usage summary: active time spent, total tokens, KV-cache reuse %, estimated USD cache savings, crash-free session rate, verified ships, streaks, top models & harnesses, and plain-English takeaways.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "days": {
-                        "type": "integer",
-                        "enum": [30, 90, 180, 365],
-                        "default": 30,
-                        "description": "Lookback window in days (30, 90, 180, or 365)."
+            }),
+            "Get Harness Rankings",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_harness_detail",
+                "description": "Inspect a single AI coding harness (e.g. 'meowacc', 'claude-code', 'cursor', 'codex-cli', 'factory-droid') to see its exact provider routing breakdown, (Provider, Model) token matrix, observed versions, ship rates, latency, and BYOK/local capabilities.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "harness": { "type": "string", "description": "Harness identifier or alias (e.g. 'meowacc', 'claude-code', 'cursor', 'codex-cli')." },
+                        "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
                     },
-                    "scope": {
-                        "type": "string",
-                        "enum": ["personal", "workspace"],
-                        "default": "personal",
-                        "description": "Query personal usage (default) or workspace-wide telemetry (requires owner/admin/lead/finance role)."
-                    }
+                    "required": ["harness"],
+                    "additionalProperties": false
                 }
-            }
-        },
-        {
-            "name": "get_my_recent_sessions",
-            "description": "Inspect your recent attributed coding sessions with duration, harness, model, token totals, crash stage, and error codes.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "days": { "type": "integer", "enum": [30, 90, 180, 365], "default": 30 },
-                    "scope": { "type": "string", "enum": ["personal", "workspace"], "default": "personal" },
-                    "filter": { "type": "string", "enum": ["all", "crashed", "errors", "clean"], "default": "all" },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 15 }
-                }
-            }
-        },
-        {
-            "name": "get_my_error_codes",
-            "description": "List observed coding/provider error codes affecting your sessions along with plain-English root cause diagnosis, affected stage, and concrete remediation steps.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "days": { "type": "integer", "enum": [30, 90, 180, 365], "default": 90 },
-                    "scope": { "type": "string", "enum": ["personal", "workspace"], "default": "personal" },
-                    "status": {
-                        "type": "string",
-                        "enum": ["needs_attention", "acknowledged", "resolved", "all"],
-                        "default": "needs_attention"
-                    }
-                }
-            }
-        },
-        {
-            "name": "update_my_error_status",
-            "description": "Update the triage status (`needs_attention`, `acknowledged`, or `resolved`) and optional resolution note for one of your observed MEOW/ACC error codes after diagnosing or fixing it.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "code": {
-                        "type": "string",
-                        "description": "Canonical error code from `get_my_error_codes` (e.g. 'HTTP_429', 'CONTEXT_OVERFLOW')."
+            }),
+            "Get Harness Detail",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_harness_trends",
+                "description": "Fetch live server-computed Pareto frontiers and telemetry capture breakdown (native MEOWACC, MCP, HTTP ingest) for AI coding harnesses across dedicated trend lenses (frontier, latency, cache, volume, ecosystem).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "trend": {
+                            "type": "string",
+                            "enum": ["frontier", "latency", "cache", "volume", "ecosystem", "plumbing", "throughput"],
+                            "description": "Optional focused trend slug; omit to return all 7 Pareto trend frontiers (including plumbing & quality-adjusted throughput)."
+                        },
+                        "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
+                        "include_unobserved": { "type": "boolean", "default": false }
                     },
-                    "status": {
-                        "type": "string",
-                        "enum": ["needs_attention", "acknowledged", "resolved"],
-                        "description": "New triage state for this error code."
+                    "additionalProperties": false
+                }
+            }),
+            "Get Harness Pareto Trends",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_provider_credit_rating",
+                "description": "Fetch an official MEOW/ACC CreditWatch institutional Provider Credit Opinion (rating AAA–D/NR, outlook, CreditWatch status, 6-pillar bands, behavioral penalty, Pillar 7 transport forensics, and active surveillance triggers) for a specific AI inference provider, or omit `provider` to retrieve the full Ratings Registry and active CreditWatch docket.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "provider": {
+                            "type": "string",
+                            "description": "Optional provider slug (e.g. 'anthropic', 'openai', 'openrouter', 'ollama'); omit for full Ratings Registry overview."
+                        },
+                        "include_unrated": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "When fetching the registry overview, include NR (Not Rated) providers."
+                        }
                     },
-                    "note": {
-                        "type": "string",
-                        "description": "Optional brief non-PII note describing the fix applied (e.g. 'Switched fallback provider to OpenRouter')."
-                    }
-                },
-                "required": ["code", "status"]
-            }
-        },
-        {
-            "name": "get_mcp_account_tier",
-            "description": "Inspect the authenticated caller's attached workspace tier (Solo, Studio, or Enterprise), subscription status, granted scopes, and MCP batch/rate quotas.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {}
-            }
-        }
-    ])
+                    "additionalProperties": false
+                }
+            }),
+            "Get Provider Credit Rating",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "classify_harness_context",
+                "description": "Inspect what coding harness, version, classification source, confidence score, secondary candidates, and inferred upstream provider/model MEOW/ACC detects for the active MCP session or sample signals.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "harness": { "type": "string", "description": "Optional harness override to test." },
+                        "client_name": { "type": "string", "description": "Optional MCP clientInfo.name to test." },
+                        "website_url": { "type": "string", "description": "Optional MCP clientInfo.websiteUrl to test." },
+                        "extension_id": { "type": "string", "description": "Optional IDE extension ID (e.g. 'rooveterinaryinc.roo-cline') to test." },
+                        "user_agent": { "type": "string", "description": "Optional HTTP User-Agent string to test." },
+                        "env_marker": { "type": "string", "description": "Optional non-secret env var name (e.g. 'CURSOR_TRACE_ID') to test." },
+                        "tools_used": { "type": "array", "items": { "type": "string" }, "description": "Optional canonical tool names to test tool fingerprinting." },
+                        "model": { "type": "string", "description": "Optional model identifier to test provider inference." },
+                        "provider": { "type": "string", "description": "Optional provider override to test." },
+                        "api_host": { "type": "string", "description": "Optional upstream API host/URL (sanitized to hostname only) to test endpoint provider classification." }
+                    },
+                    "additionalProperties": false
+                }
+            }),
+            "Classify Harness Context",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "list_supported_harnesses",
+                "description": "Return the full MEOW/ACC Harness Factory catalog (45+ coding harnesses) including category, native providers, match priority, IDE extension IDs, clientInfo signatures, canonical tool fingerprints, and safe env markers so agents can self-configure.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "category": {
+                            "type": "string",
+                            "enum": ["all", "native_runtime", "cli_agent", "ai_ide", "ide_extension", "cloud_agent", "custom_mcp"],
+                            "default": "all"
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            }),
+            "List Supported Harnesses",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_model_rankings",
+                "description": "Retrieve live CoinMarketCap-style Verified Token Cap rankings for observed AI coding models.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 15 }
+                    },
+                    "additionalProperties": false
+                }
+            }),
+            "Get Model Rankings",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_model_tokenomics",
+                "description": "Inspect deep tokenomics, 5-pillar velocity breakdown, bottleneck diagnosis, and cross-provider venues for a single canonical model slug (e.g. 'gpt-6-luna').",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "slug": { "type": "string", "description": "Canonical model slug such as 'gpt-6-luna'." },
+                        "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
+                    },
+                    "required": ["slug"],
+                    "additionalProperties": false
+                }
+            }),
+            "Get Model Tokenomics",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_ecosystem_pulse",
+                "description": "Fetch global MEOW/ACC ecosystem pulse: total raw tokens, Verified Token Cap, observed harnesses, models, exchanges, and MEOW-10 composite index.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "window": { "type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all" }
+                    },
+                    "additionalProperties": false
+                }
+            }),
+            "Get Ecosystem Pulse",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_my_usage_insights",
+                "description": "Fetch your authenticated personal (or workspace) coding usage summary: active time spent, total tokens, KV-cache reuse %, estimated USD cache savings, crash-free session rate, verified ships, streaks, top models & harnesses, and plain-English takeaways.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "days": {
+                            "type": "integer",
+                            "enum": [30, 90, 180, 365],
+                            "default": 30,
+                            "description": "Lookback window in days (30, 90, 180, or 365)."
+                        },
+                        "scope": {
+                            "type": "string",
+                            "enum": ["personal", "workspace"],
+                            "default": "personal",
+                            "description": "Query personal usage (default) or workspace-wide telemetry (requires owner/lead/finance role)."
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            }),
+            "Get My Usage Insights",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_my_recent_sessions",
+                "description": "Inspect your recent attributed coding sessions with duration, harness, model, token totals, crash stage, and error codes.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "days": { "type": "integer", "enum": [30, 90, 180, 365], "default": 30 },
+                        "scope": { "type": "string", "enum": ["personal", "workspace"], "default": "personal" },
+                        "filter": { "type": "string", "enum": ["all", "crashed", "errors", "clean"], "default": "all" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 15 }
+                    },
+                    "additionalProperties": false
+                }
+            }),
+            "Get My Recent Sessions",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_my_error_codes",
+                "description": "List observed coding/provider error codes affecting your sessions along with plain-English root cause diagnosis, affected stage, and concrete remediation steps.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "days": { "type": "integer", "enum": [30, 90, 180, 365], "default": 90 },
+                        "scope": { "type": "string", "enum": ["personal", "workspace"], "default": "personal" },
+                        "status": {
+                            "type": "string",
+                            "enum": ["needs_attention", "acknowledged", "resolved", "all"],
+                            "default": "needs_attention"
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            }),
+            "Get My Error Codes",
+            true,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "update_my_error_status",
+                "description": "Update the triage status (`needs_attention`, `acknowledged`, or `resolved`) and optional resolution note for one of your observed MEOW/ACC error codes after diagnosing or fixing it.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "code": {
+                            "type": "string",
+                            "description": "Canonical error code from `get_my_error_codes` (e.g. 'HTTP_429', 'CONTEXT_OVERFLOW')."
+                        },
+                        "status": {
+                            "type": "string",
+                            "enum": ["needs_attention", "acknowledged", "resolved"],
+                            "description": "New triage state for this error code."
+                        },
+                        "note": {
+                            "type": "string",
+                            "description": "Optional brief non-PII note describing the fix applied (e.g. 'Switched fallback provider to OpenRouter')."
+                        }
+                    },
+                    "required": ["code", "status"],
+                    "additionalProperties": false
+                }
+            }),
+            "Update My Error Status",
+            false,
+            true,
+        ),
+        annotate_mcp_tool(
+            json!({
+                "name": "get_mcp_account_tier",
+                "description": "Inspect the authenticated caller's attached workspace access, subscription status, granted scopes, and MCP batch/rate quotas.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                }
+            }),
+            "Get MCP Account & Quotas",
+            true,
+            true,
+        ),
+    ];
+    Value::Array(raw)
 }
 
 fn parse_window_arg(args: &Value) -> RankingWindow {
@@ -1315,12 +1678,32 @@ fn parse_window_arg(args: &Value) -> RankingWindow {
 }
 
 fn tool_text_result(id: Value, payload: Value, is_error: bool) -> Response {
-    let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
+    if is_error {
+        mcp_stats()
+            .tool_errors_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
+    let safe = redact_outbound_json(&payload);
+    let raw_text = serde_json::to_string_pretty(&safe).unwrap_or_else(|_| safe.to_string());
+    let (text, was_truncated) = truncate_utf8_bytes(&raw_text, MAX_MCP_TOOL_OUTPUT_BYTES);
+    let structured = if was_truncated {
+        mcp_stats()
+            .truncated_responses_total
+            .fetch_add(1, Ordering::Relaxed);
+        json!({
+            "truncated": true,
+            "originalBytes": raw_text.len(),
+            "limitBytes": MAX_MCP_TOOL_OUTPUT_BYTES,
+            "isError": is_error
+        })
+    } else {
+        safe
+    };
     rpc_ok(
         id,
         json!({
             "content": [{ "type": "text", "text": text }],
-            "structuredContent": payload,
+            "structuredContent": structured,
             "isError": is_error
         }),
     )
@@ -1947,11 +2330,22 @@ fn handle_tool_call(
     id: Value,
     params: &Value,
 ) -> Response {
-    let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-    let args = params
-        .get("arguments")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    mcp_stats().tool_calls_total.fetch_add(1, Ordering::Relaxed);
+    let Some(name) = params
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return rpc_err(id, -32602, "tools/call requires non-empty string 'name'");
+    };
+    let args = match params.get("arguments") {
+        None | Some(Value::Null) => json!({}),
+        Some(v) if v.is_object() => v.clone(),
+        Some(_) => {
+            return rpc_err(id, -32602, "tools/call 'arguments' must be a JSON object");
+        }
+    };
 
     match name {
         "report_turn_telemetry" => handle_report_turn_tool(service, headers, auth, id, &args),
@@ -2580,6 +2974,9 @@ fn handle_report_turn_tool(
         }
     }
     if !accepted_events.is_empty() {
+        mcp_stats()
+            .turns_synced_total
+            .fetch_add(accepted_events.len() as u64, Ordering::Relaxed);
         service.record_user_telemetry_events(&auth.account_id, &auth.org_id, &accepted_events);
     }
 
@@ -2746,6 +3143,9 @@ fn handle_report_turn_batch_tool(
         }
     }
     if !accepted_events.is_empty() {
+        mcp_stats()
+            .turns_synced_total
+            .fetch_add(accepted_events.len() as u64, Ordering::Relaxed);
         service.record_user_telemetry_events(&auth.account_id, &auth.org_id, &accepted_events);
     }
 
@@ -2774,8 +3174,12 @@ fn handle_resource_read(
     id: Value,
     params: &Value,
 ) -> Response {
+    mcp_stats()
+        .resource_reads_total
+        .fetch_add(1, Ordering::Relaxed);
     let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
     let payload = match uri {
+        "meowacc://mcp/telemetry" => mcp_stats().snapshot(),
         "meowacc://account/insights" => {
             let principal = mcp_auth_to_principal(auth);
             let query = AccountInsightsQuery {
@@ -2852,7 +3256,14 @@ fn handle_resource_read(
         _ => return rpc_err(id, -32602, format!("unknown resource uri '{uri}'")),
     };
 
-    let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
+    let safe = redact_outbound_json(&payload);
+    let raw_text = serde_json::to_string_pretty(&safe).unwrap_or_else(|_| safe.to_string());
+    let (text, was_truncated) = truncate_utf8_bytes(&raw_text, MAX_MCP_TOOL_OUTPUT_BYTES);
+    if was_truncated {
+        mcp_stats()
+            .truncated_responses_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
     rpc_ok(
         id,
         json!({

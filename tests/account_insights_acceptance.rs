@@ -1099,11 +1099,12 @@ async fn mcp_personal_usage_tools_resources_and_stateless_session_harness_recove
         "HTTP_429"
     );
 
-    // 6. Read personal + ecosystem MCP resources including sessions & errors
+    // 6. Read personal + MCP server telemetry + ecosystem resources
     for uri in [
         "meowacc://account/insights",
         "meowacc://account/sessions",
         "meowacc://account/errors",
+        "meowacc://mcp/telemetry",
         "meowacc://creditwatch/overview",
     ] {
         let res_resp = app
@@ -1139,7 +1140,8 @@ async fn mcp_personal_usage_tools_resources_and_stateless_session_harness_recove
         );
     }
 
-    // 7. Agentic triage: mark `HTTP_429` resolved via `update_my_error_status` and verify count drops to 0
+    // 7. Agentic triage: mark `HTTP_429` resolved via `update_my_error_status` and verify
+    //    defense-in-depth outbound secret redaction scrubs any leaked token in the note.
     let resolve_resp = app
         .clone()
         .oneshot(
@@ -1158,7 +1160,7 @@ async fn mcp_personal_usage_tools_resources_and_stateless_session_harness_recove
                             "arguments": {
                                 "code": "HTTP_429",
                                 "status": "resolved",
-                                "note": "Enabled fallback provider routing"
+                                "note": "Enabled fallback routing (scrubbed meow_tok_secretvalue1234567890)"
                             }
                         }
                     })
@@ -1175,8 +1177,93 @@ async fn mcp_personal_usage_tools_resources_and_stateless_session_harness_recove
         resolve_json["result"]["structuredContent"]["error_code"]["resolution_status"],
         "resolved"
     );
+    let redacted_note = resolve_json["result"]["structuredContent"]["error_code"]
+        ["resolution_note"]
+        .as_str()
+        .unwrap_or("");
+    assert!(
+        redacted_note.contains("meow_tok_[REDACTED]")
+            && !redacted_note.contains("secretvalue1234567890"),
+        "expected outbound MCP secret redaction, got: {redacted_note}"
+    );
 
-    // 8. Verify RFC 9728 path-scoped discovery (`/.well-known/oauth-protected-resource/mcp`)
+    // 8. Verify MCP 2025-03-26/2025-06-18 tool annotations, logging/setLevel, and strict JSON-RPC envelope validation
+    let tools_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "jsonrpc": "2.0", "id": 8, "method": "tools/list", "params": {} })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tools_resp.status(), StatusCode::OK);
+    let tools_json = read_json(tools_resp).await;
+    let tools_arr = tools_json["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools_arr.len(), 16);
+    assert!(tools_arr.iter().all(|t| {
+        t["annotations"]["title"].is_string()
+            && t["annotations"]["readOnlyHint"].is_boolean()
+            && t["annotations"]["destructiveHint"].is_boolean()
+    }));
+    let read_only_count = tools_arr
+        .iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == true)
+        .count();
+    assert_eq!(read_only_count, 13);
+
+    let log_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 9,
+                        "method": "logging/setLevel",
+                        "params": { "level": "info" }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(log_ok.status(), StatusCode::OK);
+    let log_ok_json = read_json(log_ok).await;
+    assert!(log_ok_json["error"].is_null());
+
+    let bad_env = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "jsonrpc": "1.0", "id": 10, "method": "ping" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_env.status(), StatusCode::OK);
+    let bad_env_json = read_json(bad_env).await;
+    assert_eq!(bad_env_json["error"]["code"], -32600);
+
+    // 9. Verify RFC 9728 path-scoped discovery (`/.well-known/oauth-protected-resource/mcp`)
     //    and MCP 2025-06-18 `DELETE /mcp` session termination
     let prm_resp = app
         .clone()

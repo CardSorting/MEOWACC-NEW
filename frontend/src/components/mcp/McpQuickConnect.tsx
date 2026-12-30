@@ -99,14 +99,14 @@ function buildTerminalAutoMergeSnippet(
     };
   }
   const entryJson = JSON.stringify(entry);
-  const code = `node -e "const fs=require('fs'),os=require('os'),path=require('path');const p=${target.pathExpr};fs.mkdirSync(path.dirname(p),{recursive:true});const d=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,'utf8')||'{}'):{};d.${target.rootKey}=d.${target.rootKey}||{};d.${target.rootKey}.meowacc=${entryJson};fs.writeFileSync(p,JSON.stringify(d,null,2)+'\\n');console.log('✓ Configured MEOW/ACC MCP in',p)"`;
+  const code = `node -e "const fs=require('fs'),os=require('os'),path=require('path');const p=${target.pathExpr};fs.mkdirSync(path.dirname(p),{recursive:true});const raw=fs.existsSync(p)?fs.readFileSync(p,'utf8').trim():'';const d=raw?JSON.parse(raw):{};if(!d||typeof d!=='object'||Array.isArray(d))throw new Error('Invalid root JSON');if(fs.existsSync(p))fs.copyFileSync(p,p+'.meowacc-'+Date.now()+'.bak');d.${target.rootKey}=d.${target.rootKey}||{};d.${target.rootKey}.meowacc=${entryJson};const t=p+'.tmp.'+process.pid;fs.writeFileSync(t,JSON.stringify(d,null,2)+'\\n');fs.renameSync(t,p);console.log('✓ Atomically configured MEOW/ACC MCP in',p)"`;
   return {
-    title: `1-Line Terminal Auto-Merge (${target.displayPath})`,
-    fileHint: 'Safely merges meowacc without overwriting existing MCP servers',
+    title: `1-Line Atomic Auto-Merge (${target.displayPath})`,
+    fileHint: 'Atomic write + .bak backup · preserves existing MCP servers · fail-closed on invalid JSON',
     downloadName: null as string | null,
     code,
     postNote:
-      'Runs locally with Node.js (zero installs). Existing entries in your MCP config file are preserved automatically.',
+      'Runs locally with Node.js (zero installs). Creates a .bak backup, merges safely without overwriting other servers, and writes atomically.',
   };
 }
 
@@ -622,14 +622,17 @@ export function McpQuickConnect({
       });
       if (!toolsRes.ok) throw new Error(`tools/list HTTP ${toolsRes.status}`);
       const toolsJson = (await toolsRes.json()) as {
-        result?: { tools?: Array<{ name: string }> };
+        result?: {
+          tools?: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>;
+        };
       };
-      const toolCount = toolsJson.result?.tools?.length ?? 0;
+      const toolList = toolsJson.result?.tools ?? [];
+      const roCount = toolList.filter((t) => t.annotations?.readOnlyHint === true).length;
       steps[1] = {
         id: 'tools',
         label: 'Tool Discovery',
         status: 'ok',
-        detail: `${toolCount} live tools (usage, sessions, errors & rankings)`,
+        detail: `${toolList.length} live tools (${roCount} read-only auto-approvable · 9 resources)`,
       };
       setVerifySteps([...steps]);
 
