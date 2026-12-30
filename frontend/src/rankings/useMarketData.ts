@@ -229,6 +229,47 @@ function setState(updater: (prev: StoreState) => StoreState): void {
   emit();
 }
 
+type MeowaccBootPayload = {
+  market?: Promise<MarketSnapshotResponse | null>;
+  creditwatch?: Promise<unknown>;
+};
+
+function consumeEarlyBootMarket(): Promise<MarketSnapshotResponse | null> | null {
+  if (typeof window === 'undefined') return null;
+  const boot = (window as unknown as { __MEOWACC_BOOT__?: MeowaccBootPayload })
+    .__MEOWACC_BOOT__;
+  if (!boot?.market) return null;
+  const p = boot.market;
+  delete boot.market;
+  return p;
+}
+
+let lifecycleListenersAttached = false;
+
+function ensureLifecycleAutoHeal(): void {
+  if (typeof window === 'undefined' || lifecycleListenersAttached) return;
+  lifecycleListenersAttached = true;
+  const onResume = () => {
+    if (document.visibilityState === 'hidden') return;
+    // Heal OS-suspended SSE connections on mobile unlock / tab resume
+    if (
+      sseRefCount > 0 &&
+      sharedEventSource &&
+      sharedEventSource.readyState === EventSource.CLOSED
+    ) {
+      sharedEventSource.close();
+      sharedEventSource = null;
+      openSharedSse();
+    }
+    const lastFetched = state.fetchedAtByWindow[activeSseWindow] ?? 0;
+    if (Date.now() - lastFetched >= REVALIDATE_TTL_MS) {
+      void fetchMarketWindow(activeSseWindow);
+    }
+  };
+  document.addEventListener('visibilitychange', onResume);
+  window.addEventListener('online', onResume);
+}
+
 function hydrateFromBrowserStorageOnce(): void {
   if (typeof window === 'undefined' || state.hasHydratedClient) return;
   const storedWatch = readStoredWatchlist();
@@ -262,6 +303,7 @@ function hydrateFromBrowserStorageOnce(): void {
       }
     });
   }
+  ensureLifecycleAutoHeal();
   emit();
 }
 
@@ -341,25 +383,38 @@ export async function fetchMarketWindow(
 
   const promise = (async () => {
     try {
-      const qs = windowFilter !== 'all' ? `?window=${encodeURIComponent(windowFilter)}` : '';
-      const res = await fetch(`/api/market/v1/snapshot${qs}`, {
-        headers: { Accept: 'application/json' },
-      });
-      if (!res.ok) {
-        setState((prev) => ({ ...prev, reachable: false }));
-        await loadShardFallback();
-        if (res.status >= 500) {
-          scheduleColdBootRetry(windowFilter);
+      let payload: MarketSnapshotResponse | null = null;
+
+      // Consume HTML-byte-0 preloaded fetch promise on initial 'all' load (zero JS waterfall)
+      if (windowFilter === 'all' && !opts?.force) {
+        const bootPromise = consumeEarlyBootMarket();
+        if (bootPromise) {
+          payload = await bootPromise;
         }
-        return;
       }
-      const ct = res.headers.get('content-type') ?? '';
-      if (!ct.includes('application/json')) {
-        setState((prev) => ({ ...prev, reachable: false }));
-        await loadShardFallback();
-        return;
+
+      if (!payload) {
+        const qs = windowFilter !== 'all' ? `?window=${encodeURIComponent(windowFilter)}` : '';
+        const res = await fetch(`/api/market/v1/snapshot${qs}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) {
+          setState((prev) => ({ ...prev, reachable: false }));
+          await loadShardFallback();
+          if (res.status >= 500) {
+            scheduleColdBootRetry(windowFilter);
+          }
+          return;
+        }
+        const ct = res.headers.get('content-type') ?? '';
+        if (!ct.includes('application/json')) {
+          setState((prev) => ({ ...prev, reachable: false }));
+          await loadShardFallback();
+          return;
+        }
+        payload = (await res.json()) as MarketSnapshotResponse;
       }
-      const payload = (await res.json()) as MarketSnapshotResponse;
+
       const observed = (payload.schedule?.observed_turns ?? 0) > 0;
       if (shardRaceTimer && observed) {
         clearTimeout(shardRaceTimer);
@@ -492,6 +547,34 @@ export function prefetchMarketRoute(href: string): void {
   }
 }
 
+function openSharedSse(): void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined' || sharedEventSource) {
+    return;
+  }
+  try {
+    const es = new EventSource('/api/market/v1/stream');
+    const onLiveEvent = () => {
+      if (sseDebounceTimer) clearTimeout(sseDebounceTimer);
+      sseDebounceTimer = setTimeout(() => {
+        setState((prev) => ({ ...prev, lastLiveFlashMs: Date.now() }));
+        void fetchMarketWindow('all', { force: true });
+        if (activeSseWindow !== 'all') {
+          void fetchMarketWindow(activeSseWindow, { force: true });
+        }
+        if (state.signals !== null) void fetchMarketSignals(true);
+        if (state.snapshotsAudit !== null) void fetchMarketSnapshotsAudit(true);
+      }, 300);
+    };
+    es.addEventListener('market_delta', onLiveEvent);
+    es.addEventListener('revision_pulse', onLiveEvent);
+    es.addEventListener('turn_ingested', onLiveEvent);
+    es.addEventListener('snapshot_published', onLiveEvent);
+    sharedEventSource = es;
+  } catch {
+    // Optional SSE
+  }
+}
+
 function retainSharedSse(): () => void {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
     return () => {};
@@ -501,30 +584,7 @@ function retainSharedSse(): () => void {
     clearTimeout(sseCloseGraceTimer);
     sseCloseGraceTimer = null;
   }
-  if (!sharedEventSource) {
-    try {
-      const es = new EventSource('/api/market/v1/stream');
-      const onLiveEvent = () => {
-        if (sseDebounceTimer) clearTimeout(sseDebounceTimer);
-        sseDebounceTimer = setTimeout(() => {
-          setState((prev) => ({ ...prev, lastLiveFlashMs: Date.now() }));
-          void fetchMarketWindow('all', { force: true });
-          if (activeSseWindow !== 'all') {
-            void fetchMarketWindow(activeSseWindow, { force: true });
-          }
-          if (state.signals !== null) void fetchMarketSignals(true);
-          if (state.snapshotsAudit !== null) void fetchMarketSnapshotsAudit(true);
-        }, 300);
-      };
-      es.addEventListener('market_delta', onLiveEvent);
-      es.addEventListener('revision_pulse', onLiveEvent);
-      es.addEventListener('turn_ingested', onLiveEvent);
-      es.addEventListener('snapshot_published', onLiveEvent);
-      sharedEventSource = es;
-    } catch {
-      // Optional SSE
-    }
-  }
+  openSharedSse();
 
   return () => {
     sseRefCount = Math.max(0, sseRefCount - 1);

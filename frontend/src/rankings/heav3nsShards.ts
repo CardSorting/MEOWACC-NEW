@@ -116,14 +116,24 @@ export async function loadCuratedJsonbShard<T>(
 
   const promise = (async (): Promise<DecodedShardResult<T> | null> => {
     try {
-      const manifest = await loadShardedManifest();
+      const defaultFile = ROUTE_SHARD_FILES[route];
+      // Eliminate 2-RTT sequential waterfall: fetch manifest and known shard file in parallel.
+      const [manifest, defaultRes] = await Promise.all([
+        loadShardedManifest(),
+        fetch(`${SHARDS_BASE_URL}/${defaultFile}`, {
+          headers: { Accept: 'application/octet-stream' },
+        }).catch(() => null),
+      ]);
       const shardMeta =
         manifest?.curated_shards.find((s) => s.route === route) ?? null;
-      const fileName = shardMeta?.file_name ?? ROUTE_SHARD_FILES[route];
-      const res = await fetch(`${SHARDS_BASE_URL}/${fileName}`, {
-        headers: { Accept: 'application/octet-stream' },
-      });
-      if (!res.ok) return null;
+      const targetFile = shardMeta?.file_name ?? defaultFile;
+      const res =
+        targetFile === defaultFile && defaultRes?.ok
+          ? defaultRes
+          : await fetch(`${SHARDS_BASE_URL}/${targetFile}`, {
+              headers: { Accept: 'application/octet-stream' },
+            });
+      if (!res || !res.ok) return null;
       const bytes = new Uint8Array(await res.arrayBuffer());
       const decoded = await decodeGlxbShard<T>(bytes, shardMeta?.sha256);
       const payload = decoded.records[0];

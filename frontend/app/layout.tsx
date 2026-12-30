@@ -58,9 +58,20 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
+const EARLY_BOOT_SCRIPT = `(function(){try{var p=location.pathname;if(p==='/'||/^\\/(rankings|providers|creditwatch|harnesses|categories|protocols|movers|new|screener|signals|heatmap|charts|meow10|converter|watchlist|compare|snapshots|widgets|methodology|models)/.test(p)){var h={Accept:'application/json'};window.__MEOWACC_BOOT__={market:fetch('/api/market/v1/snapshot',{headers:h}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),creditwatch:fetch('/api/creditwatch/v1/overview',{headers:h}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})};}}catch(e){}})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        <link
+          rel="preload"
+          href="/api/market/v1/snapshot"
+          as="fetch"
+          crossOrigin="anonymous"
+        />
+        <script dangerouslySetInnerHTML={{ __html: EARLY_BOOT_SCRIPT }} />
+      </head>
       <body>
         <RouteProgressBar />
         {children}

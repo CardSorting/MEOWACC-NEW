@@ -242,6 +242,16 @@ export function StudioHeader({
     setMobileOpen(false);
   }, [pathname]);
 
+  // Lock background page scroll while mobile drawer is open
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileOpen]);
+
   // Dismiss menus on outside pointer or Escape
   useEffect(() => {
     if (!openGroup && !accountMenuOpen && !mobileOpen) return;

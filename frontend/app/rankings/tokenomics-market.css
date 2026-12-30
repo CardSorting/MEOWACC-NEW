@@ -1907,7 +1907,17 @@
   }
   .cmc-search input {
     width: 100%;
-    font-size: 0.85rem;
+    font-size: 16px;
+  }
+  .cmc-omni-backdrop {
+    padding: max(12px, env(safe-area-inset-top)) 10px 16px;
+  }
+  .cmc-omni-input {
+    font-size: 16px;
+  }
+  .cmc-omni-item {
+    min-height: 48px;
+    padding: 10px 12px;
   }
   .cmc-cols-wrap {
     order: 4;
@@ -2643,6 +2653,7 @@
     grid-template-columns: 1fr;
     gap: 6px;
     overflow-y: auto;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
   .cmc-subnav__popover-item {

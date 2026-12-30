@@ -974,3 +974,77 @@ test("worker serves LKG fallback instead of cold-boot observed_turns=0 after epo
   const j1 = await r1.json();
   assert.equal(j1.schedule.observed_turns, 262);
 });
+
+test("worker coalesces concurrent stale-while-revalidate refreshes into a single upstream container fetch", async () => {
+  const { default: worker } = await import("../src/worker.ts");
+  const kvStore = new Map();
+  let calls = 0;
+  let releaseUpstream;
+  const upstreamGate = new Promise((resolve) => {
+    releaseUpstream = resolve;
+  });
+  const waitUntilPromises = [];
+  const env = {
+    MANIFEST_CACHE: {
+      async get(key) {
+        return kvStore.get(key) ?? null;
+      },
+      async put(key, value) {
+        kvStore.set(key, value);
+      },
+      async delete(key) {
+        kvStore.delete(key);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: () => "primary",
+      get: () => ({
+        fetch: async () => {
+          calls += 1;
+          await upstreamGate;
+          return Response.json(
+            {
+              schema: "meowacc.market/v1",
+              schedule: { revision: 5000, observed_turns: 300 },
+            },
+            { status: 200, headers: { etag: '"rev-5000"' } }
+          );
+        },
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+  const ctx = {
+    waitUntil(p) {
+      waitUntilPromises.push(p);
+    },
+  };
+
+  kvStore.set("market:v1:epoch", "coalesce-epoch");
+  const staleEnvelope = JSON.stringify({
+    body: JSON.stringify({
+      schema: "meowacc.market/v1",
+      schedule: { revision: 4999, observed_turns: 299 },
+    }),
+    etag: '"rev-4999"',
+    contentType: "application/json; charset=utf-8",
+    storedAtMs: Date.now() - 120_000,
+  });
+  kvStore.set("market:v1:ecoalesce-epoch:/api/market/v1/snapshot", staleEnvelope);
+  kvStore.set("market:v1:lkg:/api/market/v1/snapshot", staleEnvelope);
+
+  const responses = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      worker.fetch(new Request("https://meowacc.com/api/market/v1/snapshot"), env, ctx)
+    )
+  );
+  for (const r of responses) {
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("x-market-cache"), "STALE");
+  }
+  assert.equal(calls, 1);
+
+  releaseUpstream();
+  await Promise.all(waitUntilPromises);
+  assert.equal(calls, 1);
+});

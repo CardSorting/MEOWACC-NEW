@@ -233,9 +233,18 @@ export function MarketSubNav({
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    const isMobileSheet =
+      typeof window !== 'undefined' && window.matchMedia('(max-width: 720px)').matches;
+    const prevOverflow = isMobileSheet ? document.body.style.overflow : '';
+    if (isMobileSheet) {
+      document.body.style.overflow = 'hidden';
+    }
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
+      if (isMobileSheet) {
+        document.body.style.overflow = prevOverflow;
+      }
     };
   }, [toolsOpen]);
 

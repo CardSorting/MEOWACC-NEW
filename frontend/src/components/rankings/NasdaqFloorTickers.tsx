@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import type { MarketSnapshotResponse } from '@/rankings/marketTypes';
 import { formatCompactTokens, formatLatencyMs, formatUsdPrice } from '@/rankings/tokenomics';
@@ -199,6 +199,7 @@ export function NasdaqFloorTickers({
   const [channel, setChannel] = useState<FloorChannel>('all');
   const [speed, setSpeed] = useState<FloorSpeed>('floor');
   const [utcClock, setUtcClock] = useState<string>('');
+  const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     try {
@@ -648,11 +649,38 @@ export function NasdaqFloorTickers({
         </div>
         <div
           className={`nf-viewport ${paused ? 'is-scrubbable' : ''}`}
-          onTouchStart={() => {
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            if (t) {
+              touchOriginRef.current = { x: t.clientX, y: t.clientY };
+            }
             if (!paused) setTouchHolding(true);
           }}
-          onTouchEnd={() => setTouchHolding(false)}
-          onTouchCancel={() => setTouchHolding(false)}
+          onTouchMove={(e) => {
+            if (paused || !touchOriginRef.current) return;
+            const t = e.touches[0];
+            if (!t) return;
+            const dx = Math.abs(t.clientX - touchOriginRef.current.x);
+            const dy = Math.abs(t.clientY - touchOriginRef.current.y);
+            // Horizontal swipe unlocks manual tape scrubbing seamlessly; vertical page scroll passes through.
+            if (dx > 12 && dx > dy * 1.25) {
+              setPaused(true);
+              setTouchHolding(false);
+              try {
+                window.sessionStorage.setItem(PAUSE_STORAGE_KEY, '1');
+              } catch {
+                // Ignore
+              }
+            }
+          }}
+          onTouchEnd={() => {
+            touchOriginRef.current = null;
+            setTouchHolding(false);
+          }}
+          onTouchCancel={() => {
+            touchOriginRef.current = null;
+            setTouchHolding(false);
+          }}
         >
           <div className="nf-track nf-track--single" key={`${channel}-${paused ? 'p' : 'r'}`}>
             <div className="nf-group">

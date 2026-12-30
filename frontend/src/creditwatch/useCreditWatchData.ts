@@ -1,7 +1,15 @@
 // [LAYER: UI]
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { loadCuratedJsonbShard } from '@/rankings/heav3nsShards';
 import { useMarketData } from '@/rankings/useMarketData';
 import type {
@@ -33,6 +41,61 @@ import {
 const LOCAL_OVERLAY_KEY = 'meowacc.creditwatch.local_overlay.v1';
 const CREDITWATCH_LOCAL_CACHE_KEY = 'meowacc.creditwatch.overview.v2';
 const CREDITWATCH_LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
+const CREDITWATCH_REVALIDATE_MS = 15_000;
+const CREDITWATCH_SHARD_RACE_MS = 140;
+
+interface CreditWatchStoreState {
+  liveOverview: CreditWatchOverviewResponse | null;
+  shardOverview: CreditWatchOverviewResponse | null;
+  liveReachable: boolean;
+  loading: boolean;
+  error: string | null;
+  fetchedAtMs: number;
+  hasHydrated: boolean;
+  profilesById: Record<string, ProviderCreditProfileResponse>;
+}
+
+const SERVER_CW_STATE: CreditWatchStoreState = {
+  liveOverview: null,
+  shardOverview: null,
+  liveReachable: false,
+  loading: true,
+  error: null,
+  fetchedAtMs: 0,
+  hasHydrated: false,
+  profilesById: {},
+};
+
+// Module-level singleton store: deduplicates fetches across NasdaqFloorTickers,
+// HomeEditorialFlow, ProviderDetailClient, and CreditWatchTerminalClient.
+let cwState: CreditWatchStoreState = { ...SERVER_CW_STATE };
+const cwListeners = new Set<() => void>();
+let inFlightOverview: Promise<void> | null = null;
+let cwLifecycleAttached = false;
+
+function emitCw(): void {
+  for (const l of cwListeners) l();
+}
+
+function setCwState(updater: (prev: CreditWatchStoreState) => CreditWatchStoreState): void {
+  cwState = updater(cwState);
+  emitCw();
+}
+
+function subscribeCw(listener: () => void): () => void {
+  cwListeners.add(listener);
+  return () => {
+    cwListeners.delete(listener);
+  };
+}
+
+function getClientCwSnapshot(): CreditWatchStoreState {
+  return cwState;
+}
+
+function getServerCwSnapshot(): CreditWatchStoreState {
+  return SERVER_CW_STATE;
+}
 
 function readCachedCreditWatchOverview(): CreditWatchOverviewResponse | null {
   if (typeof window === 'undefined') return null;
@@ -71,6 +134,136 @@ function writeCachedCreditWatchOverview(overview: CreditWatchOverviewResponse): 
   }
 }
 
+function consumeEarlyBootCreditWatch(): Promise<CreditWatchOverviewResponse | null> | null {
+  if (typeof window === 'undefined') return null;
+  const boot = (
+    window as unknown as {
+      __MEOWACC_BOOT__?: { creditwatch?: Promise<CreditWatchOverviewResponse | null> };
+    }
+  ).__MEOWACC_BOOT__;
+  if (!boot?.creditwatch) return null;
+  const p = boot.creditwatch;
+  delete boot.creditwatch;
+  return p;
+}
+
+function hydrateCwOnce(): void {
+  if (typeof window === 'undefined' || cwState.hasHydrated) return;
+  const cached = readCachedCreditWatchOverview();
+  cwState = {
+    ...cwState,
+    hasHydrated: true,
+    ...(cached ? { shardOverview: cwState.shardOverview ?? cached, loading: false } : {}),
+  };
+  if (!cwLifecycleAttached) {
+    cwLifecycleAttached = true;
+    const onResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - cwState.fetchedAtMs >= CREDITWATCH_REVALIDATE_MS) {
+        void fetchCreditWatchOverview(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onResume);
+  }
+  emitCw();
+}
+
+async function loadCwShard(): Promise<void> {
+  if (cwState.shardOverview && (cwState.shardOverview.observed_turns_total ?? 0) > 0) return;
+  try {
+    const decoded = await loadCuratedJsonbShard<CreditWatchOverviewResponse>('creditwatch');
+    if (decoded?.payload && Array.isArray(decoded.payload.registry)) {
+      setCwState((prev) => ({
+        ...prev,
+        shardOverview: prev.shardOverview ?? decoded.payload,
+        loading: false,
+      }));
+    }
+  } catch {
+    // Fall back cleanly to local deterministic synthesis
+  }
+}
+
+async function fetchCreditWatchOverview(force = false): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (
+    !force &&
+    cwState.liveOverview &&
+    Date.now() - cwState.fetchedAtMs < CREDITWATCH_REVALIDATE_MS
+  ) {
+    return;
+  }
+  if (inFlightOverview) return inFlightOverview;
+
+  const needsShardRace = !cwState.liveOverview && !cwState.shardOverview;
+  let shardTimer: ReturnType<typeof setTimeout> | null = needsShardRace
+    ? setTimeout(() => {
+        shardTimer = null;
+        if (!cwState.liveOverview && !cwState.shardOverview) {
+          void loadCwShard();
+        }
+      }, CREDITWATCH_SHARD_RACE_MS)
+    : null;
+
+  inFlightOverview = (async () => {
+    try {
+      let json: CreditWatchOverviewResponse | null = null;
+
+      if (!force) {
+        const bootPromise = consumeEarlyBootCreditWatch();
+        if (bootPromise) {
+          json = await bootPromise;
+        }
+      }
+
+      if (!json) {
+        const res = await fetch('/api/creditwatch/v1/overview', {
+          headers: { Accept: 'application/json' },
+          ...(force ? { cache: 'no-store' as const } : {}),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        json = (await res.json()) as CreditWatchOverviewResponse;
+      }
+
+      if (json && Array.isArray(json.registry)) {
+        const hasObserved = (json.observed_turns_total ?? 0) > 0;
+        if (hasObserved) {
+          if (shardTimer) {
+            clearTimeout(shardTimer);
+            shardTimer = null;
+          }
+          writeCachedCreditWatchOverview(json);
+          startTransition(() => {
+            setCwState((prev) => ({
+              ...prev,
+              liveOverview: json,
+              liveReachable: true,
+              error: null,
+              fetchedAtMs: Date.now(),
+              loading: false,
+            }));
+          });
+        } else {
+          await loadCwShard();
+        }
+      }
+    } catch {
+      setCwState((prev) => ({ ...prev, liveReachable: false }));
+      await loadCwShard();
+    } finally {
+      if (shardTimer) {
+        clearTimeout(shardTimer);
+        shardTimer = null;
+      }
+      inFlightOverview = null;
+      setCwState((prev) => ({ ...prev, loading: false }));
+    }
+  })();
+
+  return inFlightOverview;
+}
+
 function readLocalOverlay(): LocalCreditWatchOverlay {
   if (typeof window === 'undefined') return emptyLocalOverlay();
   try {
@@ -100,91 +293,24 @@ function writeLocalOverlay(overlay: LocalCreditWatchOverlay): void {
 
 export function useCreditWatchData() {
   const { data: marketData } = useMarketData('all');
-  const [liveOverview, setLiveOverview] = useState<CreditWatchOverviewResponse | null>(null);
-  const [shardOverview, setShardOverview] = useState<CreditWatchOverviewResponse | null>(null);
-  const [liveReachable, setLiveReachable] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const snap = useSyncExternalStore(subscribeCw, getClientCwSnapshot, getServerCwSnapshot);
   const [mutating, setMutating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [localOverlay, setLocalOverlay] = useState<LocalCreditWatchOverlay>(() =>
     emptyLocalOverlay(),
   );
-  const [cachedProfiles, setCachedProfiles] = useState<
-    Record<string, ProviderCreditProfileResponse>
-  >({});
-  const cachedProfilesRef = useRef<Record<string, ProviderCreditProfileResponse>>({});
-  cachedProfilesRef.current = cachedProfiles;
+  const profilesRef = useRef<Record<string, ProviderCreditProfileResponse>>(snap.profilesById);
+  profilesRef.current = snap.profilesById;
 
   useEffect(() => {
     setLocalOverlay(readLocalOverlay());
-    const cached = readCachedCreditWatchOverview();
-    if (cached) {
-      setShardOverview((prev) => prev ?? cached);
-      setLoading(false);
-    }
+    hydrateCwOnce();
+    void fetchCreditWatchOverview(false);
   }, []);
 
   const refresh = useCallback(async () => {
-    let shardTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-      shardTimer = null;
-      void loadCuratedJsonbShard<CreditWatchOverviewResponse>('creditwatch')
-        .then((decoded) => {
-          if (decoded?.payload && Array.isArray(decoded.payload.registry)) {
-            setShardOverview((prev) => prev ?? decoded.payload);
-          }
-        })
-        .catch(() => {});
-    }, 150);
-
-    try {
-      const res = await fetch('/api/creditwatch/v1/overview', {
-        headers: { Accept: 'application/json' },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as CreditWatchOverviewResponse;
-      if (json && Array.isArray(json.registry)) {
-        const hasObserved = (json.observed_turns_total ?? 0) > 0;
-        if (hasObserved) {
-          if (shardTimer) {
-            clearTimeout(shardTimer);
-            shardTimer = null;
-          }
-          writeCachedCreditWatchOverview(json);
-          setLiveOverview(json);
-          setLiveReachable(true);
-          setError(null);
-        } else {
-          // Cold-boot 0-turn overview: keep warm/shard overview rather than flashing empty NR state
-          const decoded = await loadCuratedJsonbShard<CreditWatchOverviewResponse>('creditwatch');
-          if (decoded?.payload && Array.isArray(decoded.payload.registry)) {
-            setShardOverview((prev) => prev ?? decoded.payload);
-          }
-        }
-      }
-    } catch {
-      setLiveReachable(false);
-      // On static-export or offline deployments, load the authoritative Rust-computed
-      // GLXB v2 shard (`shard_0011_creditwatch.jsonb`) before falling back to local synthesis.
-      try {
-        const decoded = await loadCuratedJsonbShard<CreditWatchOverviewResponse>('creditwatch');
-        if (decoded?.payload && Array.isArray(decoded.payload.registry)) {
-          setShardOverview((prev) => prev ?? decoded.payload);
-        }
-      } catch {
-        // Fall back cleanly to local deterministic synthesis
-      }
-    } finally {
-      if (shardTimer) {
-        clearTimeout(shardTimer);
-        shardTimer = null;
-      }
-      setLoading(false);
-    }
+    await fetchCreditWatchOverview(true);
   }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
 
   const synthesized = useMemo(
     () => synthesizeLocalCreditWatchOverview(marketData, localOverlay),
@@ -199,7 +325,13 @@ export function useCreditWatchData() {
     localOverlay.publications.length > 0 ||
     localOverlay.externalEvidence.length > 0;
 
-  const overview = liveOverview ?? (hasLocalSessionOverlay ? synthesized.overview : (shardOverview ?? synthesized.overview));
+  const overview =
+    snap.liveOverview ??
+    (hasLocalSessionOverlay
+      ? synthesized.overview
+      : (snap.shardOverview ?? synthesized.overview));
+  const liveReachable = snap.liveReachable;
+  const error = actionError ?? snap.error;
 
   const fetchProviderProfile = useCallback(
     async (providerId: string): Promise<ProviderCreditProfileResponse | null> => {
@@ -214,8 +346,10 @@ export function useCreditWatchData() {
           );
           if (res.ok) {
             const prof = (await res.json()) as ProviderCreditProfileResponse;
-            cachedProfilesRef.current = { ...cachedProfilesRef.current, [providerId]: prof };
-            setCachedProfiles((prev) => ({ ...prev, [providerId]: prof }));
+            setCwState((prev) => ({
+              ...prev,
+              profilesById: { ...prev.profilesById, [providerId]: prof },
+            }));
             return prof;
           }
         } catch {
@@ -229,7 +363,7 @@ export function useCreditWatchData() {
 
   const getProfileSync = useCallback(
     (providerId: string): ProviderCreditProfileResponse | null => {
-      return cachedProfilesRef.current[providerId] ?? synthesized.profilesById[providerId] ?? null;
+      return profilesRef.current[providerId] ?? synthesized.profilesById[providerId] ?? null;
     },
     [synthesized.profilesById],
   );
@@ -239,7 +373,7 @@ export function useCreditWatchData() {
       payload: CommitteeActionPayload,
     ): Promise<{ ok: boolean; publication?: CreditPublication; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch('/api/creditwatch/v1/committee/action', {
@@ -250,7 +384,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Action failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -266,7 +400,7 @@ export function useCreditWatchData() {
         return { ok: true, publication: result.publication };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Committee action failed.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -280,7 +414,7 @@ export function useCreditWatchData() {
       payload: PlaceCreditWatchPayload,
     ): Promise<{ ok: boolean; bulletin?: CreditPublication; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch('/api/creditwatch/v1/creditwatch/place', {
@@ -291,7 +425,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Placement failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -307,7 +441,7 @@ export function useCreditWatchData() {
         return { ok: true, bulletin: result.bulletin };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'CreditWatch placement failed.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -323,7 +457,7 @@ export function useCreditWatchData() {
       payload: ResolveCreditWatchPayload,
     ): Promise<{ ok: boolean; bulletin?: CreditPublication; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch(
@@ -337,7 +471,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Resolution failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -353,7 +487,7 @@ export function useCreditWatchData() {
         return { ok: true, bulletin: result.bulletin };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Resolution failed.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -367,7 +501,7 @@ export function useCreditWatchData() {
       payload: SubmitExternalEvidencePayload,
     ): Promise<{ ok: boolean; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch('/api/creditwatch/v1/evidence', {
@@ -378,7 +512,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Submission failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -392,7 +526,7 @@ export function useCreditWatchData() {
         return { ok: true };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Evidence submission failed.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -406,7 +540,7 @@ export function useCreditWatchData() {
       payload: RunPeriodicReviewPayload,
     ): Promise<{ ok: boolean; publication?: CreditPublication; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch('/api/creditwatch/v1/reviews/run', {
@@ -417,7 +551,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Review failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -430,7 +564,7 @@ export function useCreditWatchData() {
         return { ok: true, publication: result.publication };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Periodic review failed.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -446,7 +580,7 @@ export function useCreditWatchData() {
       payload: ResolveExternalEvidencePayload,
     ): Promise<{ ok: boolean; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch(
@@ -460,7 +594,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Resolution failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -477,7 +611,7 @@ export function useCreditWatchData() {
         return { ok: true };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Failed to remediate evidence.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -491,7 +625,7 @@ export function useCreditWatchData() {
       payload: ReleaseOverridePayload,
     ): Promise<{ ok: boolean; publication?: CreditPublication; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch('/api/creditwatch/v1/committee/release-override', {
@@ -502,7 +636,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Release failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -522,7 +656,7 @@ export function useCreditWatchData() {
         return { ok: true, publication: result.publication };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Failed to release override.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -536,7 +670,7 @@ export function useCreditWatchData() {
       author?: string,
     ): Promise<{ ok: boolean; publication?: CreditPublication; message?: string }> => {
       setMutating(true);
-      setError(null);
+      setActionError(null);
       try {
         if (liveReachable) {
           const res = await fetch('/api/creditwatch/v1/comparative/publish', {
@@ -547,7 +681,7 @@ export function useCreditWatchData() {
           const body = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = body?.error || body?.message || `Publish failed (HTTP ${res.status})`;
-            setError(msg);
+            setActionError(msg);
             return { ok: false, message: msg };
           }
           await refresh();
@@ -559,7 +693,7 @@ export function useCreditWatchData() {
         return { ok: true, publication: result.publication };
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Failed to publish comparative study.';
-        setError(msg);
+        setActionError(msg);
         return { ok: false, message: msg };
       } finally {
         setMutating(false);
@@ -571,7 +705,7 @@ export function useCreditWatchData() {
   return {
     overview,
     liveReachable,
-    loading,
+    loading: snap.loading,
     mutating,
     error,
     refresh,

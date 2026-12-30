@@ -771,6 +771,7 @@ const MARKET_EPOCH_KEY = "market:v1:epoch";
 const MARKET_KV_TTL_SECS = 86_400;
 const MARKET_FRESH_MS = 30_000;
 const MARKET_BADGE_FRESH_MS = 60_000;
+const SOFT_UPSTREAM_TIMEOUT_MS = 2_500;
 const MARKET_LEGACY_PURGE_KEYS = [
   "market:v1:/api/market/v1/snapshot",
   "market:v1:/api/market/v1/global",
@@ -780,6 +781,48 @@ const MARKET_LEGACY_PURGE_KEYS = [
 ];
 
 let localMarketEpochSeq = 0;
+// Single-flight in-isolate refresh coalescing: prevents thundering herd wakes on stale KV hits.
+const inFlightEdgeRefresh = new Map<string, Promise<void>>();
+
+function coalesceEdgeRefresh(
+  key: string,
+  fn: () => Promise<unknown>
+): Promise<void> {
+  const existing = inFlightEdgeRefresh.get(key);
+  if (existing) return existing;
+  const p = Promise.resolve()
+    .then(fn)
+    .then(() => undefined)
+    .catch(() => undefined)
+    .finally(() => {
+      inFlightEdgeRefresh.delete(key);
+    });
+  inFlightEdgeRefresh.set(key, p);
+  return p;
+}
+
+async function raceWithSoftTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number
+): Promise<{ timedOut: true } | { timedOut: false; value: T }> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<{ timedOut: true }>((resolve) => {
+    timer = setTimeout(() => {
+      timer = null;
+      resolve({ timedOut: true });
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      work.then((value) => ({ timedOut: false as const, value })),
+      timeoutPromise,
+    ]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 /**
  * O(1) atomic edge cache invalidation across EVERY dynamic `/api/market/v1/*` route
@@ -911,7 +954,7 @@ async function handleMarketEdgeRequest(
         typeof storedAtMs === "number" && Date.now() - storedAtMs > freshMs;
 
       if (isStale && ctx && typeof ctx.waitUntil === "function" && env.MEOWACC_CONTAINER) {
-        ctx.waitUntil(refreshMarketUpstream().catch(() => {}));
+        ctx.waitUntil(coalesceEdgeRefresh(cacheKey, () => refreshMarketUpstream()));
       }
 
       const inm = normalizeEtagValue(request.headers.get("if-none-match"));
@@ -945,7 +988,7 @@ async function handleMarketEdgeRequest(
     );
   }
 
-  const tryServeLkg = async (): Promise<Response | null> => {
+  const tryServeLkg = async (cacheLabel = "STALE-FALLBACK"): Promise<Response | null> => {
     if (isHead || !env.MANIFEST_CACHE) return null;
     const rawLkg = await env.MANIFEST_CACHE.get(lkgKey).catch(() => null);
     if (!rawLkg) return null;
@@ -954,7 +997,7 @@ async function handleMarketEdgeRequest(
     const hdrs = new Headers({
       "content-type": contentType ?? defaultContentType,
       "cache-control": "no-store",
-      "x-market-cache": "STALE-FALLBACK",
+      "x-market-cache": cacheLabel,
       "x-meowacc-schema": "meowacc.market/v1",
     });
     if (etag) hdrs.set("etag", etag);
@@ -963,60 +1006,89 @@ async function handleMarketEdgeRequest(
 
   const id = env.MEOWACC_CONTAINER.idFromName("primary");
   const stub = env.MEOWACC_CONTAINER.get(id);
-  let upstream: Response;
+
+  // If a valid LKG exists in KV and ctx.waitUntil is available, bound cold-boot latency
+  // at SOFT_UPSTREAM_TIMEOUT_MS so even an epoch-rotated cold container never stalls for 30s.
+  const canSoftFallback = !isHead && Boolean(env.MANIFEST_CACHE) && Boolean(ctx?.waitUntil);
+  const fetchAndCache = async (): Promise<Response> => {
+    const upstream = await stub.fetch(request);
+    if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
+      const body = await upstream.text();
+      const etag = upstream.headers.get("etag");
+      const contentType = upstream.headers.get("content-type") ?? defaultContentType;
+      const cacheable = shouldCacheMarketEdgeBody(isBadge, body);
+      if (cacheable) {
+        const envelope: CachedMarketEnvelope = {
+          body,
+          etag,
+          contentType,
+          storedAtMs: Date.now(),
+        };
+        const serialized = JSON.stringify(envelope);
+        await Promise.all([
+          env.MANIFEST_CACHE.put(cacheKey, serialized, {
+            expirationTtl: MARKET_KV_TTL_SECS,
+          }).catch(() => {}),
+          env.MANIFEST_CACHE.put(lkgKey, serialized, {
+            expirationTtl: MARKET_KV_TTL_SECS,
+          }).catch(() => {}),
+        ]);
+        const hdrs = new Headers(upstream.headers);
+        hdrs.set("x-market-cache", "MISS");
+        return new Response(body, { status: 200, headers: hdrs });
+      }
+      const lkgResp = await tryServeLkg("STALE-FALLBACK");
+      if (lkgResp) return lkgResp;
+      const hdrs = new Headers(upstream.headers);
+      hdrs.set("x-market-cache", "BYPASS-EMPTY");
+      hdrs.set("cache-control", "no-store");
+      return new Response(body, { status: 200, headers: hdrs });
+    }
+    if (upstream.status >= 500) {
+      const lkgResp = await tryServeLkg("STALE-FALLBACK");
+      if (lkgResp) return lkgResp;
+    }
+    const hdrs = new Headers(upstream.headers);
+    hdrs.set("x-market-cache", "BYPASS");
+    return new Response(upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: hdrs,
+    });
+  };
+
+  if (canSoftFallback) {
+    const work = fetchAndCache();
+    const raced = await raceWithSoftTimeout(work, SOFT_UPSTREAM_TIMEOUT_MS);
+    if (raced.timedOut) {
+      const lkgResp = await tryServeLkg("STALE-TIMEOUT");
+      if (lkgResp) {
+        ctx!.waitUntil(work.catch(() => {}));
+        return lkgResp;
+      }
+      // No LKG available yet: wait for the in-flight upstream request to finish
+      try {
+        return await work;
+      } catch {
+        return Response.json(
+          { error: "backend_container_unavailable", path: url.pathname },
+          { status: 503, headers: { "cache-control": "no-store" } }
+        );
+      }
+    }
+    return raced.value;
+  }
+
   try {
-    upstream = await stub.fetch(request);
+    return await fetchAndCache();
   } catch {
-    const lkgResp = await tryServeLkg();
+    const lkgResp = await tryServeLkg("STALE-FALLBACK");
     if (lkgResp) return lkgResp;
     return Response.json(
       { error: "backend_container_unavailable", path: url.pathname },
       { status: 503, headers: { "cache-control": "no-store" } }
     );
   }
-  if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
-    const body = await upstream.text();
-    const etag = upstream.headers.get("etag");
-    const contentType = upstream.headers.get("content-type") ?? defaultContentType;
-    const cacheable = shouldCacheMarketEdgeBody(isBadge, body);
-    if (cacheable) {
-      const envelope: CachedMarketEnvelope = {
-        body,
-        etag,
-        contentType,
-        storedAtMs: Date.now(),
-      };
-      const serialized = JSON.stringify(envelope);
-      await Promise.all([
-        env.MANIFEST_CACHE.put(cacheKey, serialized, {
-          expirationTtl: MARKET_KV_TTL_SECS,
-        }).catch(() => {}),
-        env.MANIFEST_CACHE.put(lkgKey, serialized, {
-          expirationTtl: MARKET_KV_TTL_SECS,
-        }).catch(() => {}),
-      ]);
-      const hdrs = new Headers(upstream.headers);
-      hdrs.set("x-market-cache", "MISS");
-      return new Response(body, { status: 200, headers: hdrs });
-    }
-    const lkgResp = await tryServeLkg();
-    if (lkgResp) return lkgResp;
-    const hdrs = new Headers(upstream.headers);
-    hdrs.set("x-market-cache", "BYPASS-EMPTY");
-    hdrs.set("cache-control", "no-store");
-    return new Response(body, { status: 200, headers: hdrs });
-  }
-  if (upstream.status >= 500) {
-    const lkgResp = await tryServeLkg();
-    if (lkgResp) return lkgResp;
-  }
-  const hdrs = new Headers(upstream.headers);
-  hdrs.set("x-market-cache", "BYPASS");
-  return new Response(upstream.body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: hdrs,
-  });
 }
 
 const CREDITWATCH_EPOCH_KEY = "creditwatch:v1:epoch";
@@ -1149,7 +1221,7 @@ async function handleCreditWatchEdgeRequest(
         const isStale =
           typeof storedAtMs === "number" && Date.now() - storedAtMs > freshMs;
         if (isStale && ctx && typeof ctx.waitUntil === "function" && env.MEOWACC_CONTAINER) {
-          ctx.waitUntil(refreshCreditWatchUpstream().catch(() => {}));
+          ctx.waitUntil(coalesceEdgeRefresh(cacheKey, () => refreshCreditWatchUpstream()));
         }
 
         const inm = normalizeEtagValue(request.headers.get("if-none-match"));
@@ -1184,7 +1256,7 @@ async function handleCreditWatchEdgeRequest(
     );
   }
 
-  const tryServeLkg = async (): Promise<Response | null> => {
+  const tryServeLkg = async (cacheLabel = "STALE-FALLBACK"): Promise<Response | null> => {
     if (isHead || !env.MANIFEST_CACHE) return null;
     const rawLkg = await env.MANIFEST_CACHE.get(lkgKey).catch(() => null);
     if (!rawLkg) return null;
@@ -1193,7 +1265,7 @@ async function handleCreditWatchEdgeRequest(
     const hdrs = new Headers({
       "content-type": contentType ?? defaultContentType,
       "cache-control": "no-store",
-      "x-creditwatch-cache": "STALE-FALLBACK",
+      "x-creditwatch-cache": cacheLabel,
       "x-meowacc-schema": "meowacc.creditwatch/v1",
     });
     if (etag) hdrs.set("etag", etag);
@@ -1202,63 +1274,89 @@ async function handleCreditWatchEdgeRequest(
 
   const id = env.MEOWACC_CONTAINER.idFromName("primary");
   const stub = env.MEOWACC_CONTAINER.get(id);
-  let upstream: Response;
+  const canSoftFallback = !isHead && Boolean(env.MANIFEST_CACHE) && Boolean(ctx?.waitUntil);
+
+  const fetchAndCache = async (): Promise<Response> => {
+    const upstream = await stub.fetch(request);
+    if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
+      const body = await upstream.text();
+      const etag = upstream.headers.get("etag");
+      const contentType = upstream.headers.get("content-type") ?? defaultContentType;
+      const cacheable =
+        body.length > 0 &&
+        body.length <= 2_000_000 &&
+        shouldCacheCreditWatchEdgeBody(url.pathname, body);
+      if (cacheable) {
+        const envelope: CachedMarketEnvelope = {
+          body,
+          etag,
+          contentType,
+          storedAtMs: Date.now(),
+        };
+        const serialized = JSON.stringify(envelope);
+        await Promise.all([
+          env.MANIFEST_CACHE.put(cacheKey, serialized, {
+            expirationTtl: CREDITWATCH_KV_TTL_SECS,
+          }).catch(() => {}),
+          env.MANIFEST_CACHE.put(lkgKey, serialized, {
+            expirationTtl: CREDITWATCH_KV_TTL_SECS,
+          }).catch(() => {}),
+        ]);
+        const hdrs = new Headers(upstream.headers);
+        hdrs.set("x-creditwatch-cache", "MISS");
+        return new Response(body, { status: 200, headers: hdrs });
+      }
+      const lkgResp = await tryServeLkg("STALE-FALLBACK");
+      if (lkgResp) return lkgResp;
+      const hdrs = new Headers(upstream.headers);
+      hdrs.set("x-creditwatch-cache", "BYPASS-EMPTY");
+      hdrs.set("cache-control", "no-store");
+      return new Response(body, { status: 200, headers: hdrs });
+    }
+    if (upstream.status >= 500) {
+      const lkgResp = await tryServeLkg("STALE-FALLBACK");
+      if (lkgResp) return lkgResp;
+    }
+    const hdrs = new Headers(upstream.headers);
+    hdrs.set("x-creditwatch-cache", "BYPASS");
+    return new Response(upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: hdrs,
+    });
+  };
+
+  if (canSoftFallback) {
+    const work = fetchAndCache();
+    const raced = await raceWithSoftTimeout(work, SOFT_UPSTREAM_TIMEOUT_MS);
+    if (raced.timedOut) {
+      const lkgResp = await tryServeLkg("STALE-TIMEOUT");
+      if (lkgResp) {
+        ctx!.waitUntil(work.catch(() => {}));
+        return lkgResp;
+      }
+      try {
+        return await work;
+      } catch {
+        return Response.json(
+          { error: "backend_container_unavailable", path: url.pathname },
+          { status: 503, headers: { "cache-control": "no-store" } }
+        );
+      }
+    }
+    return raced.value;
+  }
+
   try {
-    upstream = await stub.fetch(request);
+    return await fetchAndCache();
   } catch {
-    const lkgResp = await tryServeLkg();
+    const lkgResp = await tryServeLkg("STALE-FALLBACK");
     if (lkgResp) return lkgResp;
     return Response.json(
       { error: "backend_container_unavailable", path: url.pathname },
       { status: 503, headers: { "cache-control": "no-store" } }
     );
   }
-  if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
-    const body = await upstream.text();
-    const etag = upstream.headers.get("etag");
-    const contentType = upstream.headers.get("content-type") ?? defaultContentType;
-    const cacheable =
-      body.length > 0 &&
-      body.length <= 2_000_000 &&
-      shouldCacheCreditWatchEdgeBody(url.pathname, body);
-    if (cacheable) {
-      const envelope: CachedMarketEnvelope = {
-        body,
-        etag,
-        contentType,
-        storedAtMs: Date.now(),
-      };
-      const serialized = JSON.stringify(envelope);
-      await Promise.all([
-        env.MANIFEST_CACHE.put(cacheKey, serialized, {
-          expirationTtl: CREDITWATCH_KV_TTL_SECS,
-        }).catch(() => {}),
-        env.MANIFEST_CACHE.put(lkgKey, serialized, {
-          expirationTtl: CREDITWATCH_KV_TTL_SECS,
-        }).catch(() => {}),
-      ]);
-      const hdrs = new Headers(upstream.headers);
-      hdrs.set("x-creditwatch-cache", "MISS");
-      return new Response(body, { status: 200, headers: hdrs });
-    }
-    const lkgResp = await tryServeLkg();
-    if (lkgResp) return lkgResp;
-    const hdrs = new Headers(upstream.headers);
-    hdrs.set("x-creditwatch-cache", "BYPASS-EMPTY");
-    hdrs.set("cache-control", "no-store");
-    return new Response(body, { status: 200, headers: hdrs });
-  }
-  if (upstream.status >= 500) {
-    const lkgResp = await tryServeLkg();
-    if (lkgResp) return lkgResp;
-  }
-  const hdrs = new Headers(upstream.headers);
-  hdrs.set("x-creditwatch-cache", "BYPASS");
-  return new Response(upstream.body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: hdrs,
-  });
 }
 
 const CHESS_EPOCH_KEY = "chess:v1:epoch";
