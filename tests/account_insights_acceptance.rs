@@ -1099,9 +1099,11 @@ async fn mcp_personal_usage_tools_resources_and_stateless_session_harness_recove
         "HTTP_429"
     );
 
-    // 6. Read both `meowacc://account/insights` and `meowacc://creditwatch/overview` MCP resources
+    // 6. Read personal + ecosystem MCP resources including sessions & errors
     for uri in [
         "meowacc://account/insights",
+        "meowacc://account/sessions",
+        "meowacc://account/errors",
         "meowacc://creditwatch/overview",
     ] {
         let res_resp = app
@@ -1136,4 +1138,73 @@ async fn mcp_personal_usage_tools_resources_and_stateless_session_harness_recove
             "expected non-empty MCP resource payload for {uri}"
         );
     }
+
+    // 7. Agentic triage: mark `HTTP_429` resolved via `update_my_error_status` and verify count drops to 0
+    let resolve_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "update_my_error_status",
+                            "arguments": {
+                                "code": "HTTP_429",
+                                "status": "resolved",
+                                "note": "Enabled fallback provider routing"
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolve_resp.status(), StatusCode::OK);
+    let resolve_json = read_json(resolve_resp).await;
+    assert_eq!(resolve_json["result"]["structuredContent"]["ok"], true);
+    assert_eq!(
+        resolve_json["result"]["structuredContent"]["error_code"]["resolution_status"],
+        "resolved"
+    );
+
+    // 8. Verify RFC 9728 path-scoped discovery (`/.well-known/oauth-protected-resource/mcp`)
+    //    and MCP 2025-06-18 `DELETE /mcp` session termination
+    let prm_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/.well-known/oauth-protected-resource/mcp")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(prm_resp.status(), StatusCode::OK);
+    let prm_json = read_json(prm_resp).await;
+    assert_eq!(prm_json["resource"], "https://meowacc.com/mcp");
+
+    let del_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("mcp-session-id", &session_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
 }

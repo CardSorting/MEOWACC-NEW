@@ -206,8 +206,8 @@ export function McpAuthorizeClient() {
             <div className="auth-banner auth-banner--error" role="alert">
               {reqErr}
             </div>
-            <Link href="/harnesses#mcp-sync" className="auth-submit">
-              Open MCP Sync Studio →
+            <Link href="/connect" className="auth-submit">
+              Open MCP Connect Hub →
             </Link>
           </div>
         ) : !reqId || !pending ? (
@@ -218,8 +218,8 @@ export function McpAuthorizeClient() {
               mint a workspace Bearer token directly in the 3-step Sync Studio.
             </p>
             <div className="auth-banner__actions">
-              <Link href="/harnesses#mcp-sync" className="auth-submit">
-                Open 3-Step MCP Sync Studio →
+              <Link href="/connect" className="auth-submit">
+                Open MCP Connect Hub →
               </Link>
               <Link href="/account/tokens" className="auth-btn-secondary">
                 Manage Scoped Tokens

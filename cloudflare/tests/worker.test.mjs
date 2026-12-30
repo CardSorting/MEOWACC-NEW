@@ -401,19 +401,29 @@ test("worker routes /mcp and /.well-known/mcp.json to container and purges marke
               },
             });
           }
+          if (u.pathname === "/mcp" && req.method === "DELETE") {
+            return new Response(null, { status: 204 });
+          }
           if (u.pathname === "/.well-known/mcp.json") {
             return new Response(JSON.stringify({ transport: "streamable_http" }), {
               status: 200,
               headers: { "content-type": "application/json" },
             });
           }
-          if (u.pathname === "/.well-known/oauth-protected-resource") {
+          if (
+            u.pathname === "/.well-known/oauth-protected-resource" ||
+            u.pathname === "/.well-known/oauth-protected-resource/mcp" ||
+            u.pathname === "/mcp/.well-known/oauth-protected-resource"
+          ) {
             return new Response(JSON.stringify({ resource: "https://meowacc.com/mcp", tier_required: false }), {
               status: 200,
               headers: { "content-type": "application/json" },
             });
           }
-          if (u.pathname === "/.well-known/oauth-authorization-server") {
+          if (
+            u.pathname === "/.well-known/oauth-authorization-server" ||
+            u.pathname === "/.well-known/openid-configuration"
+          ) {
             return new Response(
               JSON.stringify({ issuer: "https://meowacc.com", code_challenge_methods_supported: ["S256"] }),
               { status: 200, headers: { "content-type": "application/json" } }
@@ -459,11 +469,26 @@ test("worker routes /mcp and /.well-known/mcp.json to container and purges marke
     env
   );
   assert.equal(prm.status, 200);
+  const prmScoped = await worker.fetch(
+    new Request("https://meowacc.com/.well-known/oauth-protected-resource/mcp"),
+    env
+  );
+  assert.equal(prmScoped.status, 200);
   const oas = await worker.fetch(
     new Request("https://meowacc.com/.well-known/oauth-authorization-server"),
     env
   );
   assert.equal(oas.status, 200);
+  const oidc = await worker.fetch(
+    new Request("https://meowacc.com/.well-known/openid-configuration"),
+    env
+  );
+  assert.equal(oidc.status, 200);
+  const mcpDel = await worker.fetch(
+    new Request("https://meowacc.com/mcp", { method: "DELETE" }),
+    env
+  );
+  assert.equal(mcpDel.status, 204);
   const reg = await worker.fetch(
     new Request("https://meowacc.com/oauth/register", { method: "POST", body: "{}" }),
     env

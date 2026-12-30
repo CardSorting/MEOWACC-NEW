@@ -162,6 +162,14 @@ export function CommandPalette({
 
       // Personal & Account
       {
+        id: 'connect-mcp',
+        group: 'Personal & Account',
+        title: 'Connect AI Coding Harness (MCP)',
+        subtitle: '/connect · 1-click setup for Claude Code, Cursor, Codex, VS Code & Windsurf',
+        keywords: 'connect mcp ide harness claude cursor codex windsurf antigravity vscode setup onboarding',
+        href: '/connect',
+      },
+      {
         id: 'account-insights',
         group: 'Personal & Account',
         title: 'My Usage, Activity Squares & Error Codes',

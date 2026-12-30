@@ -23,6 +23,7 @@ export type StudioHeaderCurrent =
   | 'chess'
   | 'harnesses'
   | 'analytics'
+  | 'connect'
   | 'pricing'
   | 'ops'
   | 'auth'
@@ -94,8 +95,14 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
     kind: 'group',
     key: 'studio',
     label: 'Studio',
-    matches: ['analytics', 'ops'],
+    matches: ['analytics', 'ops', 'connect'],
     items: [
+      {
+        key: 'connect',
+        href: '/connect',
+        label: 'Connect MCP',
+        description: '1-click setup for Claude Code, Cursor, Codex, VS Code & Windsurf',
+      },
       {
         key: 'analytics',
         href: '/analytics',

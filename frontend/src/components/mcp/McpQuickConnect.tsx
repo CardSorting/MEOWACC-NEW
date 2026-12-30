@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuthSession } from '@/auth/useAuthSession';
 import { rankingHarnessFactory } from '@/rankings/harnesses';
@@ -28,9 +28,9 @@ const STARTER_PROMPTS = [
       'Use my MEOW/ACC MCP server (`get_my_usage_insights`) to summarize my active coding time, total tokens, KV-cache savings, and top models over the last 30 days.',
   },
   {
-    label: 'Fix Open Errors',
+    label: 'Fix & Resolve Errors',
     prompt:
-      'Call `get_my_error_codes` on MEOW/ACC MCP and give me concrete fixes for every open error code affecting my recent sessions.',
+      'Call `get_my_error_codes` on MEOW/ACC MCP, help me fix the highest-impact open error, then call `update_my_error_status` to mark it `resolved` with a short fix note.',
   },
   {
     label: 'Pick Best Model',
@@ -40,12 +40,74 @@ const STARTER_PROMPTS = [
 ] as const;
 
 type AuthMode = 'oauth' | 'bearer';
+type SnippetMode = 'config' | 'terminal';
 
 interface VerifyStepResult {
   id: 'handshake' | 'tools' | 'insights';
   label: string;
   status: 'pending' | 'ok' | 'error';
   detail: string;
+}
+
+const TERMINAL_MERGE_TARGETS: Record<
+  string,
+  { pathExpr: string; rootKey: 'mcpServers' | 'servers'; displayPath: string }
+> = {
+  cursor: {
+    pathExpr: "path.join(os.homedir(),'.cursor','mcp.json')",
+    rootKey: 'mcpServers',
+    displayPath: '~/.cursor/mcp.json',
+  },
+  windsurf: {
+    pathExpr: "path.join(os.homedir(),'.codeium','windsurf','mcp_config.json')",
+    rootKey: 'mcpServers',
+    displayPath: '~/.codeium/windsurf/mcp_config.json',
+  },
+  antigravity: {
+    pathExpr: "path.join(os.homedir(),'.gemini','antigravity','mcp_config.json')",
+    rootKey: 'mcpServers',
+    displayPath: '~/.gemini/antigravity/mcp_config.json',
+  },
+  'github-copilot': {
+    pathExpr: "path.join(process.cwd(),'.vscode','mcp.json')",
+    rootKey: 'servers',
+    displayPath: '.vscode/mcp.json',
+  },
+  'claude-desktop': {
+    pathExpr:
+      "process.platform==='darwin'?path.join(os.homedir(),'Library','Application Support','Claude','claude_desktop_config.json'):path.join(os.homedir(),'.config','Claude','claude_desktop_config.json')",
+    rootKey: 'mcpServers',
+    displayPath: 'Claude Desktop config JSON',
+  },
+};
+
+function buildTerminalAutoMergeSnippet(
+  harnessId: string,
+  authMode: AuthMode,
+  bearerToken: string,
+) {
+  const target = TERMINAL_MERGE_TARGETS[harnessId];
+  if (!target) return null;
+  const entry: Record<string, unknown> =
+    harnessId === 'github-copilot'
+      ? { type: 'http', url: MCP_ENDPOINT }
+      : { url: MCP_ENDPOINT };
+  if (authMode === 'bearer') {
+    entry.headers = {
+      Authorization: `Bearer ${bearerToken.trim() || 'YOUR_MEOWACC_TOKEN'}`,
+      'X-MEOWACC-Harness': harnessId,
+    };
+  }
+  const entryJson = JSON.stringify(entry);
+  const code = `node -e "const fs=require('fs'),os=require('os'),path=require('path');const p=${target.pathExpr};fs.mkdirSync(path.dirname(p),{recursive:true});const d=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,'utf8')||'{}'):{};d.${target.rootKey}=d.${target.rootKey}||{};d.${target.rootKey}.meowacc=${entryJson};fs.writeFileSync(p,JSON.stringify(d,null,2)+'\\n');console.log('✓ Configured MEOW/ACC MCP in',p)"`;
+  return {
+    title: `1-Line Terminal Auto-Merge (${target.displayPath})`,
+    fileHint: 'Safely merges meowacc without overwriting existing MCP servers',
+    downloadName: null as string | null,
+    code,
+    postNote:
+      'Runs locally with Node.js (zero installs). Existing entries in your MCP config file are preserved automatically.',
+  };
 }
 
 function toBase64Utf8(input: string): string {
@@ -187,13 +249,15 @@ export function McpQuickConnect({
   variant = 'studio',
   initialHarnessId = 'claude-code',
   selectedHarnessId: controlledHarnessId,
+  connectedHarnesses,
   onHarnessChange,
   onVerified,
-  returnToPath = '/account/insights',
+  returnToPath = '/connect',
 }: {
   variant?: 'onboarding' | 'insights' | 'studio';
   initialHarnessId?: string;
   selectedHarnessId?: string;
+  connectedHarnesses?: string[];
   onHarnessChange?: (harnessId: string) => void;
   onVerified?: () => void;
   returnToPath?: string;
@@ -203,6 +267,7 @@ export function McpQuickConnect({
   const selectedHarnessId = controlledHarnessId ?? internalHarnessId;
 
   const [authMode, setAuthMode] = useState<AuthMode>('oauth');
+  const [snippetMode, setSnippetMode] = useState<SnippetMode>('config');
   const [showAllHarnesses, setShowAllHarnesses] = useState(false);
   const [harnessSearch, setHarnessSearch] = useState('');
   const [bearerToken, setBearerToken] = useState('');
@@ -215,6 +280,129 @@ export function McpQuickConnect({
   const [verifying, setVerifying] = useState(false);
   const [verifyLatencyMs, setVerifyLatencyMs] = useState<number | null>(null);
   const [verifySteps, setVerifySteps] = useState<VerifyStepResult[] | null>(null);
+  const [listening, setListening] = useState(false);
+  const [listenStatus, setListenStatus] = useState<{
+    state: 'idle' | 'listening' | 'detected' | 'timeout';
+    message: string;
+  }>({ state: 'idle', message: '' });
+  const listenBaselineRef = useRef<number | null>(null);
+  const [detectedHarnesses, setDetectedHarnesses] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (connectedHarnesses) {
+      setDetectedHarnesses(connectedHarnesses);
+      return;
+    }
+    if (!auth.session.authenticated) {
+      setDetectedHarnesses([]);
+      return;
+    }
+    let active = true;
+    fetch('/api/account/insights?days=30&scope=personal', {
+      credentials: 'include',
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            harness_breakdown?: Array<{ harness?: string }>;
+          } | null,
+        ) => {
+          if (!active || !data?.harness_breakdown) return;
+          const ids = data.harness_breakdown
+            .map((h) => (h.harness || '').trim().toLowerCase())
+            .filter(Boolean);
+          setDetectedHarnesses(ids);
+        },
+      )
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [auth.session.authenticated, connectedHarnesses]);
+
+  useEffect(() => {
+    if (!listening || !auth.session.authenticated) return;
+    let active = true;
+    let attempts = 0;
+    const maxAttempts = 24; // 2 minutes at 5s interval
+
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const res = await fetch('/api/account/insights?days=30&scope=personal', {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as {
+          kpis?: { total_turns?: number; total_sessions?: number };
+          harness_breakdown?: Array<{ harness?: string }>;
+          recent_sessions?: Array<{ harness?: string }>;
+        };
+        const currentTurns = Number(data.kpis?.total_turns ?? 0);
+        if (listenBaselineRef.current === null) {
+          listenBaselineRef.current = currentTurns;
+          return;
+        }
+        if (currentTurns > listenBaselineRef.current) {
+          const delta = currentTurns - listenBaselineRef.current;
+          const latestHarness =
+            data.recent_sessions?.[0]?.harness ||
+            data.harness_breakdown?.[0]?.harness ||
+            selectedGuide.displayName;
+          const ids = (data.harness_breakdown ?? [])
+            .map((h) => (h.harness || '').trim().toLowerCase())
+            .filter(Boolean);
+          setDetectedHarnesses(ids);
+          setListening(false);
+          setListenStatus({
+            state: 'detected',
+            message: `Live telemetry detected! +${delta} new turn${delta === 1 ? '' : 's'} synced from ${latestHarness}.`,
+          });
+          onVerified?.();
+          return;
+        }
+      } catch {
+        // Retry on next tick
+      }
+      if (attempts >= maxAttempts && active) {
+        setListening(false);
+        setListenStatus({
+          state: 'timeout',
+          message:
+            'Still awaiting your first turn. Run a prompt in your IDE or click "Verify Live Connection" to test immediately.',
+        });
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [listening, auth.session.authenticated, onVerified]);
+
+  const connectedSet = useMemo(
+    () => new Set(detectedHarnesses.map((h) => h.toLowerCase())),
+    [detectedHarnesses],
+  );
+
+  const toggleLiveListener = () => {
+    if (listening) {
+      setListening(false);
+      setListenStatus({ state: 'idle', message: '' });
+      return;
+    }
+    listenBaselineRef.current = null;
+    setListenStatus({
+      state: 'listening',
+      message: `Listening for incoming MCP turns from ${selectedGuide.displayName} (checking every 5s)…`,
+    });
+    setListening(true);
+  };
 
   const selectHarness = (id: string) => {
     setInternalHarnessId(id);
@@ -239,7 +427,13 @@ export function McpQuickConnect({
     );
   }, [allGuides, harnessSearch]);
 
+  const supportsTerminalMerge = Boolean(TERMINAL_MERGE_TARGETS[selectedGuide.id]);
+
   const activeSnippet = useMemo(() => {
+    if (snippetMode === 'terminal' && supportsTerminalMerge) {
+      const merged = buildTerminalAutoMergeSnippet(selectedGuide.id, authMode, bearerToken);
+      if (merged) return merged;
+    }
     if (authMode === 'oauth') {
       return buildOAuthSnippet(selectedGuide.id, selectedGuide.id, selectedGuide.configPath);
     }
@@ -260,7 +454,7 @@ export function McpQuickConnect({
       code: built.code,
       postNote: built.postNote,
     };
-  }, [authMode, selectedGuide, bearerToken]);
+  }, [authMode, snippetMode, supportsTerminalMerge, selectedGuide, bearerToken]);
 
   const deepLink = useMemo(
     () => buildOneClickDeepLink(selectedGuide.id, authMode, bearerToken),
@@ -394,7 +588,7 @@ export function McpQuickConnect({
           id: 1,
           method: 'initialize',
           params: {
-            protocolVersion: '2025-03-26',
+            protocolVersion: '2025-06-18',
             clientInfo: { name: selectedGuide.id, version: '1.0.0' },
           },
         }),
@@ -476,6 +670,13 @@ export function McpQuickConnect({
       setVerifyLatencyMs(Math.round(performance.now() - t0));
       setVerifySteps([...steps]);
       onVerified?.();
+      if (sessionId) {
+        void fetch('/mcp', {
+          method: 'DELETE',
+          credentials: 'include',
+          headers,
+        }).catch(() => {});
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Unable to verify /mcp';
       const failedIdx = steps.findIndex((s) => s.status === 'pending');
@@ -511,15 +712,39 @@ export function McpQuickConnect({
           </button>
         </div>
 
-        <button
-          type="button"
-          className="mqc-verify-btn"
-          disabled={verifying}
-          onClick={() => void runLiveVerification()}
-        >
-          {verifying ? 'Verifying /mcp…' : 'Verify Live Connection'}
-        </button>
+        <div className="mqc-top-actions">
+          {auth.session.authenticated && (
+            <button
+              type="button"
+              className={`mqc-listen-btn ${listening ? 'is-listening' : ''}`}
+              aria-pressed={listening}
+              onClick={toggleLiveListener}
+            >
+              <span className="mqc-listen-dot" aria-hidden="true" />
+              {listening ? 'Listening for IDE…' : 'Wait for IDE Ping'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="mqc-verify-btn"
+            disabled={verifying}
+            onClick={() => void runLiveVerification()}
+          >
+            {verifying ? 'Verifying /mcp…' : 'Verify Live Connection'}
+          </button>
+        </div>
       </div>
+
+      {listenStatus.state !== 'idle' && (
+        <div
+          className={`mqc-listen-banner mqc-listen-banner--${listenStatus.state}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="mqc-listen-dot" aria-hidden="true" />
+          <span>{listenStatus.message}</span>
+        </div>
+      )}
 
       {/* Popular 6 Harnesses Grid + All-45+ Searchable Drawer */}
       <div className="mqc-section">
@@ -539,6 +764,7 @@ export function McpQuickConnect({
           {POPULAR_HARNESSES.map((item) => {
             const g = rankingHarnessFactory.getGuide(item.id);
             const active = selectedGuide.id === g.id;
+            const isConnected = connectedSet.has(g.id);
             return (
               <button
                 key={g.id}
@@ -552,7 +778,14 @@ export function McpQuickConnect({
                   {g.monogram}
                 </span>
                 <span className="mqc-harness-card__copy">
-                  <strong>{g.displayName}</strong>
+                  <strong>
+                    {g.displayName}
+                    {isConnected && (
+                      <span className="mqc-live-badge" title="Live telemetry received from this harness">
+                        Live
+                      </span>
+                    )}
+                  </strong>
                   <span>{item.installBadge}</span>
                 </span>
               </button>
@@ -686,6 +919,24 @@ export function McpQuickConnect({
               <span className="mqc-code-path">{activeSnippet.fileHint}</span>
             </div>
             <div className="mqc-code-actions">
+              {supportsTerminalMerge && (
+                <div className="mqc-mode-seg" role="group" aria-label="Install method">
+                  <button
+                    type="button"
+                    className={snippetMode === 'config' ? 'is-active' : ''}
+                    onClick={() => setSnippetMode('config')}
+                  >
+                    Config
+                  </button>
+                  <button
+                    type="button"
+                    className={snippetMode === 'terminal' ? 'is-active' : ''}
+                    onClick={() => setSnippetMode('terminal')}
+                  >
+                    1-Line CLI
+                  </button>
+                </div>
+              )}
               {deepLink && (
                 <a href={deepLink.href} className="mqc-deeplink-btn">
                   {deepLink.label}

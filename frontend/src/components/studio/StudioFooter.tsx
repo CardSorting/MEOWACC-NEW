@@ -68,7 +68,7 @@ const FOOTER_GROUPS: FooterGroup[] = [
     links: [
       { label: 'CreditWatch ratings', href: '/creditwatch' },
       { label: 'Harness trends & Pareto', href: '/harnesses/trends' },
-      { label: 'Connect MCP server', href: '/harnesses#mcp-sync' },
+      { label: 'Connect MCP server', href: '/connect' },
       { label: 'Device authorization', href: '/auth/device' },
       { label: 'Privacy & telemetry', href: '/privacy' },
       { label: 'My usage & insights', href: '/account/insights' },

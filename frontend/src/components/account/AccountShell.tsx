@@ -8,6 +8,7 @@ import { CommandPalette } from '@/components/ops/CommandPalette';
 export type AccountSection =
   | 'workspaces'
   | 'insights'
+  | 'connect'
   | 'tokens'
   | 'sessions'
   | 'settings';
@@ -91,6 +92,9 @@ export function AccountShell({
                 {openErrorsBadge}
               </span>
             )}
+          </Link>
+          <Link href="/connect" aria-current={current === 'connect' ? 'page' : undefined}>
+            Connect MCP
           </Link>
           <Link href="/account/tokens" aria-current={current === 'tokens' ? 'page' : undefined}>
             API Tokens

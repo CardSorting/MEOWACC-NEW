@@ -232,11 +232,20 @@ pub fn mcp_router() -> Router<StudioService> {
             "/mcp",
             get(mcp_discovery_handler)
                 .post(mcp_jsonrpc_handler)
+                .delete(mcp_delete_session_handler)
                 .options(mcp_options_handler),
         )
         .route("/.well-known/mcp.json", get(mcp_discovery_handler))
         .route(
             "/.well-known/oauth-protected-resource",
+            get(oauth_protected_resource_handler).options(mcp_options_handler),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            get(oauth_protected_resource_handler).options(mcp_options_handler),
+        )
+        .route(
+            "/mcp/.well-known/oauth-protected-resource",
             get(oauth_protected_resource_handler).options(mcp_options_handler),
         )
 }
@@ -249,7 +258,7 @@ fn attach_mcp_cors(mut resp: Response) -> Response {
     );
     hdrs.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("GET, POST, OPTIONS"),
+        HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
     );
     hdrs.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
@@ -271,6 +280,35 @@ async fn mcp_options_handler() -> Response {
     attach_mcp_cors(StatusCode::NO_CONTENT.into_response())
 }
 
+/// MCP 2025-03-26 / 2025-06-18 Streamable HTTP session termination (`DELETE /mcp`).
+async fn mcp_delete_session_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+) -> Response {
+    let Some((raw_token, is_cookie)) = extract_mcp_token(&headers) else {
+        return mcp_auth_error_response(Value::Null, StudioError::Unauthorized);
+    };
+    let auth_ctx = match service.authenticate_mcp_token(&raw_token, is_cookie) {
+        Ok(ctx) => ctx,
+        Err(err) => return mcp_auth_error_response(Value::Null, err),
+    };
+    if let Some(sid) = extract_header_token(&headers, "mcp-session-id") {
+        if let Ok(mut guard) = mcp_sessions().write() {
+            if let Some(existing) = guard.get(&sid) {
+                if existing.account_id != auth_ctx.account_id || existing.org_id != auth_ctx.org_id
+                {
+                    return mcp_auth_error_response(
+                        Value::Null,
+                        StudioError::Forbidden("session_owner_mismatch".to_string()),
+                    );
+                }
+            }
+            guard.remove(&sid);
+        }
+    }
+    attach_mcp_cors(StatusCode::NO_CONTENT.into_response())
+}
+
 /// RFC 9728 OAuth Protected Resource Metadata for MCP 2025-03-26 clients.
 async fn oauth_protected_resource_handler() -> Response {
     let payload = json!({
@@ -283,7 +321,7 @@ async fn oauth_protected_resource_handler() -> Response {
         "device_authorization_endpoint": "https://meowacc.com/api/auth/device/start",
         "verification_uri": "https://meowacc.com/auth/device",
         "token_issuance_uri": "https://meowacc.com/account/tokens",
-        "resource_documentation": "https://meowacc.com/harnesses#mcp-sync"
+        "resource_documentation": "https://meowacc.com/connect"
     });
     attach_mcp_cors((StatusCode::OK, Json(payload)).into_response())
 }
@@ -318,6 +356,7 @@ async fn mcp_discovery_handler() -> Response {
             "get_my_usage_insights",
             "get_my_recent_sessions",
             "get_my_error_codes",
+            "update_my_error_status",
             "get_harness_rankings",
             "get_harness_detail",
             "get_harness_trends",
@@ -331,6 +370,8 @@ async fn mcp_discovery_handler() -> Response {
         ],
         "resources": [
             "meowacc://account/insights",
+            "meowacc://account/sessions",
+            "meowacc://account/errors",
             "meowacc://rankings/harnesses",
             "meowacc://rankings/harnesses/trends",
             "meowacc://rankings/models",
@@ -587,10 +628,10 @@ async fn mcp_jsonrpc_handler(
                 .get("protocolVersion")
                 .and_then(Value::as_str)
                 .unwrap_or(MCP_PROTOCOL_VERSION);
-            let negotiated = if requested_version == "2024-11-05" {
-                "2024-11-05"
-            } else {
-                MCP_PROTOCOL_VERSION
+            let negotiated = match requested_version {
+                "2024-11-05" => "2024-11-05",
+                "2025-06-18" => "2025-06-18",
+                _ => MCP_PROTOCOL_VERSION,
             };
 
             let client_info = req.params.get("clientInfo");
@@ -746,7 +787,7 @@ async fn mcp_jsonrpc_handler(
                         }
                     },
                     "instructions": format!(
-                        "MEOW/ACC Ecosystem Telemetry & Personal Usage MCP Server (authenticated as {} tier on '{}' · auto-identified harness: '{}' via {} at {:.0}% conf). Call `report_turn_telemetry` (or `report_turn_batch`, max {} turns) with structural-only counts to track coding turns, or call `get_my_usage_insights`, `get_my_recent_sessions`, and `get_my_error_codes` to query your personal token spend, KV-cache savings, session health, and error fixes.",
+                        "MEOW/ACC Ecosystem Telemetry & Personal Usage MCP Server (authenticated as {} tier on '{}' · auto-identified harness: '{}' via {} at {:.0}% conf). Call `report_turn_telemetry` (or `report_turn_batch`, max {} turns) with structural-only counts to track coding turns, or call `get_my_usage_insights`, `get_my_recent_sessions`, `get_my_error_codes`, and `update_my_error_status` to inspect your personal token spend, KV-cache savings, session health, and triage error fixes.",
                         auth_ctx.limits.tier_label,
                         auth_ctx.org_name,
                         initial_classification.harness_id,
@@ -776,6 +817,18 @@ async fn mcp_jsonrpc_handler(
                         "uri": "meowacc://account/insights",
                         "name": "My Usage, Tokens & Session Health",
                         "description": "Authenticated user's personal active coding time, token volume, KV-cache savings, session stability, top models/harnesses, and error codes to address.",
+                        "mimeType": "application/json"
+                    },
+                    {
+                        "uri": "meowacc://account/sessions",
+                        "name": "My Recent Coding Sessions",
+                        "description": "Authenticated user's last 30 days of attributed coding sessions with duration, model, harness, tokens, crash stage, and error codes.",
+                        "mimeType": "application/json"
+                    },
+                    {
+                        "uri": "meowacc://account/errors",
+                        "name": "My Error Codes & Plain-English Fixes",
+                        "description": "Authenticated user's observed error codes (last 90 days) with resolution status, affected stages, and concrete remediation steps.",
                         "mimeType": "application/json"
                     },
                     {
@@ -1209,6 +1262,29 @@ fn mcp_tools_schema() -> Value {
                         "default": "needs_attention"
                     }
                 }
+            }
+        },
+        {
+            "name": "update_my_error_status",
+            "description": "Update the triage status (`needs_attention`, `acknowledged`, or `resolved`) and optional resolution note for one of your observed MEOW/ACC error codes after diagnosing or fixing it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "Canonical error code from `get_my_error_codes` (e.g. 'HTTP_429', 'CONTEXT_OVERFLOW')."
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["needs_attention", "acknowledged", "resolved"],
+                        "description": "New triage state for this error code."
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "Optional brief non-PII note describing the fix applied (e.g. 'Switched fallback provider to OpenRouter')."
+                    }
+                },
+                "required": ["code", "status"]
             }
         },
         {
@@ -2038,6 +2114,53 @@ fn handle_tool_call(
                 ),
             }
         }
+        "update_my_error_status" => {
+            let principal = mcp_auth_to_principal(auth);
+            let code = args
+                .get("code")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let status = args
+                .get("status")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let note = args
+                .get("note")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let (Some(code), Some(status)) = (code, status) else {
+                return tool_text_result(
+                    id,
+                    json!({
+                        "error": "missing_arguments",
+                        "detail": "Both `code` and `status` (`needs_attention`, `acknowledged`, or `resolved`) are required."
+                    }),
+                    true,
+                );
+            };
+            match service.update_personal_error_code_status(&principal, code, status, note) {
+                Ok(updated) => tool_text_result(
+                    id,
+                    json!({
+                        "ok": true,
+                        "error_code": updated,
+                        "triage_url": "https://meowacc.com/account/insights"
+                    }),
+                    false,
+                ),
+                Err(err) => tool_text_result(
+                    id,
+                    json!({
+                        "error": "error_status_update_failed",
+                        "detail": err.to_string()
+                    }),
+                    true,
+                ),
+            }
+        }
         "get_mcp_account_tier" => tool_text_result(
             id,
             json!({
@@ -2662,6 +2785,39 @@ fn handle_resource_read(
             match service.build_account_insights(&principal, &query) {
                 Ok(ins) => serde_json::to_value(ins).unwrap_or_else(|_| json!({})),
                 Err(err) => return rpc_err(id, -32000, format!("insights error: {err}")),
+            }
+        }
+        "meowacc://account/sessions" => {
+            let principal = mcp_auth_to_principal(auth);
+            let query = AccountInsightsQuery {
+                days: Some(30),
+                ..Default::default()
+            };
+            match service.build_account_insights(&principal, &query) {
+                Ok(ins) => json!({
+                    "scope": ins.scope,
+                    "window_days": ins.window_days,
+                    "total_sessions": ins.kpis.total_sessions,
+                    "crash_free_session_rate_pct": ins.kpis.crash_free_session_rate_pct,
+                    "sessions": ins.recent_sessions
+                }),
+                Err(err) => return rpc_err(id, -32000, format!("sessions error: {err}")),
+            }
+        }
+        "meowacc://account/errors" => {
+            let principal = mcp_auth_to_principal(auth);
+            let query = AccountInsightsQuery {
+                days: Some(90),
+                ..Default::default()
+            };
+            match service.build_account_insights(&principal, &query) {
+                Ok(ins) => json!({
+                    "scope": ins.scope,
+                    "window_days": ins.window_days,
+                    "open_error_codes_count": ins.kpis.open_error_codes_count,
+                    "error_codes": ins.error_codes
+                }),
+                Err(err) => return rpc_err(id, -32000, format!("errors error: {err}")),
             }
         }
         "meowacc://rankings/harnesses" => {

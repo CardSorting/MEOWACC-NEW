@@ -24,6 +24,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/chess/matches', priority: 0.88, freq: 'daily' },
     { path: '/chess/codex', priority: 0.86, freq: 'monthly' },
     { path: '/harnesses', priority: 0.95, freq: 'daily' },
+    { path: '/connect', priority: 0.94, freq: 'weekly' },
     { path: '/harnesses/trends', priority: 0.94, freq: 'daily' },
     ...HARNESS_TREND_SLUGS.map((slug) => ({
       path: `/harnesses/trends/${slug}`,

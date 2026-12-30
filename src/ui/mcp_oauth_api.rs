@@ -212,6 +212,10 @@ pub fn mcp_oauth_router() -> Router<StudioService> {
             get(oauth_server_metadata_handler).options(oauth_options_handler),
         )
         .route(
+            "/.well-known/openid-configuration",
+            get(oauth_server_metadata_handler).options(oauth_options_handler),
+        )
+        .route(
             "/oauth/register",
             post(oauth_dynamic_register_handler).options(oauth_options_handler),
         )

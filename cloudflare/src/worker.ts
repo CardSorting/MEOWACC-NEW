@@ -543,9 +543,12 @@ export default {
       }
     } else if (
       url.pathname === "/mcp" ||
+      url.pathname === "/mcp/.well-known/oauth-protected-resource" ||
       url.pathname === "/.well-known/mcp.json" ||
       url.pathname === "/.well-known/oauth-protected-resource" ||
+      url.pathname.startsWith("/.well-known/oauth-protected-resource/") ||
       url.pathname === "/.well-known/oauth-authorization-server" ||
+      url.pathname === "/.well-known/openid-configuration" ||
       url.pathname.startsWith("/oauth/")
     ) {
       if (env.MEOWACC_CONTAINER) {

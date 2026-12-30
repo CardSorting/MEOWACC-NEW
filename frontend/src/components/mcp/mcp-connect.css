@@ -55,6 +55,134 @@
   border-radius: 8px;
 }
 
+.mqc-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mqc-listen-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(169, 185, 255, 0.28);
+  background: rgba(40, 73, 188, 0.16);
+  color: #dbe4ff;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.mqc-listen-btn:hover {
+  border-color: rgba(169, 185, 255, 0.55);
+  background: rgba(40, 73, 188, 0.28);
+}
+
+.mqc-listen-btn.is-listening {
+  border-color: rgba(48, 209, 88, 0.55);
+  background: rgba(48, 209, 88, 0.14);
+  color: #b7ffca;
+}
+
+.mqc-listen-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #a9b9ff;
+  flex-shrink: 0;
+}
+
+.mqc-listen-btn.is-listening .mqc-listen-dot,
+.mqc-listen-banner--listening .mqc-listen-dot {
+  background: #30d158;
+  box-shadow: 0 0 0 4px rgba(48, 209, 88, 0.22);
+}
+
+.mqc-listen-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 0.79rem;
+  font-weight: 700;
+}
+
+.mqc-listen-banner--listening {
+  background: rgba(40, 73, 188, 0.18);
+  border: 1px solid rgba(169, 185, 255, 0.34);
+  color: #dce5ff;
+}
+
+.mqc-listen-banner--detected {
+  background: rgba(48, 209, 88, 0.16);
+  border: 1px solid rgba(48, 209, 88, 0.5);
+  color: #b7ffca;
+}
+
+.mqc-listen-banner--detected .mqc-listen-dot {
+  background: #30d158;
+}
+
+.mqc-listen-banner--timeout {
+  background: rgba(255, 193, 7, 0.12);
+  border: 1px solid rgba(255, 193, 7, 0.35);
+  color: #ffe28a;
+}
+
+.mqc-listen-banner--timeout .mqc-listen-dot {
+  background: #ffd166;
+}
+
+.mqc-live-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(48, 209, 88, 0.18);
+  border: 1px solid rgba(48, 209, 88, 0.42);
+  color: #9cf2b2;
+  font-family: var(--font-mono, 'Red Hat Mono', monospace);
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.mqc-mode-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid rgba(169, 185, 255, 0.22);
+  background: #0a1020;
+}
+
+.mqc-mode-seg button {
+  border: none;
+  background: transparent;
+  color: #a9b9ff;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mqc-mode-seg button.is-active {
+  background: rgba(40, 73, 188, 0.42);
+  color: #ffffff;
+}
+
 .mqc-verify-btn {
   display: inline-flex;
   align-items: center;
@@ -655,6 +783,12 @@
   .mqc-prompts__grid {
     grid-template-columns: 1fr;
   }
+  .mqc-top-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .mqc-listen-btn,
   .mqc-verify-btn {
     width: 100%;
   }

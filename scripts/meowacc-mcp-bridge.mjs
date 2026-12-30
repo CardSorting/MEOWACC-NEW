@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 // [LAYER: INFRASTRUCTURE]
-// Zero-dependency MCP Stdio-to-Streamable-HTTP Bridge for MEOW/ACC (`/mcp`).
-// Supports authenticated, tier-gated MCP sessions via:
+// Zero-dependency MCP Stdio-to-Streamable-HTTP Bridge & Setup CLI for MEOW/ACC (`/mcp`).
+// Supports authenticated Open Access MCP sessions via:
 //   1. `MEOWACC_TOKEN=meow_tok_...` (scoped workspace token from https://meowacc.com/account/tokens)
 //   2. Interactive RFC 8628 Device Login:
 //        node scripts/meowacc-mcp-bridge.mjs --login
 //      (caches seat-bound token at ~/.config/meowacc/mcp-credentials.json with mode 0600)
-//   3. Status / Logout:
+//   3. End-to-End Diagnostics & Auto-Installer:
+//        node scripts/meowacc-mcp-bridge.mjs --doctor
+//        node scripts/meowacc-mcp-bridge.mjs --install cursor|windsurf|vscode|claude-desktop|antigravity
+//   4. Status / Logout / Revoke:
 //        node scripts/meowacc-mcp-bridge.mjs --status
 //        node scripts/meowacc-mcp-bridge.mjs --logout
+//        node scripts/meowacc-mcp-bridge.mjs --revoke
 //
 // Zero-PII / Zero-Secret Guarantee:
 //   Env auto-detection checks ONLY the boolean existence of known harness marker
@@ -154,10 +158,10 @@ async function runDeviceLogin() {
   }
   const started = await startResp.json();
   const verifyUrl = started.verification_uri || `${BASE_ORIGIN}/auth/device?code=${started.user_code}`;
-  console.log('\nMEOW/ACC MCP Authentication (Active Tier Required: Solo, Studio, or Enterprise)');
+  console.log('\nMEOW/ACC MCP Authentication (Open Access · Free Account · Zero-PII)');
   console.log(`  1. Open: ${verifyUrl}`);
   console.log(`  2. Confirm code: ${started.user_code}`);
-  console.log('  3. Sign in with an account that has an active tier attached and approve.\n');
+  console.log('  3. Sign in with your MEOW/ACC account and approve to connect your harness.\n');
   tryOpenBrowser(verifyUrl);
 
   const intervalMs = Math.max(2000, Number(started.interval_secs || started.interval_seconds || 2) * 1000);
@@ -254,12 +258,223 @@ async function runLogout(revokeRemote = false) {
   }
 }
 
+async function runDoctor() {
+  console.log(`\nMEOW/ACC MCP Doctor (${MCP_URL})\n`);
+  let failures = 0;
+
+  const check = async (label, fn) => {
+    const t0 = Date.now();
+    try {
+      const detail = await fn();
+      console.log(`  [PASS] ${label} (${Date.now() - t0}ms) — ${detail}`);
+    } catch (err) {
+      failures += 1;
+      console.error(`  [FAIL] ${label} — ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  await check('RFC 9728 OAuth Protected Resource Discovery', async () => {
+    const res = await fetch(`${BASE_ORIGIN}/.well-known/oauth-protected-resource/mcp`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    if (body.resource !== MCP_URL && !body.resource) throw new Error('missing resource field');
+    return `resource=${body.resource}`;
+  });
+
+  await check('MCP Server Discovery (/.well-known/mcp.json)', async () => {
+    const res = await fetch(`${BASE_ORIGIN}/.well-known/mcp.json`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    return `${body.name} v${body.version} · ${(body.tools || []).length} tools · ${(body.resources || []).length} resources`;
+  });
+
+  const token = resolveBearerToken();
+  if (!token) {
+    failures += 1;
+    console.error(
+      '  [FAIL] Local Credentials — Not signed in. Run `node scripts/meowacc-mcp-bridge.mjs --login` or set MEOWACC_TOKEN.',
+    );
+  } else {
+    let sid = null;
+    await check('Authenticated MCP Initialize Handshake', async () => {
+      const res = await fetch(MCP_URL, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            clientInfo: { name: 'meowacc-mcp-doctor', version: '1.2.0' },
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      sid = res.headers.get('mcp-session-id');
+      const body = await res.json();
+      const org = body?.result?._meta?.auth?.org_name || 'Workspace';
+      return `protocol=${body?.result?.protocolVersion} · workspace=${org}`;
+    });
+
+    await check('Personal Usage Readback (get_my_usage_insights)', async () => {
+      const headers = {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        authorization: `Bearer ${token}`,
+      };
+      if (sid) headers['mcp-session-id'] = sid;
+      const res = await fetch(MCP_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'get_my_usage_insights', arguments: { days: 30 } },
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = await res.json();
+      const sc = body?.result?.structuredContent;
+      return `${sc?.kpis?.total_sessions ?? 0} sessions · ${sc?.kpis?.total_tokens ?? 0} tokens · ${sc?.kpis?.open_error_codes_count ?? 0} open errors`;
+    });
+  }
+
+  console.log('');
+  if (failures > 0) {
+    console.error(`Doctor finished with ${failures} issue(s). See https://meowacc.com/connect`);
+    process.exit(1);
+  }
+  console.log('All MCP checks passed! Your coding harness is ready to query and sync usage.');
+}
+
+function resolveIdeConfigTarget(ideName) {
+  const home = os.homedir();
+  const key = (ideName || '').trim().toLowerCase();
+  const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  switch (key) {
+    case 'cursor':
+      return { label: 'Cursor', rootKey: 'mcpServers', filePath: path.join(home, '.cursor', 'mcp.json'), harness: 'cursor' };
+    case 'windsurf':
+      return { label: 'Windsurf', rootKey: 'mcpServers', filePath: path.join(home, '.codeium', 'windsurf', 'mcp_config.json'), harness: 'windsurf' };
+    case 'antigravity':
+      return { label: 'Antigravity', rootKey: 'mcpServers', filePath: path.join(home, '.gemini', 'antigravity', 'mcp_config.json'), harness: 'antigravity' };
+    case 'vscode':
+    case 'github-copilot':
+      return { label: 'VS Code', rootKey: 'servers', filePath: path.join(process.cwd(), '.vscode', 'mcp.json'), harness: 'github-copilot', isVsCode: true };
+    case 'claude-desktop': {
+      const filePath =
+        process.platform === 'darwin'
+          ? path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+          : process.platform === 'win32'
+            ? path.join(appData, 'Claude', 'claude_desktop_config.json')
+            : path.join(home, '.config', 'Claude', 'claude_desktop_config.json');
+      return { label: 'Claude Desktop', rootKey: 'mcpServers', filePath, harness: 'claude-desktop', preferStdio: true };
+    }
+    default:
+      return null;
+  }
+}
+
+function runInstall(ideName, useBearerFlag) {
+  const target = resolveIdeConfigTarget(ideName);
+  if (!target) {
+    console.error(
+      'Usage: node scripts/meowacc-mcp-bridge.mjs --install <cursor|windsurf|antigravity|vscode|claude-desktop> [--bearer]',
+    );
+    process.exit(1);
+  }
+  fs.mkdirSync(path.dirname(target.filePath), { recursive: true });
+  let doc = {};
+  if (fs.existsSync(target.filePath)) {
+    const raw = fs.readFileSync(target.filePath, 'utf8').trim();
+    if (raw) {
+      try {
+        doc = JSON.parse(raw);
+      } catch (err) {
+        console.error(`Refusing to overwrite invalid JSON at ${target.filePath}: ${err.message}`);
+        process.exit(1);
+      }
+      fs.copyFileSync(target.filePath, `${target.filePath}.bak`);
+    }
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) doc = {};
+  if (!doc[target.rootKey] || typeof doc[target.rootKey] !== 'object') {
+    doc[target.rootKey] = {};
+  }
+
+  const token = resolveBearerToken();
+  if (target.preferStdio) {
+    const scriptAbs = path.resolve(process.argv[1]);
+    doc[target.rootKey].meowacc = {
+      command: 'node',
+      args: [scriptAbs],
+      env: {
+        MEOWACC_HARNESS: target.harness,
+        ...(token ? { MEOWACC_TOKEN: token } : {}),
+      },
+    };
+  } else if (target.isVsCode) {
+    const entry = { type: 'http', url: MCP_URL };
+    if (useBearerFlag && token) {
+      entry.headers = {
+        Authorization: `Bearer ${token}`,
+        'X-MEOWACC-Harness': target.harness,
+      };
+    }
+    doc[target.rootKey].meowacc = entry;
+  } else {
+    const entry = { url: MCP_URL };
+    if (useBearerFlag && token) {
+      entry.headers = {
+        Authorization: `Bearer ${token}`,
+        'X-MEOWACC-Harness': target.harness,
+      };
+    }
+    doc[target.rootKey].meowacc = entry;
+  }
+
+  fs.writeFileSync(target.filePath, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
+  console.log(`Configured MEOW/ACC MCP for ${target.label} at ${target.filePath}`);
+  console.log(
+    useBearerFlag && token
+      ? '  Auth mode: Scoped Bearer token (existing servers preserved).'
+      : target.preferStdio
+        ? '  Auth mode: Stdio bridge (run `--login` once if you have not authenticated yet).'
+        : '  Auth mode: OAuth 2.1 Auto-Login (existing servers preserved). Restart IDE to connect.',
+  );
+}
+
 const cliArg = process.argv[2] || '';
-if (cliArg === '--login') {
+if (cliArg === '--help' || cliArg === '-h') {
+  console.log(
+    [
+      'MEOW/ACC MCP Bridge & Setup CLI',
+      '  --login                       Sign in via browser device code (saves token 0600)',
+      '  --status                      Verify saved auth & workspace limits',
+      '  --doctor                      Run full end-to-end MCP discovery & usage diagnostics',
+      '  --install <ide> [--bearer]    Safely merge MEOW/ACC into cursor|windsurf|antigravity|vscode|claude-desktop',
+      '  --logout                      Remove saved local credentials',
+      '  --revoke                      Revoke token on server (RFC 7009) and delete local file',
+    ].join('\n'),
+  );
+  process.exit(0);
+} else if (cliArg === '--login') {
   await runDeviceLogin();
   process.exit(0);
 } else if (cliArg === '--status') {
   await runAuthStatus();
+  process.exit(0);
+} else if (cliArg === '--doctor') {
+  await runDoctor();
+  process.exit(0);
+} else if (cliArg === '--install') {
+  runInstall(process.argv[3] || '', process.argv.includes('--bearer'));
   process.exit(0);
 } else if (cliArg === '--logout') {
   await runLogout(false);
@@ -281,7 +496,7 @@ const SANITIZED_API_HOST = sanitizeHostOnly(
 
 if (!TOKEN) {
   process.stderr.write(
-    `[meowacc-mcp-bridge] WARNING: No MEOWACC_TOKEN or saved login found. Authenticated requests to ${MCP_URL} require an active Solo/Studio/Enterprise tier. Run: node scripts/meowacc-mcp-bridge.mjs --login\n`,
+    `[meowacc-mcp-bridge] WARNING: No MEOWACC_TOKEN or saved login found. Authenticate with your free MEOW/ACC account: node scripts/meowacc-mcp-bridge.mjs --login\n`,
   );
 }
 

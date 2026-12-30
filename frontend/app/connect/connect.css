@@ -1,0 +1,241 @@
+/* [LAYER: UI] */
+/* /connect — Dedicated MCP Connector Hub & Live Activation Console */
+
+.conn-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.conn-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.conn-hero h1 {
+  font-family: var(--font-studio);
+  font-weight: 700;
+  font-size: clamp(1.8rem, 3vw, 2.35rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--plum-900);
+}
+
+.conn-hero__sub {
+  font-size: 0.98rem;
+  color: var(--plum-700);
+  margin-top: 6px;
+  max-width: 68ch;
+  line-height: 1.5;
+}
+
+.conn-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Live Account Connection Status Strip */
+.conn-status-rail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  border-radius: 18px;
+  padding: 16px 20px;
+}
+
+@media (max-width: 820px) {
+  .conn-status-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 500px) {
+  .conn-status-rail {
+    grid-template-columns: 1fr;
+  }
+}
+
+.conn-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.conn-stat__label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--plum-700);
+}
+
+.conn-stat__value {
+  font-family: var(--font-studio);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--plum-900);
+  font-variant-numeric: tabular-nums;
+}
+
+.conn-stat__sub {
+  font-size: 0.78rem;
+  color: var(--plum-700);
+}
+
+.conn-stat__link {
+  color: var(--pink-600);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.conn-stat__link:hover {
+  text-decoration: underline;
+}
+
+/* Capability & CLI Guide Grid */
+.conn-cap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .conn-cap-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.conn-cap-card {
+  background: #fff;
+  border: 1px solid rgba(51, 9, 31, 0.14);
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.conn-cap-card__eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--pink-600);
+}
+
+.conn-cap-card h2 {
+  font-family: var(--font-studio);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--plum-900);
+}
+
+.conn-cap-card p {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--plum-700);
+}
+
+.conn-tool-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.conn-tool-chip {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(51, 9, 31, 0.06);
+  color: var(--plum-900);
+  border: 1px solid rgba(51, 9, 31, 0.12);
+}
+
+/* CLI Doctor & Auto-Installer Reference Plate */
+.conn-cli-card {
+  background: #080c18;
+  color: #eef3ff;
+  border: 1px solid rgba(169, 185, 255, 0.2);
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.conn-cli-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.conn-cli-card h2 {
+  font-family: var(--font-studio);
+  font-size: 1.02rem;
+  color: #ffffff;
+}
+
+.conn-cli-card p {
+  font-size: 0.83rem;
+  color: #c2ceec;
+  line-height: 1.48;
+}
+
+.conn-cli-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .conn-cli-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.conn-cli-cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(169, 185, 255, 0.16);
+  background: #0c1222;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.conn-cli-cmd:hover {
+  border-color: rgba(255, 45, 141, 0.48);
+  background: #121a30;
+}
+
+.conn-cli-cmd strong {
+  font-size: 0.78rem;
+  color: #ff8bc3;
+}
+
+.conn-cli-cmd code {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #eef3ff;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-height: 1.45;
+}

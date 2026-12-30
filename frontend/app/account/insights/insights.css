@@ -38,6 +38,54 @@
   flex-wrap: wrap;
 }
 
+.ins-export-menu {
+  position: relative;
+}
+
+.ins-export-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.ins-export-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.ins-export-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 196px;
+  background: #fff;
+  border: 1px solid rgba(51, 9, 31, 0.16);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 18px 40px -18px rgba(51, 9, 31, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ins-export-menu__panel button {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--plum-900);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ins-export-menu__panel button:hover {
+  background: rgba(255, 45, 141, 0.08);
+  color: var(--pink-700);
+}
+
 /* Sample Preview Banner (honest, unmistakable distinction from live data) */
 .ins-sample-banner {
   display: flex;

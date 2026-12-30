@@ -34,6 +34,31 @@ const WINDOW_OPTIONS = [
 type ErrorFilterTab = 'needs_attention' | 'acknowledged' | 'resolved' | 'all';
 type SessionFilterTab = 'all' | 'crashed' | 'errors' | 'clean';
 
+function csvEscape(value: unknown): string {
+  const s = value == null ? '' : String(value);
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function triggerFileDownload(filename: string, content: string, mimeType: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch {
+    // Ignore download errors in restricted environments
+  }
+}
+
 function healthGradeMeta(grade: AccountInsightsResponse['health_grade']) {
   switch (grade) {
     case 'thriving':
@@ -183,6 +208,100 @@ export function AccountInsightsClient() {
     }
   };
 
+  const exportInsightsJson = () => {
+    if (!activeData) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(
+      `meowacc-usage-${activeData.scope}-${windowDays}d-${stamp}.json`,
+      `${JSON.stringify(activeData, null, 2)}\n`,
+      'application/json;charset=utf-8',
+    );
+  };
+
+  const exportSessionsCsv = () => {
+    if (!activeData) return;
+    const headers = [
+      'session_id',
+      'harness',
+      'primary_model',
+      'primary_provider',
+      'turn_count',
+      'verified_shipped_turns',
+      'active_duration_ms',
+      'total_tokens',
+      'cached_prompt_tokens',
+      'cache_reuse_pct',
+      'estimated_usd',
+      'crashed',
+      'crash_stage',
+      'error_codes',
+      'last_event_at_iso',
+    ];
+    const rows = activeData.recent_sessions.map((s) =>
+      [
+        s.session_id,
+        s.harness,
+        s.primary_model,
+        s.primary_provider,
+        s.turn_count,
+        s.verified_shipped_turns,
+        s.active_duration_ms,
+        s.total_tokens,
+        s.cached_prompt_tokens,
+        s.cache_reuse_pct,
+        s.estimated_usd,
+        s.crashed,
+        s.crash_stage ?? '',
+        s.error_codes.join(';'),
+        s.last_event_at_ms > 0 ? new Date(s.last_event_at_ms).toISOString() : '',
+      ]
+        .map(csvEscape)
+        .join(','),
+    );
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(
+      `meowacc-sessions-${activeData.scope}-${windowDays}d-${stamp}.csv`,
+      `${headers.join(',')}\n${rows.join('\n')}\n`,
+      'text/csv;charset=utf-8',
+    );
+  };
+
+  const exportErrorsCsv = () => {
+    if (!activeData) return;
+    const headers = [
+      'code',
+      'plain_title',
+      'stage',
+      'occurrences',
+      'affected_sessions',
+      'last_model',
+      'resolution_status',
+      'resolution_note',
+      'last_seen_iso',
+    ];
+    const rows = activeData.error_codes.map((e) =>
+      [
+        e.code,
+        e.plain_title,
+        e.stage_label,
+        e.occurrences,
+        e.affected_sessions,
+        e.last_model,
+        e.resolution_status,
+        e.resolution_note ?? '',
+        e.last_seen_ms > 0 ? new Date(e.last_seen_ms).toISOString() : '',
+      ]
+        .map(csvEscape)
+        .join(','),
+    );
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(
+      `meowacc-errors-${activeData.scope}-${windowDays}d-${stamp}.csv`,
+      `${headers.join(',')}\n${rows.join('\n')}\n`,
+      'text/csv;charset=utf-8',
+    );
+  };
+
   return (
     <>
       <AccountShell
@@ -253,6 +372,46 @@ export function AccountInsightsClient() {
                   >
                     {showMcpConnect ? 'Hide MCP Connect' : 'Connect Harness'}
                   </button>
+
+                  {activeData && (
+                    <details className="ins-export-menu">
+                      <summary className="acct-action-btn" style={{ padding: '7px 12px', fontSize: 13 }}>
+                        Export Data ▾
+                      </summary>
+                      <div className="ins-export-menu__panel" role="menu">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={(e) => {
+                            exportInsightsJson();
+                            e.currentTarget.closest('details')?.removeAttribute('open');
+                          }}
+                        >
+                          Full Insights (.json)
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={(e) => {
+                            exportSessionsCsv();
+                            e.currentTarget.closest('details')?.removeAttribute('open');
+                          }}
+                        >
+                          Sessions Table (.csv)
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={(e) => {
+                            exportErrorsCsv();
+                            e.currentTarget.closest('details')?.removeAttribute('open');
+                          }}
+                        >
+                          Error Codes &amp; Fixes (.csv)
+                        </button>
+                      </div>
+                    </details>
+                  )}
 
                   <button
                     type="button"
