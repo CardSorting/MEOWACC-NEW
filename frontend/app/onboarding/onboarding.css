@@ -1,5 +1,5 @@
 /* [LAYER: UI] */
-/* /onboarding & /onboarding/workspace — Streamlined 2-Stage Workspace Onboarding */
+/* /onboarding & /onboarding/workspace — Streamlined 3-Stage Workspace + MCP Onboarding */
 
 .bill-eyebrow {
   display: inline-flex;
@@ -105,6 +105,12 @@
   align-items: start;
 }
 
+.onb-layout--connect {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 980px;
+  margin: 0 auto;
+}
+
 @media (max-width: 960px) {
   .onb-layout {
     grid-template-columns: 1fr;
@@ -127,6 +133,22 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .onb-stepper {
+    gap: 6px;
+  }
+  .onb-step {
+    padding: 8px 8px;
+    font-size: 11.5px;
+    gap: 6px;
+  }
+  .onb-step__num {
+    width: 20px;
+    height: 20px;
+    font-size: 10px;
+  }
 }
 
 .onb-step {

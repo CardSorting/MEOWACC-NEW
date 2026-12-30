@@ -5,6 +5,7 @@ import { StudioFooter } from '@/components/studio/StudioFooter';
 import { OnboardingClient } from '@/components/onboarding/OnboardingClient';
 import '../../account/account.css';
 import '../onboarding.css';
+import '@/components/mcp/mcp-connect.css';
 
 export const metadata: Metadata = {
   title: 'Configure Workspace — Onboarding | MEOW/ACC',

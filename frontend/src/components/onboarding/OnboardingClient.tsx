@@ -7,6 +7,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { SeatRole } from '@/auth/types';
 import { useAuthSession } from '@/auth/useAuthSession';
 import { OnboardingLivePreview } from '@/components/onboarding/OnboardingLivePreview';
+import { McpQuickConnect } from '@/components/mcp/McpQuickConnect';
 import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
 import {
   clearOnboardingDraft,
@@ -29,6 +30,11 @@ export function OnboardingClient() {
     null,
   );
   const [returnTo, setReturnTo] = useState<string>('');
+  const [stage, setStage] = useState<'workspace' | 'connect'>('workspace');
+  const [completedDestination, setCompletedDestination] = useState<string>(
+    ONBOARDING_ROUTES.soloHome,
+  );
+  const [mcpVerified, setMcpVerified] = useState<boolean>(false);
 
   // Workspace setup form state
   const [archetypeId, setArchetypeId] = useState<string>('solo_hacker');
@@ -45,6 +51,10 @@ export function OnboardingClient() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const draft = loadOnboardingDraft();
+
+    if (params.get('stage') === 'connect') {
+      setStage('connect');
+    }
 
     const rawReturnTo =
       params.get('return_to')?.trim() ||
@@ -143,7 +153,7 @@ export function OnboardingClient() {
     }
   };
 
-  const finishAndRoute = async (skipFinops: boolean) => {
+  const finishAndRoute = async (skipFinops: boolean, directExit = false) => {
     setBanner(null);
     setSubmitting(true);
     try {
@@ -164,15 +174,23 @@ export function OnboardingClient() {
       setStatusData(res);
       clearOnboardingDraft();
       await auth.refresh();
+      const destination = !useFinops
+        ? ONBOARDING_ROUTES.soloHome
+        : ONBOARDING_ROUTES.consoleHome;
+      setCompletedDestination(destination);
       if (returnTo) {
         if (typeof window !== 'undefined') {
           window.sessionStorage.removeItem('meowacc.onboarding.return_to');
         }
         router.push(returnTo);
-      } else if (!useFinops) {
-        router.push(ONBOARDING_ROUTES.soloHome);
+      } else if (directExit) {
+        router.push(destination);
       } else {
-        router.push(ONBOARDING_ROUTES.consoleHome);
+        setStage('connect');
+        setBanner({
+          kind: 'success',
+          text: 'Workspace ready! Connect your coding harness now (30 seconds) or jump straight into your dashboard.',
+        });
       }
     } catch (err) {
       setBanner({
@@ -202,15 +220,19 @@ export function OnboardingClient() {
 
   return (
     <div className="onb-main">
-      <div className="onb-layout">
-        {/* Left: 2-Stage Stepper + Workspace Setup Card */}
+      <div className={`onb-layout ${stage === 'connect' ? 'onb-layout--connect' : ''}`}>
+        {/* Left / Main: 3-Stage Stepper + Workspace Setup or Connect Harness */}
         <section className="onb-card" aria-label="Workspace onboarding">
           <div>
-            <h1 style={{ fontSize: 28, marginTop: 2 }}>Set up your workspace</h1>
+            <h1 style={{ fontSize: 28, marginTop: 2 }}>
+              {stage === 'connect'
+                ? 'Connect your coding harness'
+                : 'Set up your workspace'}
+            </h1>
             <p style={{ fontSize: 13.5, color: 'rgba(51, 9, 31, 0.74)', marginTop: 4 }}>
-              Signed in as {auth.session.account?.email ?? 'your account'}. All native Mac,
-              VS Code, CLI, Swarm, Projects, Bots, and Overlay capabilities are unlocked — name
-              your workspace and jump straight in.
+              {stage === 'connect'
+                ? 'Link Claude Code, Cursor, Codex CLI, VS Code, Windsurf, or Antigravity via MCP so your usage, sessions, and error fixes stream automatically — zero prompts or code ever leave your machine.'
+                : `Signed in as ${auth.session.account?.email ?? 'your account'}. All native Mac, VS Code, CLI, Swarm, Projects, Bots, and Overlay capabilities are unlocked — name your workspace and connect your IDE.`}
             </p>
           </div>
 
@@ -221,11 +243,23 @@ export function OnboardingClient() {
               </span>
               <span>1. Account</span>
             </div>
-            <div className="onb-step onb-step--active" aria-current="step">
+            <div
+              className={`onb-step ${stage === 'connect' ? 'onb-step--done' : 'onb-step--active'}`}
+              aria-current={stage === 'workspace' ? 'step' : undefined}
+            >
               <span className="onb-step__num" aria-hidden="true">
-                2
+                {stage === 'connect' ? '✓' : '2'}
               </span>
               <span>2. Workspace</span>
+            </div>
+            <div
+              className={`onb-step ${stage === 'connect' ? (mcpVerified ? 'onb-step--done' : 'onb-step--active') : ''}`}
+              aria-current={stage === 'connect' ? 'step' : undefined}
+            >
+              <span className="onb-step__num" aria-hidden="true">
+                {mcpVerified ? '✓' : '3'}
+              </span>
+              <span>3. Connect Harness</span>
             </div>
           </nav>
 
@@ -238,10 +272,76 @@ export function OnboardingClient() {
             </div>
           )}
 
-          <form
-            onSubmit={(e) => void handleCompleteWorkspace(e)}
-            style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
-          >
+          {stage === 'connect' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              <McpQuickConnect
+                variant="onboarding"
+                returnToPath="/onboarding?stage=connect"
+                onVerified={() => setMcpVerified(true)}
+              />
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  borderTop: '1px solid rgba(51, 9, 31, 0.1)',
+                  paddingTop: 16,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="acct-action-btn"
+                    style={{ fontSize: 12.5, padding: '7px 12px' }}
+                    onClick={() => {
+                      setBanner(null);
+                      setStage('workspace');
+                    }}
+                  >
+                    ← Workspace Settings
+                  </button>
+                  <Link
+                    href="/auth/device"
+                    style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--pink-600)' }}
+                  >
+                    Pair Mac App
+                  </Link>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {!mcpVerified && (
+                    <button
+                      type="button"
+                      className="acct-action-btn"
+                      style={{ fontSize: 13, padding: '9px 14px' }}
+                      onClick={() => router.push(completedDestination)}
+                    >
+                      Skip for now
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="bill-cta bill-cta--primary"
+                    style={{ width: 'auto', padding: '11px 22px' }}
+                    onClick={() => router.push(completedDestination)}
+                  >
+                    {mcpVerified
+                      ? 'Connected! Open My Dashboard →'
+                      : completedDestination === ONBOARDING_ROUTES.consoleHome
+                        ? 'Launch Intelligence Ops →'
+                        : 'Open My Usage & Insights →'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => void handleCompleteWorkspace(e)}
+              style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
+            >
             <div>
               <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
                 Workspace Profile
@@ -388,9 +488,9 @@ export function OnboardingClient() {
                   disabled={submitting}
                   className="acct-action-btn"
                   style={{ fontSize: 13, padding: '9px 14px' }}
-                  onClick={() => void finishAndRoute(true)}
+                  onClick={() => void finishAndRoute(true, true)}
                 >
-                  Skip Setup
+                  Skip to Dashboard
                 </button>
                 <button
                   type="submit"
@@ -399,25 +499,28 @@ export function OnboardingClient() {
                   style={{ width: 'auto', padding: '11px 22px' }}
                 >
                   {submitting
-                    ? 'Launching Workspace…'
-                    : !finopsEnabled
-                      ? 'Open My Usage & Insights →'
-                      : 'Launch Intelligence Ops →'}
+                    ? 'Saving Workspace…'
+                    : returnTo
+                      ? 'Save & Continue →'
+                      : 'Save & Connect Harness →'}
                 </button>
               </div>
             </div>
           </form>
+          )}
         </section>
 
-        {/* Right: Sticky Live Split-Screen Preview */}
-        <OnboardingLivePreview
-          workspaceName={workspaceName || auth.session.account?.display_name || 'Your Workspace'}
-          finopsEnabled={finopsEnabled}
-          costCenterCode={costCenterCode}
-          monthlyBudgetUsd={monthlyBudget.trim() ? Number(monthlyBudget) || 0 : 0}
-          archetypeLabel={selectedArchetype.label}
-          teammateHandle={teammateHandle}
-        />
+        {/* Right: Sticky Live Split-Screen Preview (visible on Workspace step) */}
+        {stage === 'workspace' && (
+          <OnboardingLivePreview
+            workspaceName={workspaceName || auth.session.account?.display_name || 'Your Workspace'}
+            finopsEnabled={finopsEnabled}
+            costCenterCode={costCenterCode}
+            monthlyBudgetUsd={monthlyBudget.trim() ? Number(monthlyBudget) || 0 : 0}
+            archetypeLabel={selectedArchetype.label}
+            teammateHandle={teammateHandle}
+          />
+        )}
       </div>
     </div>
   );

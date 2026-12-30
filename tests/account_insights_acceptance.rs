@@ -891,3 +891,249 @@ async fn adversarial_concurrency_replay_rbac_clock_skew_and_honest_billing() {
     assert_eq!(err_429["occurrences"], 5);
     assert_eq!(err_429["affected_sessions"], 1);
 }
+
+#[tokio::test]
+async fn mcp_personal_usage_tools_resources_and_stateless_session_harness_recovery() {
+    let dir = tempdir().unwrap();
+    let studio = build_durable_studio(dir.path());
+    let app = build_router(studio);
+
+    // 1. Create account & mint an MCP-scoped Bearer token
+    let signup_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/signup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "email": "zenith-mcp@meowacc.test",
+                        "display_name": "Ada Zenith",
+                        "password": "StrongPassword!2026",
+                        "workspace_name": "Zenith Lab",
+                        "tier": "solo"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(signup_resp.status(), StatusCode::CREATED);
+    let signup_json = read_json(signup_resp).await;
+    let bearer = signup_json["bearer_token"].as_str().unwrap().to_string();
+
+    // 2. Initialize MCP session -> verify encoded harness in Mcp-Session-Id
+    let init_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2025-03-26",
+                            "clientInfo": { "name": "claude-code", "version": "1.0.40" }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(init_resp.status(), StatusCode::OK);
+    let session_id = init_resp
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        session_id.starts_with("meow-claude-code-"),
+        "expected stateless harness slug in Mcp-Session-Id, got {session_id}"
+    );
+
+    // 3. Report a turn using a simulated post-restart stateless session ID (not in RAM map)
+    let report_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("mcp-session-id", "meow-cursor-aabbccddeeff")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "report_turn_telemetry",
+                            "arguments": {
+                                "model": "claude-sonnet-4.5",
+                                "provider": "anthropic",
+                                "outcome": "failed",
+                                "duration_ms": 4200,
+                                "prompt_tokens": 12000,
+                                "cached_prompt_tokens": 9000,
+                                "completion_tokens": 600,
+                                "error_codes": ["HTTP_429"]
+                            }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report_resp.status(), StatusCode::OK);
+    let report_json = read_json(report_resp).await;
+    assert_eq!(report_json["result"]["structuredContent"]["accepted"], 1);
+    assert_eq!(
+        report_json["result"]["structuredContent"]["harness"],
+        "cursor"
+    );
+
+    // 4. Query personal usage insights directly over MCP
+    let usage_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "get_my_usage_insights",
+                            "arguments": { "days": 30, "scope": "personal" }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(usage_resp.status(), StatusCode::OK);
+    let usage_json = read_json(usage_resp).await;
+    let sc = &usage_json["result"]["structuredContent"];
+    assert_eq!(sc["has_personal_data"], true);
+    assert_eq!(sc["kpis"]["total_turns"], 1);
+    assert_eq!(sc["kpis"]["total_tokens"], 12600);
+    assert_eq!(sc["open_error_codes_count"], 1);
+
+    // 5. Query personal recent sessions & open error codes over MCP
+    let sess_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "get_my_recent_sessions",
+                            "arguments": { "days": 30, "filter": "errors" }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sess_resp.status(), StatusCode::OK);
+    let sess_json = read_json(sess_resp).await;
+    assert_eq!(sess_json["result"]["structuredContent"]["returned"], 1);
+
+    let err_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("authorization", format!("Bearer {bearer}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "get_my_error_codes",
+                            "arguments": { "status": "needs_attention", "days": 90 }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(err_resp.status(), StatusCode::OK);
+    let err_json = read_json(err_resp).await;
+    assert_eq!(err_json["result"]["structuredContent"]["count"], 1);
+    assert_eq!(
+        err_json["result"]["structuredContent"]["error_codes"][0]["code"],
+        "HTTP_429"
+    );
+
+    // 6. Read both `meowacc://account/insights` and `meowacc://creditwatch/overview` MCP resources
+    for uri in [
+        "meowacc://account/insights",
+        "meowacc://creditwatch/overview",
+    ] {
+        let res_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp")
+                    .header("authorization", format!("Bearer {bearer}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": 6,
+                            "method": "resources/read",
+                            "params": { "uri": uri }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res_resp.status(), StatusCode::OK);
+        let res_json = read_json(res_resp).await;
+        assert!(
+            res_json["result"]["contents"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .len()
+                > 20,
+            "expected non-empty MCP resource payload for {uri}"
+        );
+    }
+}

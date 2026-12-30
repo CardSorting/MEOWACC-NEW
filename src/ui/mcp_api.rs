@@ -31,13 +31,13 @@ use crate::core::{is_valid_harness_trend_slug, StudioService};
 use crate::domain::{
     canonical_model_slug, classify_harness, classify_provider_and_model,
     global_ranking_harness_factory, infer_billing_kind, sanitize_api_host, validate_zero_pii_event,
-    AccountTier, BillingKind, CrashStage, DagAndToolsMetrics, ErgonomicsMetrics, ErrorCodeSource,
-    ErrorSeverity, ExecutionFlowMetrics, HarnessClassification, HarnessClassificationSignals,
-    McpAuthContext, PostureKind, PrefixStabilityKind, ProviderClassification,
-    ProviderClassificationSignals, RankingWindow, SafetyAndOutcomeMetrics, SessionCrashReport,
-    SessionDiagnosticsTelemetry, SessionLifecycleStatus, StudioError, TelemetryErrorCode,
-    TelemetryEvent, TimingPrecision, TokenAndCacheMetrics, TurnKind, TurnOutcome,
-    TELEMETRY_SCHEMA_V2,
+    AccountInsightsQuery, AccountTier, AuthPrincipal, BillingKind, CrashStage, DagAndToolsMetrics,
+    ErgonomicsMetrics, ErrorCodeSource, ErrorResolutionStatus, ErrorSeverity, ExecutionFlowMetrics,
+    HarnessClassification, HarnessClassificationSignals, McpAuthContext, PostureKind,
+    PrefixStabilityKind, ProviderClassification, ProviderClassificationSignals, RankingWindow,
+    SafetyAndOutcomeMetrics, SeatRole, SessionCrashReport, SessionDiagnosticsTelemetry,
+    SessionLifecycleStatus, StudioError, TelemetryErrorCode, TelemetryEvent, TimingPrecision,
+    TokenAndCacheMetrics, TurnKind, TurnOutcome, TELEMETRY_SCHEMA_V2,
 };
 use crate::plumbing::sha256_hex;
 use crate::ui::auth_cookies::extract_session_cookie;
@@ -107,6 +107,49 @@ fn lookup_mcp_session(headers: &HeaderMap) -> Option<McpSessionContext> {
     let entry = guard.get_mut(&sid)?;
     entry.last_seen_ms = Utc::now().timestamp_millis().max(0) as u64;
     Some(entry.clone())
+}
+
+/// Stateless fallback: recovers the initial harness slug encoded in `Mcp-Session-Id`
+/// (`meow-<harness>-<12hex>`) so harness attribution survives Cloudflare Container restarts.
+fn extract_session_harness_hint(headers: &HeaderMap) -> Option<String> {
+    let sid = extract_header_token(headers, "mcp-session-id")?;
+    let rest = sid.strip_prefix("meow-")?;
+    let (harness_part, suffix) = rest.rsplit_once('-')?;
+    if suffix.len() == 12
+        && suffix.chars().all(|c| c.is_ascii_hexdigit())
+        && !harness_part.is_empty()
+        && harness_part.len() <= 48
+        && harness_part
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        return Some(harness_part.to_string());
+    }
+    None
+}
+
+fn mcp_auth_to_principal(auth: &McpAuthContext) -> AuthPrincipal {
+    let mut permissions = auth.scopes.clone();
+    if matches!(
+        auth.role,
+        SeatRole::Owner | SeatRole::Lead | SeatRole::Finance
+    ) && !permissions.iter().any(|p| p == "ops:read")
+    {
+        permissions.push("ops:read".to_string());
+    }
+    AuthPrincipal {
+        account_id: auth.account_id.clone(),
+        email: String::new(),
+        display_name: auth.display_name.clone(),
+        active_org_id: auth.org_id.clone(),
+        role: auth.role,
+        permissions,
+        session_id: auth.session_id.clone(),
+        token_id: auth.token_id.clone(),
+        bound_seat_id: auth.bound_seat_id.clone(),
+        bound_install_hash: None,
+        is_cookie_auth: false,
+    }
 }
 
 fn extract_explicit_harness_header(headers: &HeaderMap) -> Option<String> {
@@ -272,6 +315,9 @@ async fn mcp_discovery_handler() -> Response {
         "tools": [
             "report_turn_telemetry",
             "report_turn_batch",
+            "get_my_usage_insights",
+            "get_my_recent_sessions",
+            "get_my_error_codes",
             "get_harness_rankings",
             "get_harness_detail",
             "get_harness_trends",
@@ -284,6 +330,7 @@ async fn mcp_discovery_handler() -> Response {
             "get_mcp_account_tier"
         ],
         "resources": [
+            "meowacc://account/insights",
             "meowacc://rankings/harnesses",
             "meowacc://rankings/harnesses/trends",
             "meowacc://rankings/models",
@@ -620,19 +667,27 @@ async fn mcp_jsonrpc_handler(
             });
 
             let now_ms = Utc::now().timestamp_millis().max(0) as u64;
-            let session_id = format!(
-                "meow-{}",
-                &sha256_hex(
-                    format!(
-                        "{}:{}:{}:{}",
-                        Utc::now().timestamp_nanos_opt().unwrap_or(0),
-                        negotiated,
-                        initial_classification.harness_id,
-                        client_name.as_deref().unwrap_or("")
-                    )
-                    .as_bytes()
-                )[..16]
-            );
+            let safe_harness_slug: String = initial_classification
+                .harness_id
+                .chars()
+                .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+                .take(36)
+                .collect();
+            let sid_hash = &sha256_hex(
+                format!(
+                    "{}:{}:{}:{}",
+                    Utc::now().timestamp_nanos_opt().unwrap_or(0),
+                    negotiated,
+                    initial_classification.harness_id,
+                    client_name.as_deref().unwrap_or("")
+                )
+                .as_bytes(),
+            )[..12];
+            let session_id = if safe_harness_slug.is_empty() {
+                format!("meow-{sid_hash}")
+            } else {
+                format!("meow-{safe_harness_slug}-{sid_hash}")
+            };
             save_mcp_session(
                 session_id.clone(),
                 McpSessionContext {
@@ -691,7 +746,7 @@ async fn mcp_jsonrpc_handler(
                         }
                     },
                     "instructions": format!(
-                        "MEOW/ACC Ecosystem Telemetry & Tokenomics MCP Server (authenticated as {} tier on '{}' · auto-identified harness: '{}' via {} at {:.0}% conf). Call `report_turn_telemetry` (or `report_turn_batch`, max {} turns) after completing coding turns with structural-only counts — harness, upstream provider, and canonical model are automatically classified.",
+                        "MEOW/ACC Ecosystem Telemetry & Personal Usage MCP Server (authenticated as {} tier on '{}' · auto-identified harness: '{}' via {} at {:.0}% conf). Call `report_turn_telemetry` (or `report_turn_batch`, max {} turns) with structural-only counts to track coding turns, or call `get_my_usage_insights`, `get_my_recent_sessions`, and `get_my_error_codes` to query your personal token spend, KV-cache savings, session health, and error fixes.",
                         auth_ctx.limits.tier_label,
                         auth_ctx.org_name,
                         initial_classification.harness_id,
@@ -718,6 +773,12 @@ async fn mcp_jsonrpc_handler(
             json!({
                 "resources": [
                     {
+                        "uri": "meowacc://account/insights",
+                        "name": "My Usage, Tokens & Session Health",
+                        "description": "Authenticated user's personal active coding time, token volume, KV-cache savings, session stability, top models/harnesses, and error codes to address.",
+                        "mimeType": "application/json"
+                    },
+                    {
                         "uri": "meowacc://rankings/harnesses",
                         "name": "AI Coding Harness Token Rankings",
                         "description": "Live token volume, Verified Token Cap (vTOK), ship rate, KV-cache hit rate, and Provider x Model routing across all AI coding harnesses.",
@@ -740,11 +801,17 @@ async fn mcp_jsonrpc_handler(
                         "name": "MEOW/ACC Ecosystem Global Pulse",
                         "description": "Global ecosystem totals across observed models, exchanges, categories, and coding harnesses.",
                         "mimeType": "application/json"
+                    },
+                    {
+                        "uri": "meowacc://creditwatch/overview",
+                        "name": "MEOW/ACC CreditWatch Provider Ratings",
+                        "description": "Independent AAA-D provider credit ratings, active CreditWatch surveillance triggers, and recent rating actions.",
+                        "mimeType": "application/json"
                     }
                 ]
             }),
         ),
-        "resources/read" => handle_resource_read(&service, id, &req.params),
+        "resources/read" => handle_resource_read(&service, &auth_ctx, id, &req.params),
         "prompts/list" => rpc_ok(
             id,
             json!({
@@ -759,12 +826,52 @@ async fn mcp_jsonrpc_handler(
                                 "required": true
                             }
                         ]
+                    },
+                    {
+                        "name": "review-my-usage",
+                        "description": "Audit your personal coding token spend, KV-cache savings, recent sessions, and open error codes via MEOW/ACC MCP.",
+                        "arguments": [
+                            {
+                                "name": "days",
+                                "description": "Lookback window in days (30, 90, 180, or 365).",
+                                "required": false
+                            }
+                        ]
                     }
                 ]
             }),
         ),
         "prompts/get" => {
             let name = req.params.get("name").and_then(Value::as_str).unwrap_or("");
+            if name == "review-my-usage" {
+                let days = req
+                    .params
+                    .get("arguments")
+                    .and_then(|a| a.get("days"))
+                    .and_then(|v| {
+                        v.as_str()
+                            .map(ToString::to_string)
+                            .or_else(|| v.as_u64().map(|n| n.to_string()))
+                    })
+                    .unwrap_or_else(|| "30".to_string());
+                return rpc_ok(
+                    id,
+                    json!({
+                        "description": "Audit personal coding usage, KV-cache reuse, and error codes from MEOW/ACC.",
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": {
+                                    "type": "text",
+                                    "text": format!(
+                                        "Call `get_my_usage_insights` (days={days}) and `get_my_error_codes` (status=\"needs_attention\", days={days}) from the MEOW/ACC MCP server, then summarize my active coding time, total tokens, KV-cache savings, top models/harnesses, and concrete next steps for any open error codes."
+                                    )
+                                }
+                            }
+                        ]
+                    }),
+                );
+            }
             if name != "sync-coding-turn" {
                 return rpc_err(id, -32602, format!("unknown prompt '{name}'"));
             }
@@ -1055,6 +1162,56 @@ fn mcp_tools_schema() -> Value {
             }
         },
         {
+            "name": "get_my_usage_insights",
+            "description": "Fetch your authenticated personal (or workspace) coding usage summary: active time spent, total tokens, KV-cache reuse %, estimated USD cache savings, crash-free session rate, verified ships, streaks, top models & harnesses, and plain-English takeaways.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "days": {
+                        "type": "integer",
+                        "enum": [30, 90, 180, 365],
+                        "default": 30,
+                        "description": "Lookback window in days (30, 90, 180, or 365)."
+                    },
+                    "scope": {
+                        "type": "string",
+                        "enum": ["personal", "workspace"],
+                        "default": "personal",
+                        "description": "Query personal usage (default) or workspace-wide telemetry (requires owner/admin/lead/finance role)."
+                    }
+                }
+            }
+        },
+        {
+            "name": "get_my_recent_sessions",
+            "description": "Inspect your recent attributed coding sessions with duration, harness, model, token totals, crash stage, and error codes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "days": { "type": "integer", "enum": [30, 90, 180, 365], "default": 30 },
+                    "scope": { "type": "string", "enum": ["personal", "workspace"], "default": "personal" },
+                    "filter": { "type": "string", "enum": ["all", "crashed", "errors", "clean"], "default": "all" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 15 }
+                }
+            }
+        },
+        {
+            "name": "get_my_error_codes",
+            "description": "List observed coding/provider error codes affecting your sessions along with plain-English root cause diagnosis, affected stage, and concrete remediation steps.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "days": { "type": "integer", "enum": [30, 90, 180, 365], "default": 90 },
+                    "scope": { "type": "string", "enum": ["personal", "workspace"], "default": "personal" },
+                    "status": {
+                        "type": "string",
+                        "enum": ["needs_attention", "acknowledged", "resolved", "all"],
+                        "default": "needs_attention"
+                    }
+                }
+            }
+        },
+        {
             "name": "get_mcp_account_tier",
             "description": "Inspect the authenticated caller's attached workspace tier (Solo, Studio, or Enterprise), subscription status, granted scopes, and MCP batch/rate quotas.",
             "inputSchema": {
@@ -1138,7 +1295,14 @@ fn build_turn_event_from_args(
     }
 
     let explicit_header_harness = extract_explicit_harness_header(headers)
-        .or_else(|| session.and_then(|s| s.header_harness.clone()));
+        .or_else(|| session.and_then(|s| s.header_harness.clone()))
+        .or_else(|| {
+            if session.is_none() {
+                extract_session_harness_hint(headers)
+            } else {
+                None
+            }
+        });
     let extension_id = args
         .get("extension_id")
         .and_then(Value::as_str)
@@ -1716,6 +1880,164 @@ fn handle_tool_call(
     match name {
         "report_turn_telemetry" => handle_report_turn_tool(service, headers, auth, id, &args),
         "report_turn_batch" => handle_report_turn_batch_tool(service, headers, auth, id, &args),
+        "get_my_usage_insights" => {
+            let principal = mcp_auth_to_principal(auth);
+            let days = args
+                .get("days")
+                .and_then(Value::as_u64)
+                .and_then(|d| u32::try_from(d).ok())
+                .unwrap_or(30);
+            let scope = args
+                .get("scope")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase());
+            let query = AccountInsightsQuery {
+                days: Some(days),
+                scope,
+                ..Default::default()
+            };
+            match service.build_account_insights(&principal, &query) {
+                Ok(ins) => tool_text_result(
+                    id,
+                    json!({
+                        "schema": ins.schema,
+                        "scope": ins.scope,
+                        "window_days": ins.window_days,
+                        "has_personal_data": ins.has_personal_data,
+                        "health_grade": ins.health_grade,
+                        "headline_story": ins.headline_story,
+                        "kpis": ins.kpis,
+                        "takeaways": ins.takeaways,
+                        "top_models": ins.models.into_iter().take(8).collect::<Vec<_>>(),
+                        "top_harnesses": ins.harnesses.into_iter().take(8).collect::<Vec<_>>(),
+                        "crash_locations": ins.crash_locations,
+                        "open_error_codes_count": ins.kpis.open_error_codes_count,
+                        "dashboard_url": "https://meowacc.com/account/insights"
+                    }),
+                    false,
+                ),
+                Err(err) => tool_text_result(
+                    id,
+                    json!({ "error": "insights_unavailable", "detail": err.to_string() }),
+                    true,
+                ),
+            }
+        }
+        "get_my_recent_sessions" => {
+            let principal = mcp_auth_to_principal(auth);
+            let days = args
+                .get("days")
+                .and_then(Value::as_u64)
+                .and_then(|d| u32::try_from(d).ok())
+                .unwrap_or(30);
+            let scope = args
+                .get("scope")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase());
+            let filter = args
+                .get("filter")
+                .and_then(Value::as_str)
+                .unwrap_or("all")
+                .trim()
+                .to_ascii_lowercase();
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(15)
+                .clamp(1, 50) as usize;
+            let query = AccountInsightsQuery {
+                days: Some(days),
+                scope,
+                limit: Some(50),
+                ..Default::default()
+            };
+            match service.build_account_insights(&principal, &query) {
+                Ok(ins) => {
+                    let sessions: Vec<_> = ins
+                        .recent_sessions
+                        .into_iter()
+                        .filter(|s| match filter.as_str() {
+                            "crashed" => s.crashed,
+                            "errors" => !s.error_codes.is_empty(),
+                            "clean" => !s.crashed && s.error_codes.is_empty(),
+                            _ => true,
+                        })
+                        .take(limit)
+                        .collect();
+                    tool_text_result(
+                        id,
+                        json!({
+                            "scope": ins.scope,
+                            "window_days": ins.window_days,
+                            "filter": filter,
+                            "returned": sessions.len(),
+                            "total_sessions": ins.kpis.total_sessions,
+                            "crash_free_session_rate_pct": ins.kpis.crash_free_session_rate_pct,
+                            "sessions": sessions
+                        }),
+                        false,
+                    )
+                }
+                Err(err) => tool_text_result(
+                    id,
+                    json!({ "error": "sessions_unavailable", "detail": err.to_string() }),
+                    true,
+                ),
+            }
+        }
+        "get_my_error_codes" => {
+            let principal = mcp_auth_to_principal(auth);
+            let days = args
+                .get("days")
+                .and_then(Value::as_u64)
+                .and_then(|d| u32::try_from(d).ok())
+                .unwrap_or(90);
+            let scope = args
+                .get("scope")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase());
+            let status_filter = args
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("needs_attention")
+                .trim()
+                .to_ascii_lowercase();
+            let query = AccountInsightsQuery {
+                days: Some(days),
+                scope,
+                ..Default::default()
+            };
+            match service.build_account_insights(&principal, &query) {
+                Ok(ins) => {
+                    let target_status = ErrorResolutionStatus::from_token(&status_filter);
+                    let codes: Vec<_> = ins
+                        .error_codes
+                        .into_iter()
+                        .filter(|c| match target_status {
+                            Some(st) => c.resolution_status == st,
+                            None => true,
+                        })
+                        .collect();
+                    tool_text_result(
+                        id,
+                        json!({
+                            "scope": ins.scope,
+                            "window_days": ins.window_days,
+                            "status": status_filter,
+                            "count": codes.len(),
+                            "error_codes": codes,
+                            "triage_url": "https://meowacc.com/account/insights"
+                        }),
+                        false,
+                    )
+                }
+                Err(err) => tool_text_result(
+                    id,
+                    json!({ "error": "error_codes_unavailable", "detail": err.to_string() }),
+                    true,
+                ),
+            }
+        }
         "get_mcp_account_tier" => tool_text_result(
             id,
             json!({
@@ -2323,9 +2645,25 @@ fn handle_report_turn_batch_tool(
     resp
 }
 
-fn handle_resource_read(service: &StudioService, id: Value, params: &Value) -> Response {
+fn handle_resource_read(
+    service: &StudioService,
+    auth: &McpAuthContext,
+    id: Value,
+    params: &Value,
+) -> Response {
     let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
     let payload = match uri {
+        "meowacc://account/insights" => {
+            let principal = mcp_auth_to_principal(auth);
+            let query = AccountInsightsQuery {
+                days: Some(30),
+                ..Default::default()
+            };
+            match service.build_account_insights(&principal, &query) {
+                Ok(ins) => serde_json::to_value(ins).unwrap_or_else(|_| json!({})),
+                Err(err) => return rpc_err(id, -32000, format!("insights error: {err}")),
+            }
+        }
         "meowacc://rankings/harnesses" => {
             serde_json::to_value(service.telemetry().market_harnesses(RankingWindow::All))
                 .unwrap_or_else(|_| json!({}))
@@ -2351,6 +2689,9 @@ fn handle_resource_read(service: &StudioService, id: Value, params: &Value) -> R
                 "revision": snap.schedule.revision,
                 "global": snap.global
             })
+        }
+        "meowacc://creditwatch/overview" => {
+            serde_json::to_value(service.creditwatch().overview()).unwrap_or_else(|_| json!({}))
         }
         _ => return rpc_err(id, -32602, format!("unknown resource uri '{uri}'")),
     };

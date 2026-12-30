@@ -14,6 +14,7 @@ import {
 } from '@/account/insightsTypes';
 import { useAccountInsights } from '@/account/useAccountInsights';
 import { useAuthSession } from '@/auth/useAuthSession';
+import { McpQuickConnect } from '@/components/mcp/McpQuickConnect';
 import { AccountShell } from './AccountShell';
 import { ContributionHeatmap } from './ContributionHeatmap';
 import {
@@ -70,6 +71,7 @@ export function AccountInsightsClient() {
   const [selectedModelFilter, setSelectedModelFilter] = useState<string | null>(null);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
   const [showVisualGuide, setShowVisualGuide] = useState<boolean>(true);
+  const [showMcpConnect, setShowMcpConnect] = useState<boolean>(false);
 
   const isAuthed = Boolean(auth.session.authenticated && auth.session.account);
   const canReadWorkspace = auth.session.permissions.includes('ops:read');
@@ -244,6 +246,16 @@ export function AccountInsightsClient() {
 
                   <button
                     type="button"
+                    className={`acct-action-btn ${showMcpConnect ? 'acct-action-btn--primary' : ''}`}
+                    style={{ padding: '7px 12px', fontSize: 13 }}
+                    aria-pressed={showMcpConnect}
+                    onClick={() => setShowMcpConnect((prev) => !prev)}
+                  >
+                    {showMcpConnect ? 'Hide MCP Connect' : 'Connect Harness'}
+                  </button>
+
+                  <button
+                    type="button"
                     className="acct-action-btn"
                     style={{ padding: '7px 12px', fontSize: 13 }}
                     disabled={insights.loading}
@@ -390,15 +402,30 @@ export function AccountInsightsClient() {
               </div>
             </section>
 
+            {/* On-demand MCP Quick-Connect Drawer when user already has data */}
+            {showMcpConnect && activeData.has_personal_data && !previewSample && (
+              <section
+                id="ins-sec-mcp-connect"
+                style={{ marginBottom: 20 }}
+                aria-label="Connect another coding harness via MCP"
+              >
+                <McpQuickConnect
+                  variant="insights"
+                  returnToPath="/account/insights"
+                  onVerified={() => void insights.reload()}
+                />
+              </section>
+            )}
+
             {/* Onboarding Quickstart when a real account has zero sessions yet */}
             {!activeData.has_personal_data && !previewSample && (
               <section id="ins-sec-quickstart" className="ins-quickstart" aria-label="Connect your coding activity">
                 <div className="ins-quickstart__head">
                   <div>
-                    <h2>Start filling your squares in 60 seconds</h2>
+                    <h2>Start filling your squares in 30 seconds</h2>
                     <p>
-                      Connect any AI coding tool using your MEOW/ACC token, or log a live test
-                      session right now to verify your telemetry pipeline.
+                      Connect Claude Code, Cursor, Codex CLI, VS Code, Windsurf, or Antigravity
+                      below — or log a live test session to verify your pipeline immediately.
                     </p>
                   </div>
                   <div className="ins-quickstart__btns">
@@ -420,38 +447,12 @@ export function AccountInsightsClient() {
                   </div>
                 </div>
 
-                <div className="ins-steps-row">
-                  <div className="ins-step">
-                    <span className="ins-step__num">1</span>
-                    <div>
-                      <h3>Mint a scoped token</h3>
-                      <p>
-                        Create a token with <code>telemetry:ingest</code> or{' '}
-                        <code>mcp:connect</code> in{' '}
-                        <Link href="/account/tokens">Account → API Tokens</Link>.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="ins-step">
-                    <span className="ins-step__num">2</span>
-                    <div>
-                      <h3>Connect HEAV3NS-CODE or MCP</h3>
-                      <p>
-                        Works with HEAV3NS-CODE, Claude Code, Cursor, Codex CLI, Windsurf, and
-                        Antigravity via <Link href="/harnesses">Harnesses &amp; MCP Sync</Link>.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="ins-step">
-                    <span className="ins-step__num">3</span>
-                    <div>
-                      <h3>Zero-PII guaranteed</h3>
-                      <p>
-                        Only session duration, token counts, canonical crash stages, and error codes
-                        are stored — never your prompts, code, or file paths.
-                      </p>
-                    </div>
-                  </div>
+                <div style={{ marginTop: 14 }}>
+                  <McpQuickConnect
+                    variant="insights"
+                    returnToPath="/account/insights"
+                    onVerified={() => void insights.reload()}
+                  />
                 </div>
               </section>
             )}

@@ -14,16 +14,10 @@ interface PendingOAuthRequestInfo {
   expires_in_seconds: number;
 }
 
-const TIER_QUOTA_COPY: Record<string, { label: string; batch: number; rpm: number; seats: string }> = {
-  solo: { label: 'Classic ($0)', batch: 25, rpm: 60, seats: '1 seat' },
-  native: { label: 'Native ($8/mo annual)', batch: 50, rpm: 180, seats: '1 seat · 4 native Mac Pods' },
-  studio: { label: 'Small Studio', batch: 100, rpm: 300, seats: 'Up to 15 seats + org attribution' },
-  enterprise: { label: 'Enterprise', batch: 100, rpm: 1200, seats: 'Up to 250 seats + fleet telemetry' },
-};
-
 const SCOPE_LABELS: Record<string, string> = {
   'mcp:connect': 'Open authenticated Streamable HTTP /mcp sessions',
-  'mcp:read': 'Query live harness, model tokenomics, and ecosystem rankings tools',
+  'mcp:read':
+    'Query your personal usage insights, recent sessions, error fixes, and live ecosystem rankings',
   'telemetry:ingest': 'Sync zero-PII verified turn telemetry with workspace attribution',
   'rankings:pro': 'Read Pro Desk 24h/7d cost frontier & drift lenses',
 };
@@ -38,6 +32,7 @@ export function McpAuthorizeClient() {
   const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [authorizedRedirectUrl, setAuthorizedRedirectUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -88,16 +83,10 @@ export function McpAuthorizeClient() {
     auth.session.workspaces.find((w) => w.org_id === (selectedOrgId || auth.session.active_org_id)) ??
     auth.session.workspaces[0] ??
     null;
-  const tierKey = activeWs?.tier ?? 'solo';
-  const tierQuota = TIER_QUOTA_COPY[tierKey] ?? TIER_QUOTA_COPY.solo;
-  const selectedWsSubscribed =
-    typeof activeWs?.tier_subscribed === 'boolean'
-      ? activeWs.tier_subscribed
-      : Boolean(auth.session.tier_subscribed);
   const selfReturnTo = reqId ? `/auth/mcp?req=${encodeURIComponent(reqId)}` : '/auth/mcp';
 
   const step1Done = auth.session.authenticated && Boolean(auth.session.account);
-  const step2Done = step1Done && selectedWsSubscribed;
+  const step2Done = step1Done && Boolean(activeWs);
 
   const toggleScope = (scope: string) => {
     setSelectedScopes((prev) => {
@@ -134,6 +123,9 @@ export function McpAuthorizeClient() {
         return;
       }
       if (data.redirect_url) {
+        if (!deny) {
+          setAuthorizedRedirectUrl(data.redirect_url);
+        }
         window.location.assign(data.redirect_url);
       }
     } catch {
@@ -149,7 +141,7 @@ export function McpAuthorizeClient() {
         <div className="auth-editorial__head">
           <h1>
             Authorize <span className="auth-nowrap">{pending?.client_name ?? 'MCP Harness'}</span>{' '}
-            with your active tier.
+            for your workspace.
           </h1>
           <p className="auth-editorial__lead">
             MEOW/ACC uses OAuth 2.1 with mandatory PKCE S256, RFC 8707 resource binding, and
@@ -159,10 +151,11 @@ export function McpAuthorizeClient() {
         </div>
 
         <div className="auth-device-badge" role="status">
-          <span>Onboarding</span>
+          <span>Connection</span>
           <code>
-            1. Account{step1Done ? ' ✓' : ''} → 2. Tier
-            {step2Done ? ` (${tierKey.toUpperCase()}) ✓` : ''} → 3. Authorize
+            1. Account{step1Done ? ' ✓' : ''} → 2. Workspace
+            {step2Done ? ` (${activeWs?.name ?? 'Ready'}) ✓` : ''} → 3. Authorize
+            {authorizedRedirectUrl ? ' ✓' : ''}
           </code>
         </div>
 
@@ -173,11 +166,12 @@ export function McpAuthorizeClient() {
               <path d="m9 12 2 2 4-4" />
             </svg>
             <div>
-              <div className="auth-highlight__title">Active Tier Entitlements</div>
+              <div className="auth-highlight__title">Open Access · Personal Usage + Telemetry</div>
               <p className="auth-highlight__copy">
-                <strong>Solo ($0):</strong> 25 turns/batch · 60 req/min · 1 seat.{' '}
-                <strong>Studio:</strong> 100 turns/batch · 300 req/min · 15 seats.{' '}
-                <strong>Enterprise:</strong> 100 turns/batch · 1,200 req/min · 250 seats.
+                <strong>Up to 100 turns/batch · 600 req/min</strong> across 15 live MCP tools —
+                including personal usage insights (<code>get_my_usage_insights</code>), session
+                forensics (<code>get_my_recent_sessions</code>), and plain-English error fixes (
+                <code>get_my_error_codes</code>).
               </p>
             </div>
           </li>
@@ -256,6 +250,30 @@ export function McpAuthorizeClient() {
               style={{ textAlign: 'center' }}
             >
               Create New Account &amp; Attach Tier
+            </Link>
+          </div>
+        ) : authorizedRedirectUrl ? (
+          <div className="auth-form">
+            <div className="auth-banner auth-banner--success" role="status">
+              <p style={{ margin: 0 }}>
+                <strong>Authorized {pending.client_name}!</strong> Returning you to{' '}
+                <code>{pending.redirect_host}</code> automatically…
+              </p>
+            </div>
+            <p className="auth-card__lead">
+              If your browser blocked the native app handoff or kept this tab open, click below to
+              finish returning to <strong>{pending.client_name}</strong>, or head straight to your
+              Usage &amp; Insights dashboard.
+            </p>
+            <a href={authorizedRedirectUrl} className="auth-submit" style={{ textAlign: 'center' }}>
+              Open {pending.client_name} Again →
+            </a>
+            <Link
+              href="/account/insights"
+              className="auth-btn-secondary"
+              style={{ textAlign: 'center' }}
+            >
+              Go to My Usage &amp; Insights
             </Link>
           </div>
         ) : (

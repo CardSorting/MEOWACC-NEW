@@ -6,6 +6,7 @@ import { AccountInsightsClient } from '@/components/account/AccountInsightsClien
 import '../account.css';
 import '../../ops/ops-shell.css';
 import './insights.css';
+import '@/components/mcp/mcp-connect.css';
 
 export const metadata: Metadata = {
   title: 'Usage, Activity & Session Health — MEOW/ACC Account',
