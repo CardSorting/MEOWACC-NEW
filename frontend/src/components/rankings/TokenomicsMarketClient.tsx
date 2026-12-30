@@ -282,11 +282,23 @@ export function TokenomicsMarketClient() {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [kbdIdx, setKbdIdx] = useState<number>(-1);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [activeBentoIdx, setActiveBentoIdx] = useState(0);
   const [visibleCols, setVisibleCols] = useState<Record<MarketColumnKey, boolean>>(
     DEFAULT_VISIBLE_COLUMNS,
   );
   const colsRef = useRef<HTMLDivElement | null>(null);
+  const bentoRef = useRef<HTMLElement | null>(null);
   const urlHydratedRef = useRef(false);
+
+  const scrollToBentoPlate = (idx: number) => {
+    const el = bentoRef.current;
+    if (!el) return;
+    const plate = el.children[idx] as HTMLElement | undefined;
+    if (plate) {
+      el.scrollTo({ left: plate.offsetLeft, behavior: 'smooth' });
+    }
+    setActiveBentoIdx(idx);
+  };
 
   const market = useMarketData(activeWindow);
   const {
@@ -836,24 +848,26 @@ export function TokenomicsMarketClient() {
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="cmc-action-btn"
-                disabled={syncing}
-                onClick={() => void syncHeav3ns()}
-                title="Sync real HEAV3NS-MICRO receipts into the live telemetry kernel"
-              >
-                <RefreshIcon spinning={syncing} />
-                {syncing ? 'Syncing…' : 'Sync'}
-              </button>
+              <div className="cmc-head__action-row">
+                <button
+                  type="button"
+                  className="cmc-action-btn"
+                  disabled={syncing}
+                  onClick={() => void syncHeav3ns()}
+                  title="Sync real HEAV3NS-MICRO receipts into the live telemetry kernel"
+                >
+                  <RefreshIcon spinning={syncing} />
+                  {syncing ? 'Syncing…' : 'Sync'}
+                </button>
 
-              <Link href="/providers" className="cmc-action-btn">
-                Providers ({pulse.factory_providers_count})
-              </Link>
+                <Link href="/providers" className="cmc-action-btn">
+                  Providers ({pulse.factory_providers_count})
+                </Link>
 
-              <Link href="/analytics" className="cmc-action-btn cmc-action-btn--pink">
-                Analytics Suite <Icon name="arrow-right" />
-              </Link>
+                <Link href="/analytics" className="cmc-action-btn cmc-action-btn--pink">
+                  Analytics Suite <Icon name="arrow-right" />
+                </Link>
+              </div>
             </div>
           </div>
 
@@ -868,7 +882,18 @@ export function TokenomicsMarketClient() {
         </header>
 
         {/* 3. 4-Plate CoinMarketCap Overview Bento Strip */}
-        <section className="cmc-bento" aria-label="Tokenomics market overview">
+        <section
+          ref={bentoRef}
+          className="cmc-bento"
+          aria-label="Tokenomics market overview"
+          onScroll={() => {
+            const el = bentoRef.current;
+            if (!el || el.scrollWidth <= el.clientWidth) return;
+            const plateW = (el.children[0] as HTMLElement | undefined)?.offsetWidth ?? el.clientWidth;
+            const idx = Math.max(0, Math.min(3, Math.round(el.scrollLeft / Math.max(1, plateW + 10))));
+            setActiveBentoIdx(idx);
+          }}
+        >
           {/* Plate 1: Verified Token Cap + Trajectory Sparkline */}
           <article className="cmc-plate">
             <div className="cmc-plate__head">
@@ -1103,7 +1128,23 @@ export function TokenomicsMarketClient() {
           </article>
         </section>
 
-        {/* 3B. Overzealous 3-Deck NASDAQ Trading Floor Ticker Wall */}
+        {/* Mobile Bento Carousel Indicator / Quick Switcher */}
+        <div className="cmc-bento-nav" role="tablist" aria-label="Overview cards">
+          {(['Verified Cap', 'Sentiment', 'Dominance', 'Movers'] as const).map((label, idx) => (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={activeBentoIdx === idx}
+              className={`cmc-bento-nav__btn ${activeBentoIdx === idx ? 'is-active' : ''}`}
+              onClick={() => scrollToBentoPlate(idx)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* 3B. Consolidated Single-Row Live Trading Floor Ticker */}
         <NasdaqFloorTickers data={data} hasLiveData={hasLiveData} sseFlashing={sseFlashing} />
 
         {/* 4. Category Pills, Assets/Venues Toggle, Window Selector, Search & Columns Toolbar */}
@@ -1308,6 +1349,11 @@ export function TokenomicsMarketClient() {
             </div>
           )}
 
+          <div className="cmc-table-mobile-hint" aria-hidden="true">
+            <span>Tap a row to inspect venues</span>
+            <span>Swipe metrics →</span>
+          </div>
+
           <div className="cmc-table-scroll">
             <table className="cmc-table">
               <thead>
@@ -1334,7 +1380,7 @@ export function TokenomicsMarketClient() {
                     </button>
                   </th>
                   <th
-                    className="is-left"
+                    className="is-left cmc-col-name"
                     aria-sort={
                       sortKey === 'name'
                         ? sortDir === 'asc'
@@ -1618,7 +1664,7 @@ export function TokenomicsMarketClient() {
                             </div>
                           </td>
 
-                          <td className="is-left">
+                          <td className="is-left cmc-col-name">
                             <div className="cmc-asset">
                               <span
                                 className="cmc-monogram"

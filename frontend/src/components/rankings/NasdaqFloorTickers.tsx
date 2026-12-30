@@ -9,6 +9,7 @@ import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
 import { gradeCharacterForRating } from '@/creditwatch/pedagogy';
 
 type FloorSpeed = 'calm' | 'floor' | 'frenzy';
+type FloorChannel = 'all' | 'models' | 'credit' | 'wire';
 
 const SPEED_MULT: Record<FloorSpeed, number> = {
   calm: 1.55,
@@ -16,15 +17,22 @@ const SPEED_MULT: Record<FloorSpeed, number> = {
   frenzy: 0.56,
 };
 
+const SPEED_CYCLE: FloorSpeed[] = ['calm', 'floor', 'frenzy'];
+const SPEED_SHORT_LABEL: Record<FloorSpeed, string> = {
+  calm: '0.6×',
+  floor: '1×',
+  frenzy: '1.8×',
+};
+
 const PAUSE_STORAGE_KEY = 'meowacc.floor_tickers.paused.v1';
-const COMPACT_STORAGE_KEY = 'meowacc.floor_tickers.compact.v1';
+const CHANNEL_STORAGE_KEY = 'meowacc.floor_tickers.channel.v1';
 
 interface ModelTickerItem {
+  kind: 'model';
   id: string;
   href: string;
   dotColor: string;
   symbol: string;
-  label: string;
   primary: string;
   secondary: string;
   deltaText: string;
@@ -32,6 +40,7 @@ interface ModelTickerItem {
 }
 
 interface CreditTickerItem {
+  kind: 'credit';
   id: string;
   href: string;
   chibiSrc: string;
@@ -43,6 +52,7 @@ interface CreditTickerItem {
 }
 
 interface WireTickerItem {
+  kind: 'wire';
   id: string;
   href: string;
   tag: string;
@@ -50,6 +60,8 @@ interface WireTickerItem {
   headline: string;
   metric: string;
 }
+
+type UnifiedTickerItem = ModelTickerItem | CreditTickerItem | WireTickerItem;
 
 function DeltaArrow({ tone }: { tone: 'up' | 'down' | 'accent' | 'neutral' }) {
   if (tone === 'up') {
@@ -98,6 +110,80 @@ function fillMinItems<T>(items: T[], minCount: number): T[] {
   return out;
 }
 
+function interleaveFeeds(
+  models: ModelTickerItem[],
+  credit: CreditTickerItem[],
+  wire: WireTickerItem[],
+): UnifiedTickerItem[] {
+  const out: UnifiedTickerItem[] = [];
+  const maxCycles = Math.max(
+    Math.ceil(Math.min(models.length, 14) / 2),
+    Math.min(credit.length, 8),
+    Math.min(wire.length, 8),
+  );
+  let mi = 0;
+  let ci = 0;
+  let wi = 0;
+
+  for (let cycle = 0; cycle < maxCycles; cycle++) {
+    if (mi < models.length) out.push(models[mi++]);
+    if (mi < models.length) out.push(models[mi++]);
+    if (wi < wire.length) out.push(wire[wi++]);
+    if (ci < credit.length) out.push(credit[ci++]);
+  }
+  return out;
+}
+
+function TickerCell({
+  item,
+  tabIndex,
+}: {
+  item: UnifiedTickerItem;
+  tabIndex?: number;
+}) {
+  if (item.kind === 'model') {
+    return (
+      <Link href={item.href} tabIndex={tabIndex} className="nf-cell nf-cell--model">
+        <i className="nf-dot" style={{ background: item.dotColor }} aria-hidden="true" />
+        <span className="nf-sym">{item.symbol}</span>
+        <span className="nf-val">{item.primary}</span>
+        <span className={`nf-delta nf-delta--${item.tone}`}>
+          <DeltaArrow tone={item.tone} />
+          {item.deltaText}
+        </span>
+        <span className="nf-sub">{item.secondary}</span>
+      </Link>
+    );
+  }
+
+  if (item.kind === 'credit') {
+    return (
+      <Link href={item.href} tabIndex={tabIndex} className="nf-cell nf-cell--credit">
+        <img
+          src={item.chibiSrc}
+          alt=""
+          width={20}
+          height={20}
+          loading="lazy"
+          className="nf-chibi"
+        />
+        <span className="nf-sym">{item.name}</span>
+        <span className={`nf-grade nf-grade--${item.ratingTone}`}>{item.rating}</span>
+        <span className="nf-sub">{item.trend}</span>
+        <span className="nf-meta">{item.meta}</span>
+      </Link>
+    );
+  }
+
+  return (
+    <Link href={item.href} tabIndex={tabIndex} className="nf-cell nf-cell--wire">
+      <span className={`nf-wire-tag nf-wire-tag--${item.tagTone}`}>{item.tag}</span>
+      <span className="nf-wire-text">{item.headline}</span>
+      <span className="nf-wire-metric">{item.metric}</span>
+    </Link>
+  );
+}
+
 export function NasdaqFloorTickers({
   data,
   hasLiveData,
@@ -109,14 +195,22 @@ export function NasdaqFloorTickers({
 }) {
   const { overview: creditOverview } = useCreditWatchData();
   const [paused, setPaused] = useState(false);
-  const [compact, setCompact] = useState(false);
+  const [channel, setChannel] = useState<FloorChannel>('all');
   const [speed, setSpeed] = useState<FloorSpeed>('floor');
   const [utcClock, setUtcClock] = useState<string>('');
 
   useEffect(() => {
     try {
       if (window.sessionStorage.getItem(PAUSE_STORAGE_KEY) === '1') setPaused(true);
-      if (window.sessionStorage.getItem(COMPACT_STORAGE_KEY) === '1') setCompact(true);
+      const savedChannel = window.sessionStorage.getItem(CHANNEL_STORAGE_KEY);
+      if (
+        savedChannel === 'all' ||
+        savedChannel === 'models' ||
+        savedChannel === 'credit' ||
+        savedChannel === 'wire'
+      ) {
+        setChannel(savedChannel);
+      }
     } catch {
       // Ignore storage access restrictions
     }
@@ -141,30 +235,35 @@ export function NasdaqFloorTickers({
     });
   };
 
-  const toggleCompact = () => {
-    setCompact((prev) => {
-      const next = !prev;
-      try {
-        window.sessionStorage.setItem(COMPACT_STORAGE_KEY, next ? '1' : '0');
-      } catch {
-        // Ignore
-      }
-      return next;
+  const selectChannel = (next: FloorChannel) => {
+    setChannel(next);
+    try {
+      window.sessionStorage.setItem(CHANNEL_STORAGE_KEY, next);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const cycleSpeed = () => {
+    setSpeed((prev) => {
+      const idx = SPEED_CYCLE.indexOf(prev);
+      return SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
     });
   };
 
   const pulse = data.global;
   const meow10 = pulse.meow_composite_index ?? pulse.sentiment.score;
+  const alertCount = creditOverview.surveillance_triggers.length;
 
-  // DECK 1: Live Model Assets, Multi-Venue Quotes & Core Exchange Indices
-  const modelTape = useMemo<ModelTickerItem[]>(() => {
+  // Channel 1: Live Model Assets, Multi-Venue Quotes & Core Exchange Indices
+  const modelItems = useMemo<ModelTickerItem[]>(() => {
     const items: ModelTickerItem[] = [
       {
+        kind: 'model',
         id: 'idx:meow10',
         href: '/meow10',
         dotColor: '#ff2d8d',
         symbol: 'MEOW-10',
-        label: 'Index',
         primary: meow10.toFixed(1),
         secondary: `${pulse.observed_models} assets`,
         deltaText: `${pulse.global_sparkline_delta >= 0 ? '+' : ''}${pulse.global_sparkline_delta.toFixed(1)} pts`,
@@ -176,22 +275,22 @@ export function NasdaqFloorTickers({
               : 'accent',
       },
       {
+        kind: 'model',
         id: 'idx:vtok',
         href: '/charts',
         dotColor: '#30d158',
         symbol: 'vTOK CAP',
-        label: 'Verified',
         primary: formatCompactTokens(pulse.total_verified_token_cap),
         secondary: `${pulse.total_turns.toLocaleString()} runs`,
         deltaText: `${pulse.blended_ship_rate_pct.toFixed(1)}% ship`,
         tone: pulse.blended_ship_rate_pct >= 80 ? 'up' : 'down',
       },
       {
+        kind: 'model',
         id: 'idx:kv',
         href: '/analytics',
         dotColor: '#5e81ff',
         symbol: 'KV-SUPPLY',
-        label: 'Cache Reuse',
         primary: `${pulse.blended_cache_hit_pct.toFixed(1)}%`,
         secondary: `p50 ${formatLatencyMs(pulse.median_turn_ms)}`,
         deltaText: `p95 ${formatLatencyMs(pulse.p95_turn_ms)}`,
@@ -215,11 +314,11 @@ export function NasdaqFloorTickers({
           ? `${formatUsdPrice(asset.best_unit_ship_cost_usd, asset.billing_mode)}/ship`
           : asset.billing_badge;
       items.push({
+        kind: 'model',
         id: `asset:${asset.slug}`,
         href: `/models/${asset.slug}`,
         dotColor: asset.primary_provider_color,
         symbol: asset.ticker,
-        label: asset.display_name,
         primary: `${formatCompactTokens(asset.verified_token_cap)} vTOK`,
         secondary: `${Math.round(shipPct)}% ship · ${formatLatencyMs(asset.p50_ms)} · ${costStr}`,
         deltaText:
@@ -230,28 +329,33 @@ export function NasdaqFloorTickers({
       });
     }
 
-    for (const venue of data.venues.slice(0, 10)) {
+    for (const venue of data.venues.slice(0, 8)) {
       items.push({
+        kind: 'model',
         id: `venue:${venue.key}`,
         href: `/providers/${venue.provider}`,
         dotColor: venue.provider_color,
         symbol: `${venue.provider_monogram}:${venue.ticker}`,
-        label: venue.provider_display_name,
         primary: `${venue.zenith_velocity_score.toFixed(1)} vel`,
         secondary: `${Math.round(venue.kv_cache_hit_rate * 100)}% KV · ${formatLatencyMs(venue.p50_ms)}`,
         deltaText: `${venue.turns} runs`,
-        tone: venue.verified_ship_rate >= 0.85 ? 'up' : venue.verified_ship_rate < 0.7 ? 'down' : 'accent',
+        tone:
+          venue.verified_ship_rate >= 0.85
+            ? 'up'
+            : venue.verified_ship_rate < 0.7
+              ? 'down'
+              : 'accent',
       });
     }
 
-    for (const cat of (data.categories ?? []).slice(0, 6)) {
+    for (const cat of (data.categories ?? []).slice(0, 5)) {
       if (cat.turns === 0) continue;
       items.push({
+        kind: 'model',
         id: `cat:${cat.slug}`,
         href: `/categories#${cat.slug}`,
         dotColor: '#a9b9ff',
         symbol: cat.name.toUpperCase(),
-        label: 'Sector',
         primary: `${cat.verified_cap_share_pct.toFixed(1)}% share`,
         secondary: `${Math.round(cat.verified_ship_rate * 100)}% ship`,
         deltaText: `${cat.turns} runs`,
@@ -259,13 +363,17 @@ export function NasdaqFloorTickers({
       });
     }
 
-    return fillMinItems(items, 10);
+    return items;
   }, [data.assets, data.venues, data.categories, pulse, meow10]);
 
-  // DECK 2: CreditWatch Chibi Ratings & Provider Exchange Tape (Counter-Scrolling)
-  const creditTape = useMemo<CreditTickerItem[]>(() => {
-    const featured = creditOverview.registry.slice(0, 26);
-    const items: CreditTickerItem[] = featured.map((row) => {
+  // Channel 2: CreditWatch Chibi Ratings & Provider Exchange Tape
+  const creditItems = useMemo<CreditTickerItem[]>(() => {
+    const sorted = [...creditOverview.registry].sort(
+      (a, b) =>
+        (b.current_rating !== 'NR' ? 1 : 0) - (a.current_rating !== 'NR' ? 1 : 0) ||
+        b.observed_turns - a.observed_turns,
+    );
+    return sorted.slice(0, 24).map((row) => {
       const chibi = gradeCharacterForRating(row.current_rating);
       const ratingTone: CreditTickerItem['ratingTone'] =
         row.current_rating === 'NR'
@@ -286,6 +394,7 @@ export function NasdaqFloorTickers({
                 ? 'Awaiting Runs'
                 : 'Steady';
       return {
+        kind: 'credit',
         id: `cw:${row.provider_id}`,
         href: `/creditwatch?tab=opinions&provider=${encodeURIComponent(row.provider_id)}`,
         chibiSrc: chibi.src,
@@ -299,15 +408,15 @@ export function NasdaqFloorTickers({
             : `${row.catalog_models_count} models`,
       };
     });
-    return fillMinItems(items, 12);
   }, [creditOverview.registry]);
 
-  // DECK 3: Live Wire — Surveillance Alerts, Rating Actions, Arbitrage Flips & Telemetry Flow
-  const wireTape = useMemo<WireTickerItem[]>(() => {
+  // Channel 3: Live Wire — Surveillance Alerts, Rating Actions, Arbitrage Flips & Telemetry Flow
+  const wireItems = useMemo<WireTickerItem[]>(() => {
     const items: WireTickerItem[] = [];
 
     for (const trig of creditOverview.surveillance_triggers.slice(0, 8)) {
       items.push({
+        kind: 'wire',
         id: `trig:${trig.trigger_id}`,
         href: `/creditwatch?tab=opinions&provider=${encodeURIComponent(trig.provider_id)}`,
         tag: trig.severity === 'critical' || trig.severity === 'high' ? 'ALERT' : 'WATCH',
@@ -319,6 +428,7 @@ export function NasdaqFloorTickers({
 
     for (const act of creditOverview.recent_actions.slice(0, 6)) {
       items.push({
+        kind: 'wire',
         id: `act:${act.action_id}`,
         href: `/creditwatch?tab=opinions&provider=${encodeURIComponent(act.provider_id)}`,
         tag: 'RATING',
@@ -331,11 +441,12 @@ export function NasdaqFloorTickers({
     for (const asset of data.assets) {
       if (asset.cap_inversion_delta !== 0) {
         items.push({
+          kind: 'wire',
           id: `flip:${asset.slug}`,
           href: `/models/${asset.slug}`,
           tag: 'FLIP',
           tagTone: asset.cap_inversion_delta > 0 ? 'up' : 'warn',
-          headline: `${asset.display_name} (${asset.ticker}) rank #${asset.rank_verified_cap} Verified vs #${asset.rank_raw_cap} Raw`,
+          headline: `${asset.display_name} (${asset.ticker}) #${asset.rank_verified_cap} Verified vs #${asset.rank_raw_cap} Raw`,
           metric: `${asset.cap_inversion_delta > 0 ? '+' : ''}${asset.cap_inversion_delta} pos`,
         });
       }
@@ -343,6 +454,7 @@ export function NasdaqFloorTickers({
 
     for (const dom of pulse.top_dominance.slice(0, 4)) {
       items.push({
+        kind: 'wire',
         id: `dom:${dom.provider}`,
         href: `/providers/${dom.provider}`,
         tag: 'FLOW',
@@ -353,24 +465,26 @@ export function NasdaqFloorTickers({
     }
 
     items.push({
+      kind: 'wire',
       id: 'wire:pot',
       href: '/methodology',
       tag: 'PROOF',
       tagTone: 'up',
-      headline: `HEAV3NS-MICRO Zero-PII Telemetry · ${pulse.total_verified_lines.toLocaleString()} verified diff lines shipped`,
+      headline: `HEAV3NS-MICRO Zero-PII · ${pulse.total_verified_lines.toLocaleString()} verified diff lines`,
       metric: `REV #${data.schedule.revision}`,
     });
 
     items.push({
+      kind: 'wire',
       id: 'wire:cw-agency',
       href: '/creditwatch',
       tag: 'AGENCY',
       tagTone: 'accent',
-      headline: `MEOW/ACC CreditWatch · ${creditOverview.stats.rated_providers} formally rated · ${creditOverview.stats.not_rated_count} strictly NR until 5+ runs`,
+      headline: `CreditWatch · ${creditOverview.stats.rated_providers} rated · ${creditOverview.stats.not_rated_count} NR`,
       metric: `${creditOverview.stats.total_providers} VENUES`,
     });
 
-    return fillMinItems(items, 10);
+    return items;
   }, [
     creditOverview.surveillance_triggers,
     creditOverview.recent_actions,
@@ -381,40 +495,96 @@ export function NasdaqFloorTickers({
     pulse.total_verified_lines,
   ]);
 
+  // Unified single-row active stream
+  const activeStream = useMemo<UnifiedTickerItem[]>(() => {
+    if (channel === 'models') return fillMinItems(modelItems, 8);
+    if (channel === 'credit') return fillMinItems(creditItems, 8);
+    if (channel === 'wire') return fillMinItems(wireItems, 8);
+    const blended = interleaveFeeds(modelItems, creditItems, wireItems);
+    return fillMinItems(blended, 10);
+  }, [channel, modelItems, creditItems, wireItems]);
+
+  // Calibrate duration proportionally to item count so visual speed is consistent across channels
+  const durationSeconds = Math.max(
+    26,
+    Math.round(activeStream.length * 4.4 * SPEED_MULT[speed]),
+  );
+
   const speedStyle = {
-    '--nf-dur-1': `${Math.round(48 * SPEED_MULT[speed])}s`,
-    '--nf-dur-2': `${Math.round(64 * SPEED_MULT[speed])}s`,
-    '--nf-dur-3': `${Math.round(42 * SPEED_MULT[speed])}s`,
+    '--nf-dur': `${durationSeconds}s`,
   } as CSSProperties;
+
+  const activeBadge =
+    channel === 'models'
+      ? { text: 'MODELS', tone: 'models' }
+      : channel === 'credit'
+        ? { text: 'CREDIT', tone: 'credit' }
+        : channel === 'wire'
+          ? { text: 'WIRE', tone: 'wire' }
+          : { text: 'LIVE', tone: 'all' };
 
   return (
     <section
       className={`nf-wall ${paused ? 'is-paused' : ''} ${sseFlashing ? 'is-flashing' : ''}`}
       style={speedStyle}
-      aria-label="MEOW/ACC Live Trading Floor Tickers"
+      aria-label="MEOW/ACC Live Trading Floor Ticker"
     >
-      {/* NASDAQ Floor Command Header */}
+      {/* Unified Single-Line Floor Command Bar */}
       <div className="nf-bar">
         <div className="nf-bar__left">
-          <span className={`nf-status ${hasLiveData ? 'is-live' : ''}`}>
+          <span
+            className={`nf-status ${hasLiveData ? 'is-live' : ''}`}
+            title={hasLiveData ? 'Live 24/7 SSE trading tape' : 'Verified GLXB shard tape'}
+          >
             <span className="nf-status__dot" aria-hidden="true" />
-            {hasLiveData ? 'FLOOR OPEN · 24/7 LIVE TAPE' : 'GLXB TAPE · VERIFIED SHARDS'}
+            <span className="nf-status__long">
+              {hasLiveData ? 'LIVE TAPE' : 'GLXB TAPE'}
+            </span>
+            <span className="nf-status__short" aria-hidden="true">
+              {hasLiveData ? 'LIVE' : 'GLXB'}
+            </span>
           </span>
-          <span className="nf-clock">{utcClock || 'SYNCING UTC'}</span>
-          <span className="nf-bar__stat">
+
+          <div
+            className="nf-channel-seg"
+            role="tablist"
+            aria-label="Floor ticker feed channel"
+          >
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'models', label: 'Models' },
+                { id: 'credit', label: 'Credit' },
+                { id: 'wire', label: 'Wire', badge: alertCount > 0 ? alertCount : undefined },
+              ] as Array<{ id: FloorChannel; label: string; badge?: number }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={channel === tab.id}
+                className={`nf-channel-btn nf-channel-btn--${tab.id} ${channel === tab.id ? 'is-active' : ''}`}
+                onClick={() => selectChannel(tab.id)}
+              >
+                <span>{tab.label}</span>
+                {tab.badge != null && (
+                  <span className="nf-channel-badge" aria-label={`${tab.badge} active alerts`}>
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          <span className="nf-bar__stat nf-bar__stat--desktop">
             <span>MEOW-10</span>
             <strong>{meow10.toFixed(1)}</strong>
           </span>
-          <span className="nf-bar__stat">
+          <span className="nf-bar__stat nf-bar__stat--desktop">
             <span>vTOK</span>
             <strong>{formatCompactTokens(pulse.total_verified_token_cap)}</strong>
           </span>
-          <span className="nf-bar__stat nf-bar__stat--hide-sm">
-            <span>ALERTS</span>
-            <strong className={creditOverview.surveillance_triggers.length > 0 ? 'is-alert' : ''}>
-              {creditOverview.surveillance_triggers.length}
-            </strong>
-          </span>
+          <span className="nf-clock nf-bar__stat--desktop">{utcClock || 'SYNCING UTC'}</span>
         </div>
 
         <div className="nf-bar__controls">
@@ -440,141 +610,53 @@ export function NasdaqFloorTickers({
 
           <button
             type="button"
-            className="nf-ctrl-btn"
-            onClick={togglePaused}
-            aria-pressed={paused}
-            title={paused ? 'Resume ticker tapes' : 'Pause ticker tapes'}
+            className="nf-ctrl-btn nf-speed-cycle"
+            onClick={cycleSpeed}
+            aria-label={`Tape speed ${speed} (${SPEED_SHORT_LABEL[speed]}). Tap to change speed.`}
+            title={`Speed: ${speed} (${SPEED_SHORT_LABEL[speed]})`}
           >
-            <PausePlayIcon paused={paused} />
-            <span>{paused ? 'Resume' : 'Pause'}</span>
+            {SPEED_SHORT_LABEL[speed]}
           </button>
 
           <button
             type="button"
-            className="nf-ctrl-btn"
-            onClick={toggleCompact}
-            aria-pressed={compact}
-            title={compact ? 'Show all 3 NASDAQ ticker decks' : 'Collapse to 1 compact ticker deck'}
+            className={`nf-ctrl-btn nf-pause-btn ${paused ? 'is-paused' : ''}`}
+            onClick={togglePaused}
+            aria-pressed={paused}
+            aria-label={paused ? 'Resume live ticker tape' : 'Pause ticker tape to scrub manually'}
+            title={paused ? 'Resume live ticker tape' : 'Pause & scrub tape manually'}
           >
-            {compact ? '3 Decks' : '1 Deck'}
+            <PausePlayIcon paused={paused} />
+            <span className="nf-ctrl-btn__label">{paused ? 'Play' : 'Pause'}</span>
           </button>
         </div>
       </div>
 
-      {/* DECK 1: PRIMARY LIVE MODEL & INDEX TAPE (Scrolls Left) */}
-      <div className="nf-deck nf-deck--models" aria-label="Live AI model tokenomics ticker">
-        <div className="nf-deck__badge">MODELS</div>
-        <div className="nf-viewport">
-          <div className="nf-track nf-track--left">
-            {[0, 1].map((dup) => (
-              <div
-                key={dup}
-                className="nf-group"
-                aria-hidden={dup === 1 ? true : undefined}
-              >
-                {modelTape.map((item, idx) => (
-                  <Link
-                    key={`${dup}-${item.id}-${idx}`}
-                    href={item.href}
-                    tabIndex={dup === 1 ? -1 : undefined}
-                    className="nf-cell"
-                  >
-                    <i className="nf-dot" style={{ background: item.dotColor }} aria-hidden="true" />
-                    <span className="nf-sym">{item.symbol}</span>
-                    <span className="nf-val">{item.primary}</span>
-                    <span className={`nf-delta nf-delta--${item.tone}`}>
-                      <DeltaArrow tone={item.tone} />
-                      {item.deltaText}
-                    </span>
-                    <span className="nf-sub">{item.secondary}</span>
-                  </Link>
+      {/* CONSOLIDATED SINGLE-ROW LIVE STREAMING TAPE */}
+      <div
+        className={`nf-deck nf-deck--single nf-deck--${channel}`}
+        aria-label={`Live ${channel} floor ticker`}
+      >
+        <div className={`nf-deck__badge nf-deck__badge--${activeBadge.tone}`}>
+          {activeBadge.text}
+        </div>
+        <div className={`nf-viewport ${paused ? 'is-scrubbable' : ''}`}>
+          <div className="nf-track nf-track--single" key={`${channel}-${paused ? 'p' : 'r'}`}>
+            <div className="nf-group">
+              {activeStream.map((item, idx) => (
+                <TickerCell key={`0-${item.id}-${idx}`} item={item} />
+              ))}
+            </div>
+            {!paused && (
+              <div className="nf-group" aria-hidden="true">
+                {activeStream.map((item, idx) => (
+                  <TickerCell key={`1-${item.id}-${idx}`} item={item} tabIndex={-1} />
                 ))}
               </div>
-            ))}
+            )}
           </div>
         </div>
       </div>
-
-      {/* DECK 2: COUNTER-SCROLLING CREDITWATCH CHIBI & PROVIDER EXCHANGE TAPE (Scrolls Right) */}
-      {!compact && (
-        <div
-          className="nf-deck nf-deck--credit"
-          aria-label="MEOW/ACC CreditWatch provider ratings ticker"
-        >
-          <div className="nf-deck__badge nf-deck__badge--pink">CREDIT</div>
-          <div className="nf-viewport">
-            <div className="nf-track nf-track--right">
-              {[0, 1].map((dup) => (
-                <div
-                  key={dup}
-                  className="nf-group"
-                  aria-hidden={dup === 1 ? true : undefined}
-                >
-                  {creditTape.map((item, idx) => (
-                    <Link
-                      key={`${dup}-${item.id}-${idx}`}
-                      href={item.href}
-                      tabIndex={dup === 1 ? -1 : undefined}
-                      className="nf-cell nf-cell--credit"
-                    >
-                      <img
-                        src={item.chibiSrc}
-                        alt=""
-                        width={20}
-                        height={20}
-                        loading="lazy"
-                        className="nf-chibi"
-                      />
-                      <span className="nf-sym">{item.name}</span>
-                      <span className={`nf-grade nf-grade--${item.ratingTone}`}>
-                        {item.rating}
-                      </span>
-                      <span className="nf-sub">{item.trend}</span>
-                      <span className="nf-meta">{item.meta}</span>
-                    </Link>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* DECK 3: BRISK SURVEILLANCE ALERTS, RATING ACTIONS & ARBITRAGE WIRE (Scrolls Left) */}
-      {!compact && (
-        <div
-          className="nf-deck nf-deck--wire"
-          aria-label="Live market wire and CreditWatch surveillance tape"
-        >
-          <div className="nf-deck__badge nf-deck__badge--ultra">WIRE</div>
-          <div className="nf-viewport">
-            <div className="nf-track nf-track--wire">
-              {[0, 1].map((dup) => (
-                <div
-                  key={dup}
-                  className="nf-group"
-                  aria-hidden={dup === 1 ? true : undefined}
-                >
-                  {wireTape.map((item, idx) => (
-                    <Link
-                      key={`${dup}-${item.id}-${idx}`}
-                      href={item.href}
-                      tabIndex={dup === 1 ? -1 : undefined}
-                      className="nf-cell nf-cell--wire"
-                    >
-                      <span className={`nf-wire-tag nf-wire-tag--${item.tagTone}`}>
-                        {item.tag}
-                      </span>
-                      <span className="nf-wire-text">{item.headline}</span>
-                      <span className="nf-wire-metric">{item.metric}</span>
-                    </Link>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }

@@ -574,98 +574,124 @@ export function StudioHeader({
       </div>
 
       {mobileOpen && (
-        <div id="studio-mobile-nav" className="studio-drawer">
-          <nav aria-label="Mobile navigation" className="studio-drawer__nav">
-            {PRIMARY_NAV.flatMap((node) =>
-              node.kind === 'group'
-                ? node.items.map((sub) => (
-                    <Link
-                      key={sub.key}
-                      href={sub.href}
-                      className="studio-drawer__link"
-                      aria-current={current === sub.key ? 'page' : undefined}
-                      onClick={() => setMobileOpen(false)}
-                    >
-                      <span className="studio-drawer__title">{sub.label}</span>
-                      <span className="studio-drawer__desc">{sub.description}</span>
-                    </Link>
-                  ))
-                : [
-                    <Link
-                      key={node.key}
-                      href={node.href}
-                      className="studio-drawer__link"
-                      aria-current={current === node.key ? 'page' : undefined}
-                      onClick={() => setMobileOpen(false)}
-                    >
-                      <span className="studio-drawer__title">{node.label}</span>
-                      <span className="studio-drawer__desc">{node.description}</span>
-                    </Link>,
-                  ],
-            )}
-          </nav>
+        <>
+          <div
+            className="studio-drawer-backdrop"
+            aria-hidden="true"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div id="studio-mobile-nav" className="studio-drawer">
+            <nav aria-label="Mobile navigation" className="studio-drawer__sections">
+              {PRIMARY_NAV.filter((node) => node.kind === 'group').map((node) => {
+                if (node.kind !== 'group') return null;
+                return (
+                  <div key={node.key} className="studio-drawer__section">
+                    <span className="studio-drawer__section-label">{node.label}</span>
+                    <div className="studio-drawer__nav">
+                      {node.items.map((sub) => (
+                        <Link
+                          key={sub.key}
+                          href={sub.href}
+                          className="studio-drawer__link"
+                          aria-current={current === sub.key ? 'page' : undefined}
+                          onClick={() => setMobileOpen(false)}
+                        >
+                          <span className="studio-drawer__title">{sub.label}</span>
+                          <span className="studio-drawer__desc">{sub.description}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
 
-          <div className="studio-drawer__sub">
-            <Link href="/methodology" onClick={() => setMobileOpen(false)}>
-              Methodology
-            </Link>
-            <Link href="/chess/codex" onClick={() => setMobileOpen(false)}>
-              Chess Astral Codex
-            </Link>
-          </div>
-
-          <div className="studio-drawer__auth">
-            {user ? (
-              <>
-                <div className="studio-drawer__user">
-                  <strong>{user.displayName}</strong>
-                  <span>{user.email}</span>
+              <div className="studio-drawer__section">
+                <span className="studio-drawer__section-label">Apps &amp; Platforms</span>
+                <div className="studio-drawer__nav">
+                  {PRIMARY_NAV.filter((node) => node.kind === 'link').map((node) => {
+                    if (node.kind !== 'link') return null;
+                    return (
+                      <Link
+                        key={node.key}
+                        href={node.href}
+                        className="studio-drawer__link"
+                        aria-current={current === node.key ? 'page' : undefined}
+                        onClick={() => setMobileOpen(false)}
+                      >
+                        <span className="studio-drawer__title">{node.label}</span>
+                        <span className="studio-drawer__desc">{node.description}</span>
+                      </Link>
+                    );
+                  })}
                 </div>
+              </div>
+            </nav>
+
+            <div className="studio-drawer__sub">
+              <Link href="/methodology" onClick={() => setMobileOpen(false)}>
+                Methodology
+              </Link>
+              <Link href="/chess/codex" onClick={() => setMobileOpen(false)}>
+                Chess Astral Codex
+              </Link>
+              <Link href="/snapshots" onClick={() => setMobileOpen(false)}>
+                GLXB Snapshots
+              </Link>
+            </div>
+
+            <div className="studio-drawer__auth">
+              {user ? (
+                <>
+                  <div className="studio-drawer__user">
+                    <strong>{user.displayName}</strong>
+                    <span>{user.email}</span>
+                  </div>
+                  <div className="studio-drawer__auth-row">
+                    <Link
+                      href="/account/insights"
+                      className="studio-drawer__btn studio-drawer__btn--primary"
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      My Usage &amp; Insights
+                    </Link>
+                    <Link
+                      href="/account"
+                      className="studio-drawer__btn studio-drawer__btn--secondary"
+                      onClick={() => setMobileOpen(false)}
+                    >
+                      Account
+                    </Link>
+                    <button
+                      type="button"
+                      className="studio-drawer__btn studio-drawer__btn--ghost"
+                      disabled={signingOut}
+                      onClick={() => void handleSignOut()}
+                    >
+                      {signingOut ? 'Signing out…' : 'Sign out'}
+                    </button>
+                  </div>
+                </>
+              ) : (
                 <div className="studio-drawer__auth-row">
                   <Link
-                    href="/account/insights"
-                    className="studio-drawer__btn studio-drawer__btn--primary"
-                    onClick={() => setMobileOpen(false)}
-                  >
-                    My Usage &amp; Insights
-                  </Link>
-                  <Link
-                    href="/account"
+                    href={signInHref}
                     className="studio-drawer__btn studio-drawer__btn--secondary"
                     onClick={() => setMobileOpen(false)}
                   >
-                    Account
+                    Sign in
                   </Link>
-                  <button
-                    type="button"
-                    className="studio-drawer__btn studio-drawer__btn--ghost"
-                    disabled={signingOut}
-                    onClick={() => void handleSignOut()}
+                  <Link
+                    href={signUpHref}
+                    className="studio-drawer__btn studio-drawer__btn--primary"
+                    onClick={() => setMobileOpen(false)}
                   >
-                    {signingOut ? 'Signing out…' : 'Sign out'}
-                  </button>
+                    Start free ($0/mo)
+                  </Link>
                 </div>
-              </>
-            ) : (
-              <div className="studio-drawer__auth-row">
-                <Link
-                  href={signInHref}
-                  className="studio-drawer__btn studio-drawer__btn--secondary"
-                  onClick={() => setMobileOpen(false)}
-                >
-                  Sign in
-                </Link>
-                <Link
-                  href={signUpHref}
-                  className="studio-drawer__btn studio-drawer__btn--primary"
-                  onClick={() => setMobileOpen(false)}
-                >
-                  Start free ($0/mo)
-                </Link>
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </div>
+        </>
       )}
     </header>
   );

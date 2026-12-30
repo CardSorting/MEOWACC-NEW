@@ -1,7 +1,7 @@
 // [LAYER: UI]
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { prefetchMarketRoute } from '@/rankings/useMarketData';
 
@@ -51,15 +51,60 @@ const TOOL_ITEMS: Array<{
   label: string;
   desc: string;
 }> = [
-  { id: 'harness_trends', href: '/harnesses/trends', label: 'Harness Trends', desc: 'Pareto frontiers by cost, latency & cache' },
-  { id: 'index', href: '/meow10', label: 'MEOW-10 Index', desc: 'Cap-weighted benchmark constituents' },
-  { id: 'heatmap', href: '/heatmap', label: 'Market Heatmap', desc: 'Proportional cap & ship treemap' },
-  { id: 'signals', href: '/signals', label: 'Quant Signals', desc: 'Arbitrage, inversions & risk audits' },
-  { id: 'new', href: '/new', label: 'Newly Observed', desc: 'Latest models + 35-model registry' },
-  { id: 'converter', href: '/converter', label: 'Workload Converter', desc: 'Turns, ships & seats cost calculator' },
-  { id: 'snapshots', href: '/snapshots', label: 'Historical Snapshots', desc: '15m revisions & GLXB SHA-256 log' },
-  { id: 'widgets', href: '/widgets', label: 'SVG Widgets', desc: 'Embeddable ticker & model shields' },
-  { id: 'methodology', href: '/methodology', label: 'Methodology & Glossary', desc: 'vTOK formulas & 16-term glossary' },
+  {
+    id: 'harness_trends',
+    href: '/harnesses/trends',
+    label: 'Harness Trends',
+    desc: 'Pareto frontiers by cost, latency & cache',
+  },
+  {
+    id: 'index',
+    href: '/meow10',
+    label: 'MEOW-10 Index',
+    desc: 'Cap-weighted benchmark constituents',
+  },
+  {
+    id: 'heatmap',
+    href: '/heatmap',
+    label: 'Market Heatmap',
+    desc: 'Proportional cap & ship treemap',
+  },
+  {
+    id: 'signals',
+    href: '/signals',
+    label: 'Quant Signals',
+    desc: 'Arbitrage, inversions & risk audits',
+  },
+  {
+    id: 'new',
+    href: '/new',
+    label: 'Newly Observed',
+    desc: 'Latest models + 35-model registry',
+  },
+  {
+    id: 'converter',
+    href: '/converter',
+    label: 'Workload Converter',
+    desc: 'Turns, ships & seats cost calculator',
+  },
+  {
+    id: 'snapshots',
+    href: '/snapshots',
+    label: 'Historical Snapshots',
+    desc: '15m revisions & GLXB SHA-256 log',
+  },
+  {
+    id: 'widgets',
+    href: '/widgets',
+    label: 'SVG Widgets',
+    desc: 'Embeddable ticker & model shields',
+  },
+  {
+    id: 'methodology',
+    href: '/methodology',
+    label: 'Methodology & Glossary',
+    desc: 'vTOK formulas & 16-term glossary',
+  },
 ];
 
 export function MarketSubNav({
@@ -75,8 +120,50 @@ export function MarketSubNav({
   };
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
   const activeTool = TOOL_ITEMS.find((t) => t.id === active) ?? null;
+
+  const updateScrollEdges = useCallback(() => {
+    const el = railRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  // Keep active tab visible on mobile/tablet single-row rail
+  useEffect(() => {
+    const rail = railRef.current;
+    const activeEl = activeLinkRef.current;
+    if (rail && activeEl && rail.scrollWidth > rail.clientWidth) {
+      const targetLeft =
+        activeEl.offsetLeft - rail.clientWidth / 2 + activeEl.offsetWidth / 2;
+      rail.scrollTo({ left: Math.max(0, targetLeft), behavior: 'auto' });
+    }
+    updateScrollEdges();
+  }, [active, updateScrollEdges]);
+
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    updateScrollEdges();
+    const onScroll = () => updateScrollEdges();
+    rail.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', updateScrollEdges);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(updateScrollEdges);
+      ro.observe(rail);
+    }
+    return () => {
+      rail.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', updateScrollEdges);
+      ro?.disconnect();
+    };
+  }, [updateScrollEdges]);
 
   useEffect(() => {
     if (!toolsOpen) return;
@@ -99,63 +186,141 @@ export function MarketSubNav({
   return (
     <nav className="cmc-subnav" aria-label="Market sections">
       <div className="cmc-subnav__inner">
-        {PRIMARY_ITEMS.map((item) => {
-          const badge =
-            item.id === 'models' && counts?.models != null && counts.models > 0
-              ? String(counts.models)
-              : item.id === 'providers' && counts?.exchanges != null && counts.exchanges > 0
-                ? String(counts.exchanges)
-                : item.id === 'harnesses' && counts?.harnesses != null && counts.harnesses > 0
-                  ? String(counts.harnesses)
-                  : item.id === 'categories' && counts?.categories != null && counts.categories > 0
-                    ? String(counts.categories)
-                    : null;
-          return (
-            <Link
-              key={item.id}
-              href={item.href}
-              className={`cmc-subnav__link ${active === item.id ? 'is-active' : ''}`}
-              aria-current={active === item.id ? 'page' : undefined}
-              onMouseEnter={() => prefetchMarketRoute(item.href)}
-              onFocus={() => prefetchMarketRoute(item.href)}
-            >
-              <span>{item.label}</span>
-              {badge && <span className="cmc-subnav__count">{badge}</span>}
-            </Link>
-          );
-        })}
+        <div
+          className={`cmc-subnav__rail-wrap ${canScrollLeft ? 'has-left' : ''} ${canScrollRight ? 'has-right' : ''}`}
+        >
+          <div className="cmc-subnav__rail" ref={railRef}>
+            {PRIMARY_ITEMS.map((item) => {
+              const isActive = active === item.id;
+              const badge =
+                item.id === 'models' && counts?.models != null && counts.models > 0
+                  ? String(counts.models)
+                  : item.id === 'providers' && counts?.exchanges != null && counts.exchanges > 0
+                    ? String(counts.exchanges)
+                    : item.id === 'harnesses' && counts?.harnesses != null && counts.harnesses > 0
+                      ? String(counts.harnesses)
+                      : item.id === 'categories' &&
+                          counts?.categories != null &&
+                          counts.categories > 0
+                        ? String(counts.categories)
+                        : null;
+              return (
+                <Link
+                  key={item.id}
+                  ref={isActive ? activeLinkRef : undefined}
+                  href={item.href}
+                  className={`cmc-subnav__link ${isActive ? 'is-active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  onMouseEnter={() => prefetchMarketRoute(item.href)}
+                  onFocus={() => prefetchMarketRoute(item.href)}
+                >
+                  <span>{item.label}</span>
+                  {badge && <span className="cmc-subnav__count">{badge}</span>}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="cmc-subnav__tools" ref={menuRef}>
           <button
             type="button"
-            className={`cmc-subnav__link cmc-subnav__tools-btn ${activeTool ? 'is-active' : ''}`}
+            className={`cmc-subnav__link cmc-subnav__tools-btn ${activeTool ? 'is-active' : ''} ${toolsOpen ? 'is-open' : ''}`}
             aria-expanded={toolsOpen}
             aria-haspopup="menu"
+            aria-controls="cmc-subnav-tools-menu"
             onClick={() => setToolsOpen((v) => !v)}
           >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="cmc-subnav__tools-icon"
+            >
+              <rect x="2" y="2" width="4.5" height="4.5" rx="1" />
+              <rect x="9.5" y="2" width="4.5" height="4.5" rx="1" />
+              <rect x="2" y="9.5" width="4.5" height="4.5" rx="1" />
+              <rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" />
+            </svg>
             <span>{activeTool ? activeTool.label : 'Tools'}</span>
-            <span aria-hidden="true" style={{ fontSize: '0.7rem', opacity: 0.8 }}>
-              ▾
-            </span>
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className={`cmc-subnav__caret ${toolsOpen ? 'is-open' : ''}`}
+            >
+              <path d="m4 6 4 4 4-4" />
+            </svg>
           </button>
 
           {toolsOpen && (
-            <div className="cmc-subnav__popover" role="menu" aria-label="Market tools and resources">
-              {TOOL_ITEMS.map((tool) => (
-                <Link
-                  key={tool.id}
-                  href={tool.href}
-                  role="menuitem"
-                  className={`cmc-subnav__popover-item ${active === tool.id ? 'is-active' : ''}`}
-                  onMouseEnter={() => prefetchMarketRoute(tool.href)}
-                  onFocus={() => prefetchMarketRoute(tool.href)}
-                  onClick={() => setToolsOpen(false)}
-                >
-                  <strong>{tool.label}</strong>
-                  <span>{tool.desc}</span>
-                </Link>
-              ))}
-            </div>
+            <>
+              <div
+                className="cmc-subnav__backdrop"
+                aria-hidden="true"
+                onClick={() => setToolsOpen(false)}
+              />
+              <div
+                id="cmc-subnav-tools-menu"
+                className="cmc-subnav__popover"
+                role="menu"
+                aria-label="Market tools and resources"
+              >
+                <div className="cmc-subnav__sheet-head">
+                  <span className="cmc-subnav__sheet-handle" aria-hidden="true" />
+                  <div className="cmc-subnav__sheet-bar">
+                    <strong>Market Tools &amp; Research</strong>
+                    <button
+                      type="button"
+                      className="cmc-subnav__sheet-close"
+                      aria-label="Close market tools"
+                      onClick={() => setToolsOpen(false)}
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <div className="cmc-subnav__popover-grid">
+                  {TOOL_ITEMS.map((tool) => (
+                    <Link
+                      key={tool.id}
+                      href={tool.href}
+                      role="menuitem"
+                      className={`cmc-subnav__popover-item ${active === tool.id ? 'is-active' : ''}`}
+                      onMouseEnter={() => prefetchMarketRoute(tool.href)}
+                      onFocus={() => prefetchMarketRoute(tool.href)}
+                      onClick={() => setToolsOpen(false)}
+                    >
+                      <strong>{tool.label}</strong>
+                      <span>{tool.desc}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </>
           )}
         </div>
       </div>

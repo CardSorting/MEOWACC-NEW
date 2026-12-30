@@ -267,15 +267,6 @@ export function MarketOmnibox({
         href: '/analytics',
         keywords: 'analytics telemetry waterfall economics drift compare desk',
       },
-      {
-        id: 'nav-harnesses',
-        group: 'Navigation',
-        title: 'AI Coding Harnesses & MCP Sync',
-        badge: 'MCP',
-        subtitle: '/harnesses · MEOWACC native telemetry & external coding harnesses',
-        href: '/harnesses',
-        keywords: 'harnesses mcp sync meowacc claude cursor codex',
-      },
     ];
 
     const q = query.trim().toLowerCase();
