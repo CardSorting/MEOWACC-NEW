@@ -304,6 +304,7 @@ export function TokenomicsMarketClient() {
   const market = useMarketData(activeWindow);
   const {
     data,
+    loading: initialLoading,
     isWindowPending,
     hasLiveData,
     syncing,
@@ -672,32 +673,36 @@ export function TokenomicsMarketClient() {
             <span className="cmc-ribbon__stat">
               <span className="cmc-ribbon__k">Models:</span>
               <span className="cmc-ribbon__v cmc-ribbon__v--accent">
-                {pulse.observed_models}
+                {initialLoading ? '—' : pulse.observed_models}
               </span>
               <Link href="/providers" className="cmc-ribbon__k cmc-ribbon__link-inline">
-                · {pulse.observed_providers}/{pulse.factory_providers_count} active providers
+                · {initialLoading ? '—' : pulse.observed_providers}/{pulse.factory_providers_count} active providers
               </Link>
             </span>
 
             <span className="cmc-ribbon__stat">
               <span className="cmc-ribbon__k">Verified Cap:</span>
               <span className="cmc-ribbon__v">
-                {formatCompactTokens(pulse.total_verified_token_cap)}
+                {initialLoading ? '—' : formatCompactTokens(pulse.total_verified_token_cap)}
               </span>
-              <span
-                className="cmc-ribbon__v cmc-ribbon__v--up"
-                title={`${verifiedShipsCount.toLocaleString()} verified ships / ${pulse.total_turns.toLocaleString()} turns`}
-              >
-                {pulse.blended_ship_rate_pct.toFixed(1)}% ship
-              </span>
+              {!initialLoading && (
+                <span
+                  className="cmc-ribbon__v cmc-ribbon__v--up"
+                  title={`${verifiedShipsCount.toLocaleString()} verified ships / ${pulse.total_turns.toLocaleString()} turns`}
+                >
+                  {pulse.blended_ship_rate_pct.toFixed(1)}% ship
+                </span>
+              )}
             </span>
 
             <span className="cmc-ribbon__stat">
               <span className="cmc-ribbon__k">Token Vol:</span>
               <span className="cmc-ribbon__v">
-                {formatCompactTokens(pulse.total_raw_token_volume)}
+                {initialLoading ? '—' : formatCompactTokens(pulse.total_raw_token_volume)}
               </span>
-              <span className="cmc-ribbon__k">({pulse.total_turns.toLocaleString()} turns)</span>
+              {!initialLoading && (
+                <span className="cmc-ribbon__k">({pulse.total_turns.toLocaleString()} turns)</span>
+              )}
             </span>
 
             {pulse.top_dominance.length > 0 && (
@@ -763,6 +768,15 @@ export function TokenomicsMarketClient() {
                 Today&rsquo;s AI Model Tokenomics by{' '}
                 {valuationMode === 'verified_cap' ? 'Verified Cap' : 'Raw Token Cap'}
               </h1>
+              {initialLoading ? (
+                <p className="cmc-head__lede">
+                  Syncing live <code>HEAV3NS-MICRO</code> tokenomics across{' '}
+                  <Link href="/providers" className="cmc-inline-link">
+                    {pulse.factory_providers_count} tracked providers
+                  </Link>
+                  …
+                </p>
+              ) : (
               <p className={`cmc-head__lede ${ledeExpanded ? 'is-expanded' : ''}`}>
                 Global observed volume is{' '}
                 <span className="cmc-mono">
@@ -826,6 +840,7 @@ export function TokenomicsMarketClient() {
                   {ledeExpanded ? 'Less' : 'Read more'}
                 </button>
               </p>
+              )}
             </div>
 
             <div className="cmc-head__controls">
@@ -934,8 +949,14 @@ export function TokenomicsMarketClient() {
             </div>
 
             <div className="cmc-plate__big">
-              {formatCompactTokens(pulse.total_verified_token_cap)}
-              <span className="cmc-plate__unit">vTOK</span>
+              {initialLoading ? (
+                <span className="cmc-skel cmc-skel--big" aria-label="Loading Verified Token Cap" />
+              ) : (
+                <>
+                  {formatCompactTokens(pulse.total_verified_token_cap)}
+                  <span className="cmc-plate__unit">vTOK</span>
+                </>
+              )}
             </div>
 
             <div className="cmc-plate__spark">
@@ -1563,7 +1584,43 @@ export function TokenomicsMarketClient() {
               </thead>
 
               <tbody>
-                {filteredRows.length === 0 ? (
+                {initialLoading ? (
+                  [0, 1, 2, 3].map((i) => (
+                    <tr key={`skel-${i}`} className="cmc-row cmc-row--skel" aria-hidden="true">
+                      <td className="is-center cmc-col-star" />
+                      <td className="is-center cmc-col-rank">
+                        <span className="cmc-skel cmc-skel--num" />
+                      </td>
+                      <td className="is-left cmc-col-name">
+                        <span className="cmc-skel cmc-skel--name" />
+                      </td>
+                      {visibleCols.velocity && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                      {visibleCols.ship_rate && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                      {visibleCols.momentum && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                      {visibleCols.verified_cap && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                      {visibleCols.volume && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                      {visibleCols.cache_supply && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                      {visibleCols.latency && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                      {visibleCols.sparkline && (
+                        <td><span className="cmc-skel cmc-skel--cell" /></td>
+                      )}
+                    </tr>
+                  ))
+                ) : filteredRows.length === 0 ? (
                   <tr>
                     <td colSpan={visibleColCount} className="cmc-empty">
                       <h3>

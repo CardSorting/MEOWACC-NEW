@@ -436,7 +436,11 @@ export class MeowaccContainer {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx?: { waitUntil(promise: Promise<unknown>): void }
+  ): Promise<Response> {
     const startMs = Date.now();
     const reqId = resolveRequestId(request);
     const url = new URL(request.url);
@@ -567,12 +571,12 @@ export default {
       url.pathname !== "/api/market/v1/stream" &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
-      resp = await handleMarketEdgeRequest(request, url, env);
+      resp = await handleMarketEdgeRequest(request, url, env, ctx);
     } else if (
       url.pathname.startsWith("/api/creditwatch/v1/") &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
-      resp = await handleCreditWatchEdgeRequest(request, url, env);
+      resp = await handleCreditWatchEdgeRequest(request, url, env, ctx);
     } else if (
       (url.pathname === "/api/chess/v1/leaderboard" || url.pathname === "/api/chess/v1/overview") &&
       (request.method === "GET" || request.method === "HEAD")
@@ -681,6 +685,22 @@ export default {
             }).catch(() => {});
             await purgeMarketEdgeCache(env.MANIFEST_CACHE);
             await purgeCreditWatchEdgeCache(env.MANIFEST_CACHE);
+            // Pre-warm primary market & creditwatch KV snapshots while container is already awake
+            const warmBase = baseOrigin.replace(/\/+$/, "");
+            await Promise.all([
+              handleMarketEdgeRequest(
+                new Request(`${warmBase}/api/market/v1/snapshot`, { method: "GET" }),
+                new URL(`${warmBase}/api/market/v1/snapshot`),
+                env,
+                ctx
+              ).catch(() => {}),
+              handleCreditWatchEdgeRequest(
+                new Request(`${warmBase}/api/creditwatch/v1/overview`, { method: "GET" }),
+                new URL(`${warmBase}/api/creditwatch/v1/overview`),
+                env,
+                ctx
+              ).catch(() => {}),
+            ]);
           }
         }
       }
@@ -744,9 +764,13 @@ interface CachedMarketEnvelope {
   body: string;
   etag?: string | null;
   contentType?: string;
+  storedAtMs?: number;
 }
 
 const MARKET_EPOCH_KEY = "market:v1:epoch";
+const MARKET_KV_TTL_SECS = 86_400;
+const MARKET_FRESH_MS = 30_000;
+const MARKET_BADGE_FRESH_MS = 60_000;
 const MARKET_LEGACY_PURGE_KEYS = [
   "market:v1:/api/market/v1/snapshot",
   "market:v1:/api/market/v1/global",
@@ -776,6 +800,30 @@ function normalizeEtagValue(raw: string | null): string {
   return (raw ?? "").trim().replace(/^W\//i, "");
 }
 
+function parseCachedEnvelope(
+  rawCached: string,
+  defaultContentType: string
+): CachedMarketEnvelope {
+  let body = rawCached;
+  let etag: string | null = null;
+  let contentType = defaultContentType;
+  let storedAtMs: number | undefined;
+  try {
+    const parsed = JSON.parse(rawCached) as Partial<CachedMarketEnvelope>;
+    if (typeof parsed.body === "string") {
+      body = parsed.body;
+      etag = parsed.etag ?? null;
+      if (parsed.contentType) contentType = parsed.contentType;
+      if (typeof parsed.storedAtMs === "number" && Number.isFinite(parsed.storedAtMs)) {
+        storedAtMs = parsed.storedAtMs;
+      }
+    }
+  } catch {
+    // Legacy raw string cache entry
+  }
+  return { body, etag, contentType, storedAtMs };
+}
+
 function shouldCacheMarketEdgeBody(isBadge: boolean, body: string): boolean {
   if (body.length === 0 || body.length > 2_000_000) return false;
   if (isBadge) return true;
@@ -796,37 +844,74 @@ function shouldCacheMarketEdgeBody(isBadge: boolean, body: string): boolean {
 async function handleMarketEdgeRequest(
   request: Request,
   url: URL,
-  env: Env
+  env: Env,
+  ctx?: { waitUntil(promise: Promise<unknown>): void }
 ): Promise<Response> {
   const isHead = request.method === "HEAD";
   const epoch = env.MANIFEST_CACHE
     ? ((await env.MANIFEST_CACHE.get(MARKET_EPOCH_KEY).catch(() => null)) ?? "0")
     : "0";
   const cacheKey = `market:v1:e${epoch}:${url.pathname}${url.search}`;
+  const lkgKey = `market:v1:lkg:${url.pathname}${url.search}`;
   const isBadge =
     url.pathname.startsWith("/api/market/v1/badge/") ||
     url.pathname === "/api/market/v1/ticker.svg";
+  const defaultContentType = isBadge
+    ? "image/svg+xml; charset=utf-8"
+    : "application/json; charset=utf-8";
+  const freshMs = isBadge ? MARKET_BADGE_FRESH_MS : MARKET_FRESH_MS;
   const cacheControl = isBadge
     ? "public, max-age=60, stale-while-revalidate=300"
     : "public, max-age=15, stale-while-revalidate=60";
 
+  const refreshMarketUpstream = async (): Promise<Response | null> => {
+    if (!env.MEOWACC_CONTAINER) return null;
+    const id = env.MEOWACC_CONTAINER.idFromName("primary");
+    const stub = env.MEOWACC_CONTAINER.get(id);
+    const upstream = await stub.fetch(
+      new Request(url.toString(), {
+        method: "GET",
+        headers: { accept: request.headers.get("accept") ?? "*/*" },
+      })
+    );
+    if (upstream.status === 200 && env.MANIFEST_CACHE) {
+      const body = await upstream.text();
+      const etag = upstream.headers.get("etag");
+      const contentType = upstream.headers.get("content-type") ?? defaultContentType;
+      if (shouldCacheMarketEdgeBody(isBadge, body)) {
+        const envelope: CachedMarketEnvelope = {
+          body,
+          etag,
+          contentType,
+          storedAtMs: Date.now(),
+        };
+        const serialized = JSON.stringify(envelope);
+        await Promise.all([
+          env.MANIFEST_CACHE.put(cacheKey, serialized, {
+            expirationTtl: MARKET_KV_TTL_SECS,
+          }).catch(() => {}),
+          env.MANIFEST_CACHE.put(lkgKey, serialized, {
+            expirationTtl: MARKET_KV_TTL_SECS,
+          }).catch(() => {}),
+        ]);
+      }
+      return new Response(body, { status: 200, headers: upstream.headers });
+    }
+    return upstream;
+  };
+
   if (!isHead && env.MANIFEST_CACHE) {
     const rawCached = await env.MANIFEST_CACHE.get(cacheKey).catch(() => null);
     if (rawCached) {
-      let body = rawCached;
-      let etag: string | null = null;
-      let contentType = isBadge
-        ? "image/svg+xml; charset=utf-8"
-        : "application/json; charset=utf-8";
-      try {
-        const parsed = JSON.parse(rawCached) as Partial<CachedMarketEnvelope>;
-        if (typeof parsed.body === "string") {
-          body = parsed.body;
-          etag = parsed.etag ?? null;
-          if (parsed.contentType) contentType = parsed.contentType;
-        }
-      } catch {
-        // Legacy raw string cache entry
+      const { body, etag, contentType, storedAtMs } = parseCachedEnvelope(
+        rawCached,
+        defaultContentType
+      );
+      const isStale =
+        typeof storedAtMs === "number" && Date.now() - storedAtMs > freshMs;
+
+      if (isStale && ctx && typeof ctx.waitUntil === "function" && env.MEOWACC_CONTAINER) {
+        ctx.waitUntil(refreshMarketUpstream().catch(() => {}));
       }
 
       const inm = normalizeEtagValue(request.headers.get("if-none-match"));
@@ -836,16 +921,16 @@ async function handleMarketEdgeRequest(
           headers: {
             etag,
             "cache-control": cacheControl,
-            "x-market-cache": "HIT",
+            "x-market-cache": isStale ? "STALE" : "HIT",
             "x-meowacc-schema": "meowacc.market/v1",
           },
         });
       }
 
       const hdrs = new Headers({
-        "content-type": contentType,
+        "content-type": contentType ?? defaultContentType,
         "cache-control": cacheControl,
-        "x-market-cache": "HIT",
+        "x-market-cache": isStale ? "STALE" : "HIT",
         "x-meowacc-schema": "meowacc.market/v1",
       });
       if (etag) hdrs.set("etag", etag);
@@ -860,28 +945,70 @@ async function handleMarketEdgeRequest(
     );
   }
 
+  const tryServeLkg = async (): Promise<Response | null> => {
+    if (isHead || !env.MANIFEST_CACHE) return null;
+    const rawLkg = await env.MANIFEST_CACHE.get(lkgKey).catch(() => null);
+    if (!rawLkg) return null;
+    const { body, etag, contentType } = parseCachedEnvelope(rawLkg, defaultContentType);
+    if (!shouldCacheMarketEdgeBody(isBadge, body)) return null;
+    const hdrs = new Headers({
+      "content-type": contentType ?? defaultContentType,
+      "cache-control": "no-store",
+      "x-market-cache": "STALE-FALLBACK",
+      "x-meowacc-schema": "meowacc.market/v1",
+    });
+    if (etag) hdrs.set("etag", etag);
+    return new Response(body, { status: 200, headers: hdrs });
+  };
+
   const id = env.MEOWACC_CONTAINER.idFromName("primary");
   const stub = env.MEOWACC_CONTAINER.get(id);
-  const upstream = await stub.fetch(request);
+  let upstream: Response;
+  try {
+    upstream = await stub.fetch(request);
+  } catch {
+    const lkgResp = await tryServeLkg();
+    if (lkgResp) return lkgResp;
+    return Response.json(
+      { error: "backend_container_unavailable", path: url.pathname },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
   if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
     const body = await upstream.text();
     const etag = upstream.headers.get("etag");
-    const contentType =
-      upstream.headers.get("content-type") ??
-      (isBadge ? "image/svg+xml; charset=utf-8" : "application/json; charset=utf-8");
+    const contentType = upstream.headers.get("content-type") ?? defaultContentType;
     const cacheable = shouldCacheMarketEdgeBody(isBadge, body);
     if (cacheable) {
-      const envelope: CachedMarketEnvelope = { body, etag, contentType };
-      await env.MANIFEST_CACHE.put(cacheKey, JSON.stringify(envelope), {
-        expirationTtl: isBadge ? 60 : 30,
-      }).catch(() => {});
+      const envelope: CachedMarketEnvelope = {
+        body,
+        etag,
+        contentType,
+        storedAtMs: Date.now(),
+      };
+      const serialized = JSON.stringify(envelope);
+      await Promise.all([
+        env.MANIFEST_CACHE.put(cacheKey, serialized, {
+          expirationTtl: MARKET_KV_TTL_SECS,
+        }).catch(() => {}),
+        env.MANIFEST_CACHE.put(lkgKey, serialized, {
+          expirationTtl: MARKET_KV_TTL_SECS,
+        }).catch(() => {}),
+      ]);
+      const hdrs = new Headers(upstream.headers);
+      hdrs.set("x-market-cache", "MISS");
+      return new Response(body, { status: 200, headers: hdrs });
     }
+    const lkgResp = await tryServeLkg();
+    if (lkgResp) return lkgResp;
     const hdrs = new Headers(upstream.headers);
-    hdrs.set("x-market-cache", cacheable ? "MISS" : "BYPASS-EMPTY");
-    if (!cacheable) {
-      hdrs.set("cache-control", "no-store");
-    }
+    hdrs.set("x-market-cache", "BYPASS-EMPTY");
+    hdrs.set("cache-control", "no-store");
     return new Response(body, { status: 200, headers: hdrs });
+  }
+  if (upstream.status >= 500) {
+    const lkgResp = await tryServeLkg();
+    if (lkgResp) return lkgResp;
   }
   const hdrs = new Headers(upstream.headers);
   hdrs.set("x-market-cache", "BYPASS");
@@ -893,6 +1020,9 @@ async function handleMarketEdgeRequest(
 }
 
 const CREDITWATCH_EPOCH_KEY = "creditwatch:v1:epoch";
+const CREDITWATCH_KV_TTL_SECS = 86_400;
+const CREDITWATCH_FRESH_MS = 20_000;
+const CREDITWATCH_STATIC_FRESH_MS = 60_000;
 let localCreditWatchEpochSeq = 0;
 
 /**
@@ -946,40 +1076,82 @@ function shouldCacheCreditWatchEdgeBody(pathname: string, body: string): boolean
 async function handleCreditWatchEdgeRequest(
   request: Request,
   url: URL,
-  env: Env
+  env: Env,
+  ctx?: { waitUntil(promise: Promise<unknown>): void }
 ): Promise<Response> {
   const isHead = request.method === "HEAD";
   const epoch = env.MANIFEST_CACHE
     ? ((await env.MANIFEST_CACHE.get(CREDITWATCH_EPOCH_KEY).catch(() => null)) ?? "0")
     : "0";
   const cacheKey = `creditwatch:v1:e${epoch}:${url.pathname}${url.search}`;
+  const lkgKey = `creditwatch:v1:lkg:${url.pathname}${url.search}`;
   const isBadge = url.pathname.startsWith("/api/creditwatch/v1/badge/");
   const isMethodology = url.pathname === "/api/creditwatch/v1/methodology";
+  const defaultContentType = isBadge
+    ? "image/svg+xml; charset=utf-8"
+    : "application/json; charset=utf-8";
+  const freshMs =
+    isBadge || isMethodology ? CREDITWATCH_STATIC_FRESH_MS : CREDITWATCH_FRESH_MS;
   const cacheControl =
     isBadge || isMethodology
       ? "public, max-age=60, stale-while-revalidate=300"
       : "public, max-age=10, must-revalidate";
 
+  const refreshCreditWatchUpstream = async (): Promise<Response | null> => {
+    if (!env.MEOWACC_CONTAINER) return null;
+    const id = env.MEOWACC_CONTAINER.idFromName("primary");
+    const stub = env.MEOWACC_CONTAINER.get(id);
+    const upstream = await stub.fetch(
+      new Request(url.toString(), {
+        method: "GET",
+        headers: { accept: request.headers.get("accept") ?? "*/*" },
+      })
+    );
+    if (upstream.status === 200 && env.MANIFEST_CACHE) {
+      const body = await upstream.text();
+      const etag = upstream.headers.get("etag");
+      const contentType = upstream.headers.get("content-type") ?? defaultContentType;
+      if (
+        body.length > 0 &&
+        body.length <= 2_000_000 &&
+        shouldCacheCreditWatchEdgeBody(url.pathname, body)
+      ) {
+        const envelope: CachedMarketEnvelope = {
+          body,
+          etag,
+          contentType,
+          storedAtMs: Date.now(),
+        };
+        const serialized = JSON.stringify(envelope);
+        await Promise.all([
+          env.MANIFEST_CACHE.put(cacheKey, serialized, {
+            expirationTtl: CREDITWATCH_KV_TTL_SECS,
+          }).catch(() => {}),
+          env.MANIFEST_CACHE.put(lkgKey, serialized, {
+            expirationTtl: CREDITWATCH_KV_TTL_SECS,
+          }).catch(() => {}),
+        ]);
+      }
+      return new Response(body, { status: 200, headers: upstream.headers });
+    }
+    return upstream;
+  };
+
   if (!isHead && env.MANIFEST_CACHE) {
     const rawCached = await env.MANIFEST_CACHE.get(cacheKey).catch(() => null);
     if (rawCached) {
-      let body = rawCached;
-      let etag: string | null = null;
-      let contentType = isBadge
-        ? "image/svg+xml; charset=utf-8"
-        : "application/json; charset=utf-8";
-      try {
-        const parsed = JSON.parse(rawCached) as Partial<CachedMarketEnvelope>;
-        if (typeof parsed.body === "string") {
-          body = parsed.body;
-          etag = parsed.etag ?? null;
-          if (parsed.contentType) contentType = parsed.contentType;
-        }
-      } catch {
-        // Legacy raw string cache entry
-      }
+      const { body, etag, contentType, storedAtMs } = parseCachedEnvelope(
+        rawCached,
+        defaultContentType
+      );
 
       if (shouldCacheCreditWatchEdgeBody(url.pathname, body)) {
+        const isStale =
+          typeof storedAtMs === "number" && Date.now() - storedAtMs > freshMs;
+        if (isStale && ctx && typeof ctx.waitUntil === "function" && env.MEOWACC_CONTAINER) {
+          ctx.waitUntil(refreshCreditWatchUpstream().catch(() => {}));
+        }
+
         const inm = normalizeEtagValue(request.headers.get("if-none-match"));
         if (etag && inm && inm === normalizeEtagValue(etag)) {
           return new Response(null, {
@@ -987,16 +1159,16 @@ async function handleCreditWatchEdgeRequest(
             headers: {
               etag,
               "cache-control": cacheControl,
-              "x-creditwatch-cache": "HIT",
+              "x-creditwatch-cache": isStale ? "STALE" : "HIT",
               "x-meowacc-schema": "meowacc.creditwatch/v1",
             },
           });
         }
 
         const hdrs = new Headers({
-          "content-type": contentType,
+          "content-type": contentType ?? defaultContentType,
           "cache-control": cacheControl,
-          "x-creditwatch-cache": "HIT",
+          "x-creditwatch-cache": isStale ? "STALE" : "HIT",
           "x-meowacc-schema": "meowacc.creditwatch/v1",
         });
         if (etag) hdrs.set("etag", etag);
@@ -1012,31 +1184,73 @@ async function handleCreditWatchEdgeRequest(
     );
   }
 
+  const tryServeLkg = async (): Promise<Response | null> => {
+    if (isHead || !env.MANIFEST_CACHE) return null;
+    const rawLkg = await env.MANIFEST_CACHE.get(lkgKey).catch(() => null);
+    if (!rawLkg) return null;
+    const { body, etag, contentType } = parseCachedEnvelope(rawLkg, defaultContentType);
+    if (!shouldCacheCreditWatchEdgeBody(url.pathname, body)) return null;
+    const hdrs = new Headers({
+      "content-type": contentType ?? defaultContentType,
+      "cache-control": "no-store",
+      "x-creditwatch-cache": "STALE-FALLBACK",
+      "x-meowacc-schema": "meowacc.creditwatch/v1",
+    });
+    if (etag) hdrs.set("etag", etag);
+    return new Response(body, { status: 200, headers: hdrs });
+  };
+
   const id = env.MEOWACC_CONTAINER.idFromName("primary");
   const stub = env.MEOWACC_CONTAINER.get(id);
-  const upstream = await stub.fetch(request);
+  let upstream: Response;
+  try {
+    upstream = await stub.fetch(request);
+  } catch {
+    const lkgResp = await tryServeLkg();
+    if (lkgResp) return lkgResp;
+    return Response.json(
+      { error: "backend_container_unavailable", path: url.pathname },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
   if (upstream.status === 200 && !isHead && env.MANIFEST_CACHE) {
     const body = await upstream.text();
     const etag = upstream.headers.get("etag");
-    const contentType =
-      upstream.headers.get("content-type") ??
-      (isBadge ? "image/svg+xml; charset=utf-8" : "application/json; charset=utf-8");
+    const contentType = upstream.headers.get("content-type") ?? defaultContentType;
     const cacheable =
       body.length > 0 &&
       body.length <= 2_000_000 &&
       shouldCacheCreditWatchEdgeBody(url.pathname, body);
     if (cacheable) {
-      const envelope: CachedMarketEnvelope = { body, etag, contentType };
-      await env.MANIFEST_CACHE.put(cacheKey, JSON.stringify(envelope), {
-        expirationTtl: isBadge || isMethodology ? 60 : 20,
-      }).catch(() => {});
+      const envelope: CachedMarketEnvelope = {
+        body,
+        etag,
+        contentType,
+        storedAtMs: Date.now(),
+      };
+      const serialized = JSON.stringify(envelope);
+      await Promise.all([
+        env.MANIFEST_CACHE.put(cacheKey, serialized, {
+          expirationTtl: CREDITWATCH_KV_TTL_SECS,
+        }).catch(() => {}),
+        env.MANIFEST_CACHE.put(lkgKey, serialized, {
+          expirationTtl: CREDITWATCH_KV_TTL_SECS,
+        }).catch(() => {}),
+      ]);
+      const hdrs = new Headers(upstream.headers);
+      hdrs.set("x-creditwatch-cache", "MISS");
+      return new Response(body, { status: 200, headers: hdrs });
     }
+    const lkgResp = await tryServeLkg();
+    if (lkgResp) return lkgResp;
     const hdrs = new Headers(upstream.headers);
-    hdrs.set("x-creditwatch-cache", cacheable ? "MISS" : "BYPASS-EMPTY");
-    if (!cacheable) {
-      hdrs.set("cache-control", "no-store");
-    }
+    hdrs.set("x-creditwatch-cache", "BYPASS-EMPTY");
+    hdrs.set("cache-control", "no-store");
     return new Response(body, { status: 200, headers: hdrs });
+  }
+  if (upstream.status >= 500) {
+    const lkgResp = await tryServeLkg();
+    if (lkgResp) return lkgResp;
   }
   const hdrs = new Headers(upstream.headers);
   hdrs.set("x-creditwatch-cache", "BYPASS");

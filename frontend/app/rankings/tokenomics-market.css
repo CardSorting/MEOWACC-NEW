@@ -1376,6 +1376,59 @@
   color: #ffffff;
 }
 
+.cmc-skel {
+  display: inline-block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(169, 185, 255, 0.1) 25%,
+    rgba(169, 185, 255, 0.2) 50%,
+    rgba(169, 185, 255, 0.1) 75%
+  );
+  background-size: 200% 100%;
+  animation: cmcSkelPulse 1.3s ease-in-out infinite;
+  vertical-align: middle;
+}
+
+.cmc-skel--big {
+  width: 120px;
+  height: 26px;
+}
+
+.cmc-skel--num {
+  width: 18px;
+  height: 14px;
+}
+
+.cmc-skel--name {
+  width: 138px;
+  height: 16px;
+}
+
+.cmc-skel--cell {
+  width: 56px;
+  height: 14px;
+}
+
+.cmc-row--skel {
+  pointer-events: none;
+}
+
+@keyframes cmcSkelPulse {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmc-skel {
+    animation: none;
+  }
+}
+
 .cmc-empty p {
   margin: 0 0 14px;
   font-size: 0.85rem;

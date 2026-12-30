@@ -839,3 +839,138 @@ test("handleCreditWatchEdgeRequest never caches cold-boot observed_turns_total=0
   assert.equal(r3.headers.get("x-creditwatch-cache"), "HIT");
   assert.equal(calls, 2);
 });
+
+test("worker serves stale-while-revalidate KV immediately and refreshes in background via waitUntil", async () => {
+  const { default: worker } = await import("../src/worker.ts");
+  const kvStore = new Map();
+  let calls = 0;
+  const waitUntilPromises = [];
+  const env = {
+    MANIFEST_CACHE: {
+      async get(key) {
+        return kvStore.get(key) ?? null;
+      },
+      async put(key, value) {
+        kvStore.set(key, value);
+      },
+      async delete(key) {
+        kvStore.delete(key);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: () => "primary",
+      get: () => ({
+        fetch: async () => {
+          calls += 1;
+          return Response.json(
+            {
+              schema: "meowacc.market/v1",
+              schedule: { revision: calls, observed_turns: 262 + calls },
+            },
+            { status: 200, headers: { etag: `"rev-${calls}"` } }
+          );
+        },
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+  const ctx = {
+    waitUntil(p) {
+      waitUntilPromises.push(p);
+    },
+  };
+
+  // Seed KV with a stale (>30s old) non-zero snapshot on epoch 0
+  const staleEnvelope = JSON.stringify({
+    body: JSON.stringify({
+      schema: "meowacc.market/v1",
+      schedule: { revision: 1, observed_turns: 262 },
+    }),
+    etag: '"rev-1"',
+    contentType: "application/json; charset=utf-8",
+    storedAtMs: Date.now() - 120_000,
+  });
+  kvStore.set("market:v1:e0:/api/market/v1/snapshot", staleEnvelope);
+  kvStore.set("market:v1:lkg:/api/market/v1/snapshot", staleEnvelope);
+
+  // Request returns STALE immediately without blocking on container cold start
+  const r1 = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/snapshot"),
+    env,
+    ctx
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-market-cache"), "STALE");
+  const j1 = await r1.json();
+  assert.equal(j1.schedule.observed_turns, 262);
+  assert.equal(waitUntilPromises.length, 1);
+
+  // Await background refresh -> subsequent request gets fresh HIT
+  await Promise.all(waitUntilPromises);
+  assert.equal(calls, 1);
+
+  const r2 = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/snapshot"),
+    env,
+    ctx
+  );
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("x-market-cache"), "HIT");
+  const j2 = await r2.json();
+  assert.equal(j2.schedule.observed_turns, 263);
+});
+
+test("worker serves LKG fallback instead of cold-boot observed_turns=0 after epoch rotation", async () => {
+  const { default: worker } = await import("../src/worker.ts");
+  const kvStore = new Map();
+  const env = {
+    MANIFEST_CACHE: {
+      async get(key) {
+        return kvStore.get(key) ?? null;
+      },
+      async put(key, value) {
+        kvStore.set(key, value);
+      },
+      async delete(key) {
+        kvStore.delete(key);
+      },
+    },
+    MEOWACC_CONTAINER: {
+      idFromName: () => "primary",
+      get: () => ({
+        fetch: async () =>
+          Response.json(
+            {
+              schema: "meowacc.market/v1",
+              schedule: { revision: 0, observed_turns: 0 },
+            },
+            { status: 200 }
+          ),
+      }),
+    },
+    ASSETS: { fetch: async () => new Response("ok") },
+  };
+
+  kvStore.set("market:v1:epoch", "rotated-2");
+  kvStore.set(
+    "market:v1:lkg:/api/market/v1/snapshot",
+    JSON.stringify({
+      body: JSON.stringify({
+        schema: "meowacc.market/v1",
+        schedule: { revision: 4961, observed_turns: 262 },
+      }),
+      etag: '"rev-4961"',
+      contentType: "application/json; charset=utf-8",
+      storedAtMs: Date.now() - 60_000,
+    })
+  );
+
+  const r1 = await worker.fetch(
+    new Request("https://meowacc.com/api/market/v1/snapshot"),
+    env
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-market-cache"), "STALE-FALLBACK");
+  const j1 = await r1.json();
+  assert.equal(j1.schedule.observed_turns, 262);
+});

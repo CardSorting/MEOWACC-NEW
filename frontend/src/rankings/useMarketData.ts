@@ -19,11 +19,14 @@ import {
 } from './marketTypes';
 
 const WATCHLIST_STORAGE_KEY = 'meowacc.terminal.watchlist.v1';
-const SNAPSHOT_SESSION_KEY = 'meowacc.market.snapshot.v2';
+const SNAPSHOT_LOCAL_KEY = 'meowacc.market.snapshot.v3';
 const SIGNALS_SESSION_KEY = 'meowacc.market.signals.v2';
 const SNAPSHOTS_AUDIT_SESSION_KEY = 'meowacc.market.audit.v2';
 const REVALIDATE_TTL_MS = 15_000;
 const SESSION_CACHE_TTL_MS = 60_000;
+const LOCAL_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
+const SHARD_RACE_DELAY_MS = 120;
+const COLD_RETRY_DELAYS_MS = [3_000, 6_000, 12_000] as const;
 
 export interface MarketSignalRecord {
   id: string;
@@ -113,10 +116,14 @@ interface SessionCacheEnvelope<T> {
   data: T;
 }
 
-function readSessionJson<T>(key: string, maxAgeMs = SESSION_CACHE_TTL_MS): T | null {
-  if (typeof window === 'undefined') return null;
+function readPersistedJson<T>(
+  storage: Storage | null,
+  key: string,
+  maxAgeMs: number,
+): T | null {
+  if (!storage) return null;
   try {
-    const raw = window.sessionStorage.getItem(key);
+    const raw = storage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SessionCacheEnvelope<T>>;
     if (
@@ -125,7 +132,7 @@ function readSessionJson<T>(key: string, maxAgeMs = SESSION_CACHE_TTL_MS): T | n
       Date.now() - parsed.savedAtMs > maxAgeMs ||
       parsed.data === undefined
     ) {
-      window.sessionStorage.removeItem(key);
+      storage.removeItem(key);
       return null;
     }
     return parsed.data;
@@ -134,14 +141,45 @@ function readSessionJson<T>(key: string, maxAgeMs = SESSION_CACHE_TTL_MS): T | n
   }
 }
 
-function writeSessionJson<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
+function writePersistedJson<T>(storage: Storage | null, key: string, value: T): void {
+  if (!storage) return;
   try {
     const envelope: SessionCacheEnvelope<T> = { savedAtMs: Date.now(), data: value };
-    window.sessionStorage.setItem(key, JSON.stringify(envelope));
+    storage.setItem(key, JSON.stringify(envelope));
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function readSessionJson<T>(key: string, maxAgeMs = SESSION_CACHE_TTL_MS): T | null {
+  if (typeof window === 'undefined') return null;
+  return readPersistedJson<T>(window.sessionStorage, key, maxAgeMs);
+}
+
+function writeSessionJson<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  writePersistedJson(window.sessionStorage, key, value);
+}
+
+function readLocalSnapshot(): MarketSnapshotResponse | null {
+  if (typeof window === 'undefined') return null;
+  const fromLocal = readPersistedJson<MarketSnapshotResponse>(
+    window.localStorage,
+    SNAPSHOT_LOCAL_KEY,
+    LOCAL_SNAPSHOT_TTL_MS,
+  );
+  if (fromLocal && (fromLocal.schedule?.observed_turns ?? 0) > 0) return fromLocal;
+  const legacy = readPersistedJson<MarketSnapshotResponse>(
+    window.sessionStorage,
+    'meowacc.market.snapshot.v2',
+    LOCAL_SNAPSHOT_TTL_MS,
+  );
+  return legacy && (legacy.schedule?.observed_turns ?? 0) > 0 ? legacy : null;
+}
+
+function writeLocalSnapshot(value: MarketSnapshotResponse): void {
+  if (typeof window === 'undefined') return;
+  writePersistedJson(window.localStorage, SNAPSHOT_LOCAL_KEY, value);
 }
 
 // Module-level singleton state: persists instantaneously across ALL Next.js route changes
@@ -169,6 +207,8 @@ const inFlightWindows = new Map<RankingWindow, Promise<void>>();
 let inFlightShard: Promise<void> | null = null;
 let inFlightSignals: Promise<void> | null = null;
 let inFlightAudit: Promise<void> | null = null;
+let coldRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let coldRetryAttempt = 0;
 
 // Ref-counted shared SSE connection with a 4-second grace window so route switches never reconnect SSE
 let sseRefCount = 0;
@@ -192,7 +232,7 @@ function setState(updater: (prev: StoreState) => StoreState): void {
 function hydrateFromBrowserStorageOnce(): void {
   if (typeof window === 'undefined' || state.hasHydratedClient) return;
   const storedWatch = readStoredWatchlist();
-  const cachedSnap = readSessionJson<MarketSnapshotResponse>(SNAPSHOT_SESSION_KEY);
+  const cachedSnap = readLocalSnapshot();
   const cachedSignals = readSessionJson<MarketSignalRecord[]>(SIGNALS_SESSION_KEY);
   const cachedAudit = readSessionJson<MarketSnapshotsAuditPayload>(SNAPSHOTS_AUDIT_SESSION_KEY);
 
@@ -208,7 +248,6 @@ function hydrateFromBrowserStorageOnce(): void {
             all: state.snapshotsByWindow.all ?? cachedSnap,
           },
           lastKnownSnapshot: state.lastKnownSnapshot ?? cachedSnap,
-          reachable: true,
         }
       : {}),
     ...(cachedSignals ? { signals: state.signals ?? cachedSignals } : {}),
@@ -246,6 +285,25 @@ async function loadShardFallback(): Promise<void> {
   return inFlightShard;
 }
 
+function scheduleColdBootRetry(windowFilter: RankingWindow): void {
+  if (typeof window === 'undefined' || windowFilter !== 'all') return;
+  if (coldRetryTimer || coldRetryAttempt >= COLD_RETRY_DELAYS_MS.length) return;
+  const delayMs = COLD_RETRY_DELAYS_MS[coldRetryAttempt];
+  coldRetryAttempt += 1;
+  coldRetryTimer = setTimeout(() => {
+    coldRetryTimer = null;
+    void fetchMarketWindow('all', { force: true });
+  }, delayMs);
+}
+
+function clearColdBootRetry(): void {
+  if (coldRetryTimer) {
+    clearTimeout(coldRetryTimer);
+    coldRetryTimer = null;
+  }
+  coldRetryAttempt = 0;
+}
+
 export async function fetchMarketWindow(
   windowFilter: RankingWindow = 'all',
   opts?: { force?: boolean },
@@ -268,6 +326,19 @@ export async function fetchMarketWindow(
     pendingByWindow: { ...prev.pendingByWindow, [windowFilter]: true },
   }));
 
+  // If we have NO warm local snapshot or shard yet, race the live API against the 32KB edge
+  // GLXB shard after a 120ms head-start so cold container starts NEVER leave the UI at 0.
+  const needsInstantBackup =
+    windowFilter === 'all' && !state.lastKnownSnapshot && !state.shardSnapshot;
+  let shardRaceTimer: ReturnType<typeof setTimeout> | null = needsInstantBackup
+    ? setTimeout(() => {
+        shardRaceTimer = null;
+        if (!state.lastKnownSnapshot && !state.shardSnapshot) {
+          void loadShardFallback();
+        }
+      }, SHARD_RACE_DELAY_MS)
+    : null;
+
   const promise = (async () => {
     try {
       const qs = windowFilter !== 'all' ? `?window=${encodeURIComponent(windowFilter)}` : '';
@@ -277,6 +348,9 @@ export async function fetchMarketWindow(
       if (!res.ok) {
         setState((prev) => ({ ...prev, reachable: false }));
         await loadShardFallback();
+        if (res.status >= 500) {
+          scheduleColdBootRetry(windowFilter);
+        }
         return;
       }
       const ct = res.headers.get('content-type') ?? '';
@@ -287,25 +361,42 @@ export async function fetchMarketWindow(
       }
       const payload = (await res.json()) as MarketSnapshotResponse;
       const observed = (payload.schedule?.observed_turns ?? 0) > 0;
+      if (shardRaceTimer && observed) {
+        clearTimeout(shardRaceTimer);
+        shardRaceTimer = null;
+      }
       if (windowFilter === 'all' && observed) {
-        writeSessionJson(SNAPSHOT_SESSION_KEY, payload);
+        clearColdBootRetry();
+        writeLocalSnapshot(payload);
       }
       startTransition(() => {
         setState((prev) => ({
           ...prev,
           reachable: true,
-          snapshotsByWindow: { ...prev.snapshotsByWindow, [windowFilter]: payload },
-          fetchedAtByWindow: { ...prev.fetchedAtByWindow, [windowFilter]: Date.now() },
+          snapshotsByWindow:
+            windowFilter === 'all' && !observed && prev.snapshotsByWindow.all
+              ? prev.snapshotsByWindow
+              : { ...prev.snapshotsByWindow, [windowFilter]: payload },
+          fetchedAtByWindow:
+            windowFilter === 'all' && !observed
+              ? prev.fetchedAtByWindow
+              : { ...prev.fetchedAtByWindow, [windowFilter]: Date.now() },
           lastKnownSnapshot: observed ? payload : prev.lastKnownSnapshot ?? payload,
         }));
       });
-      if (!observed) {
+      if (!observed && windowFilter === 'all') {
         await loadShardFallback();
+        scheduleColdBootRetry(windowFilter);
       }
     } catch {
       setState((prev) => ({ ...prev, reachable: false }));
       await loadShardFallback();
+      scheduleColdBootRetry(windowFilter);
     } finally {
+      if (shardRaceTimer) {
+        clearTimeout(shardRaceTimer);
+        shardRaceTimer = null;
+      }
       inFlightWindows.delete(windowFilter);
       setState((prev) => ({
         ...prev,
@@ -521,7 +612,10 @@ export function useMarketData(windowFilter: RankingWindow = 'all') {
   }, [activeLive, fallbackLive, snap.shardSnapshot, windowFilter]);
 
   const isWindowPending = Boolean(snap.pendingByWindow[windowFilter]) && !activeLive;
-  const loading = !snap.hasHydratedClient && data === SERVER_EMPTY_SNAPSHOT;
+  const isInitialLoading =
+    data === SERVER_EMPTY_SNAPSHOT &&
+    (!snap.hasHydratedClient || Boolean(snap.pendingByWindow[windowFilter]));
+  const loading = isInitialLoading;
 
   const reload = useCallback(async () => {
     invalidateShardedCache();

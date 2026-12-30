@@ -31,6 +31,45 @@ import {
 } from './fallbackEngine';
 
 const LOCAL_OVERLAY_KEY = 'meowacc.creditwatch.local_overlay.v1';
+const CREDITWATCH_LOCAL_CACHE_KEY = 'meowacc.creditwatch.overview.v2';
+const CREDITWATCH_LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
+
+function readCachedCreditWatchOverview(): CreditWatchOverviewResponse | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CREDITWATCH_LOCAL_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      savedAtMs?: number;
+      data?: CreditWatchOverviewResponse;
+    };
+    if (
+      typeof parsed?.savedAtMs !== 'number' ||
+      Date.now() - parsed.savedAtMs > CREDITWATCH_LOCAL_TTL_MS ||
+      !parsed.data ||
+      !Array.isArray(parsed.data.registry) ||
+      (parsed.data.observed_turns_total ?? 0) === 0
+    ) {
+      window.localStorage.removeItem(CREDITWATCH_LOCAL_CACHE_KEY);
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedCreditWatchOverview(overview: CreditWatchOverviewResponse): void {
+  if (typeof window === 'undefined' || (overview.observed_turns_total ?? 0) === 0) return;
+  try {
+    window.localStorage.setItem(
+      CREDITWATCH_LOCAL_CACHE_KEY,
+      JSON.stringify({ savedAtMs: Date.now(), data: overview }),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function readLocalOverlay(): LocalCreditWatchOverlay {
   if (typeof window === 'undefined') return emptyLocalOverlay();
@@ -78,20 +117,49 @@ export function useCreditWatchData() {
 
   useEffect(() => {
     setLocalOverlay(readLocalOverlay());
+    const cached = readCachedCreditWatchOverview();
+    if (cached) {
+      setShardOverview((prev) => prev ?? cached);
+      setLoading(false);
+    }
   }, []);
 
   const refresh = useCallback(async () => {
+    let shardTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      shardTimer = null;
+      void loadCuratedJsonbShard<CreditWatchOverviewResponse>('creditwatch')
+        .then((decoded) => {
+          if (decoded?.payload && Array.isArray(decoded.payload.registry)) {
+            setShardOverview((prev) => prev ?? decoded.payload);
+          }
+        })
+        .catch(() => {});
+    }, 150);
+
     try {
       const res = await fetch('/api/creditwatch/v1/overview', {
         headers: { Accept: 'application/json' },
-        cache: 'no-store',
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as CreditWatchOverviewResponse;
       if (json && Array.isArray(json.registry)) {
-        setLiveOverview(json);
-        setLiveReachable(true);
-        setError(null);
+        const hasObserved = (json.observed_turns_total ?? 0) > 0;
+        if (hasObserved) {
+          if (shardTimer) {
+            clearTimeout(shardTimer);
+            shardTimer = null;
+          }
+          writeCachedCreditWatchOverview(json);
+          setLiveOverview(json);
+          setLiveReachable(true);
+          setError(null);
+        } else {
+          // Cold-boot 0-turn overview: keep warm/shard overview rather than flashing empty NR state
+          const decoded = await loadCuratedJsonbShard<CreditWatchOverviewResponse>('creditwatch');
+          if (decoded?.payload && Array.isArray(decoded.payload.registry)) {
+            setShardOverview((prev) => prev ?? decoded.payload);
+          }
+        }
       }
     } catch {
       setLiveReachable(false);
@@ -100,12 +168,16 @@ export function useCreditWatchData() {
       try {
         const decoded = await loadCuratedJsonbShard<CreditWatchOverviewResponse>('creditwatch');
         if (decoded?.payload && Array.isArray(decoded.payload.registry)) {
-          setShardOverview(decoded.payload);
+          setShardOverview((prev) => prev ?? decoded.payload);
         }
       } catch {
         // Fall back cleanly to local deterministic synthesis
       }
     } finally {
+      if (shardTimer) {
+        clearTimeout(shardTimer);
+        shardTimer = null;
+      }
       setLoading(false);
     }
   }, []);
