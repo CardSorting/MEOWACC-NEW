@@ -1,7 +1,7 @@
 # [LAYER: INFRASTRUCTURE]
 [package]
 name = "meowacc"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "MEOW/ACC publishing studio backend & static asset server following GALXAI 5-layer Joyzoning"

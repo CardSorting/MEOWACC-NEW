@@ -32,6 +32,7 @@ async function main() {
     '/',
     '/providers',
     '/harnesses',
+    '/connect',
     '/harnesses/trends',
     '/harnesses/trends/frontier',
     '/harnesses/trends/plumbing',
