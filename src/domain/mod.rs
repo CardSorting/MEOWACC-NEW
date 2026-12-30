@@ -6,7 +6,6 @@ pub mod auth;
 pub mod billing;
 pub mod chess;
 pub mod creditwatch;
-pub mod cua_vod;
 pub mod errors;
 pub mod interfaces;
 pub mod orgs;
@@ -18,7 +17,6 @@ pub use self::auth::*;
 pub use self::billing::*;
 pub use self::chess::*;
 pub use self::creditwatch::*;
-pub use self::cua_vod::*;
 pub use self::errors::StudioError;
 pub use self::interfaces::{
     D1GlxbShardCatalogRecord, D1ParityReport, D1PersistenceStats, D1TableParityRow, IObjectStore,

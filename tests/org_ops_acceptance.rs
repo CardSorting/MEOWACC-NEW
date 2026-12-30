@@ -494,7 +494,7 @@ async fn org_accounts_seats_reclamation_and_quarterly_accounting_statement_work(
 }
 
 #[tokio::test]
-async fn solo_tier_enforces_single_seat_limit() {
+async fn open_access_allows_adding_teammate_seats_without_tier_cap() {
     let dir = tempdir().unwrap();
     let studio = build_studio(dir.path());
     let app = build_router(studio);
@@ -532,7 +532,7 @@ async fn solo_tier_enforces_single_seat_limit() {
         )
         .await
         .unwrap();
-    assert_eq!(extra.status(), StatusCode::CONFLICT);
+    assert_eq!(extra.status(), StatusCode::CREATED);
 }
 
 #[tokio::test]

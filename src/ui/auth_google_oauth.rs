@@ -226,25 +226,19 @@ fn resolve_google_post_auth_destination(
     return_to: &str,
     mode: &str,
     is_new_account: bool,
-    tier_subscribed: bool,
+    _tier_subscribed: bool,
 ) -> String {
     let is_device_flow = return_to.starts_with("/auth/device");
     let is_mcp_oauth_flow = return_to.starts_with("/auth/mcp");
-    if is_device_flow {
+    if is_device_flow || is_mcp_oauth_flow || is_analytics_return_to(return_to) {
         return_to.to_string()
-    } else if is_new_account && !tier_subscribed {
+    } else if is_new_account {
         if return_to.starts_with("/onboarding") {
+            "/onboarding/workspace".to_string()
+        } else if return_to.starts_with("/harnesses") {
             return_to.to_string()
-        } else if is_mcp_oauth_flow
-            || return_to.starts_with("/harnesses")
-            || is_analytics_return_to(return_to)
-        {
-            format!(
-                "/onboarding/plan?return_to={}",
-                url_encode_component(return_to)
-            )
         } else {
-            "/onboarding/plan".to_string()
+            "/onboarding/workspace".to_string()
         }
     } else {
         sanitize_google_return_to(Some(return_to), mode)
@@ -255,7 +249,7 @@ fn resolve_google_post_auth_destination(
 /// MEOW/ACC workspace routes and `/auth/device?code=MEOW-XXXXXX` desktop linking.
 fn sanitize_google_return_to(raw: Option<&str>, mode: &str) -> String {
     let default_target = if mode == "signup" {
-        "/onboarding/plan"
+        "/onboarding/workspace"
     } else {
         "/account"
     };
@@ -280,8 +274,6 @@ fn sanitize_google_return_to(raw: Option<&str>, mode: &str) -> String {
         || path_only.starts_with("/onboarding/")
         || path_only == "/settings"
         || path_only.starts_with("/settings/")
-        || path_only == "/pricing"
-        || path_only.starts_with("/pricing/")
         || path_only == "/rankings"
         || path_only.starts_with("/rankings/")
         || path_only == "/analytics"
@@ -796,8 +788,8 @@ mod tests {
             "/auth/device?code=MEOW-123456"
         );
         assert_eq!(
-            sanitize_google_return_to(Some("/onboarding/plan?plan=studio"), "signup"),
-            "/onboarding/plan?plan=studio"
+            sanitize_google_return_to(Some("/onboarding/workspace"), "signup"),
+            "/onboarding/workspace"
         );
         assert_eq!(
             sanitize_google_return_to(Some("/analytics/economics"), "login"),
@@ -821,14 +813,14 @@ mod tests {
         );
         assert_eq!(
             sanitize_google_return_to(Some("/evil"), "signup"),
-            "/onboarding/plan"
+            "/onboarding/workspace"
         );
 
         // Single-use nonce replay rejection
         assert!(consume_google_oauth_nonce("gn_unique_replay_test_01", now));
         assert!(!consume_google_oauth_nonce("gn_unique_replay_test_01", now));
 
-        // Analytics return_to survives both existing-account login and new-account onboarding
+        // Analytics return_to survives both existing-account login and new-account signup directly
         assert_eq!(
             resolve_google_post_auth_destination(
                 "/analytics/economics?window=30d",
@@ -839,8 +831,8 @@ mod tests {
             "/analytics/economics?window=30d"
         );
         assert_eq!(
-            resolve_google_post_auth_destination("/analytics/models", "login", true, false),
-            "/onboarding/plan?return_to=%2Fanalytics%2Fmodels"
+            resolve_google_post_auth_destination("/analytics/models", "login", true, true),
+            "/analytics/models"
         );
     }
 }

@@ -427,8 +427,8 @@ impl OrgBillingRecord {
         }
     }
 
-    /// Initial GALXAI fail-closed record for staged onboarding (`Account -> Plan -> Workspace`):
-    /// account starts unsubscribed on Solo until the user explicitly activates Solo ($0) or completes checkout.
+    /// Initial workspace record for streamlined onboarding (`Account -> Workspace`):
+    /// account starts immediately active on Open Access (`Free`) with zero paywall gate.
     pub fn pending_onboarding(org_id: impl Into<String>) -> Self {
         Self {
             org_id: org_id.into(),
@@ -436,8 +436,8 @@ impl OrgBillingRecord {
             stripe_subscription_id: None,
             stripe_price_id: None,
             plan_tier: AccountTier::Solo,
-            billing_interval: BillingInterval::Annual,
-            subscription_status: SubscriptionBillingStatus::Unsubscribed,
+            billing_interval: BillingInterval::Monthly,
+            subscription_status: SubscriptionBillingStatus::Free,
             current_period_end: None,
             cancel_at_period_end: false,
             promo_code: None,
@@ -473,8 +473,8 @@ pub fn list_workspace_archetypes() -> Vec<WorkspaceArchetypePreset> {
     vec![
         WorkspaceArchetypePreset {
             id: "solo_hacker".to_string(),
-            label: "Classic Maker (VS Code)".to_string(),
-            tagline: "Free forever in MEOWACC-VS & CLI with 0% BYOK markup — zero FinOps setup."
+            label: "Personal Workspace".to_string(),
+            tagline: "Full native Mac cockpit, VS Code, CLI, Agent Swarm & Computer Use — zero FinOps setup."
                 .to_string(),
             recommended_tier: AccountTier::Solo,
             default_cost_center: "PERSONAL".to_string(),
@@ -482,19 +482,9 @@ pub fn list_workspace_archetypes() -> Vec<WorkspaceArchetypePreset> {
             default_department: "Personal Engineering".to_string(),
         },
         WorkspaceArchetypePreset {
-            id: "native_pilot".to_string(),
-            label: "Native Mac Pilot".to_string(),
-            tagline: "Signed Swift/AppKit cockpit ($8/mo annual), 4 Mac Pods, Agent Swarm & Computer Use."
-                .to_string(),
-            recommended_tier: AccountTier::Native,
-            default_cost_center: "PERSONAL".to_string(),
-            default_monthly_budget_usd: 0,
-            default_department: "Personal Engineering".to_string(),
-        },
-        WorkspaceArchetypePreset {
             id: "product_studio".to_string(),
             label: "Product Studio".to_string(),
-            tagline: "Up to 15 engineers with Agent Swarm, Swarm Radar & quarterly GL statements."
+            tagline: "Multi-seat engineering workspace with Agent Swarm, Swarm Radar & optional quarterly GL statements."
                 .to_string(),
             recommended_tier: AccountTier::Studio,
             default_cost_center: "GL-6420-ENG".to_string(),
@@ -513,8 +503,8 @@ pub fn list_workspace_archetypes() -> Vec<WorkspaceArchetypePreset> {
         },
         WorkspaceArchetypePreset {
             id: "enterprise_org".to_string(),
-            label: "Enterprise Engineering".to_string(),
-            tagline: "Up to 250 seats, Critical Review, Finance auditor seats & audit chains."
+            label: "Engineering Org".to_string(),
+            tagline: "Multi-department workspace with Finance auditor seats, Critical Review & audit chains."
                 .to_string(),
             recommended_tier: AccountTier::Enterprise,
             default_cost_center: "GL-6400-ENT".to_string(),
@@ -757,40 +747,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn canonical_plans_align_with_native_seat_and_workspace_limits() {
+    fn canonical_plans_align_with_open_access_permissions() {
         let plans = list_billing_plans();
         assert_eq!(plans.len(), 4);
 
-        let solo = &plans[0];
-        assert_eq!(solo.tier, AccountTier::Solo);
-        assert_eq!(solo.monthly_price_cents, 0);
-        assert_eq!(solo.native_permissions.seat_limit, 1);
-        assert_eq!(solo.native_permissions.max_concurrent_workspaces, 2);
-
-        let native = &plans[1];
-        assert_eq!(native.tier, AccountTier::Native);
-        assert_eq!(native.monthly_price_cents, 1_000);
-        assert_eq!(native.annual_monthly_price_cents, 800);
-        assert_eq!(native.annual_total_cents, 9_600);
-        assert_eq!(native.annual_savings_cents, 2_400);
-        assert_eq!(native.native_permissions.seat_limit, 1);
-        assert_eq!(native.native_permissions.max_concurrent_workspaces, 4);
-        assert!(native.native_permissions.agent_swarm_enabled);
-        assert!(native.highlighted);
-
-        let studio = &plans[2];
-        assert_eq!(studio.tier, AccountTier::Studio);
-        assert_eq!(studio.monthly_price_cents, 4_900);
-        assert_eq!(studio.annual_monthly_price_cents, 3_900);
-        assert_eq!(studio.annual_total_cents, 46_800);
-        assert_eq!(studio.native_permissions.seat_limit, 15);
-
-        let ent = &plans[3];
-        assert_eq!(ent.tier, AccountTier::Enterprise);
-        assert_eq!(ent.monthly_price_cents, 29_900);
-        assert_eq!(ent.annual_monthly_price_cents, 24_900);
-        assert_eq!(ent.native_permissions.seat_limit, 250);
-        assert!(ent.native_permissions.critical_review_enabled);
+        for plan in &plans {
+            assert_eq!(plan.native_permissions.seat_limit, 250);
+            assert_eq!(plan.native_permissions.max_concurrent_workspaces, 32);
+            assert!(plan.native_permissions.agent_swarm_enabled);
+            assert!(plan.native_permissions.studio_projects_enabled);
+            assert!(plan.native_permissions.studio_bots_enabled);
+            assert!(plan.native_permissions.overlay_enabled);
+            assert!(plan.native_permissions.critical_review_enabled);
+        }
     }
 
     #[test]

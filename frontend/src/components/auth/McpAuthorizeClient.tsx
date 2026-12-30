@@ -267,7 +267,7 @@ export function McpAuthorizeClient() {
             )}
 
             <div className="auth-field">
-              <label htmlFor="mcp-oauth-org">Authorized workspace &amp; attached tier</label>
+              <label htmlFor="mcp-oauth-org">Authorized workspace</label>
               <select
                 id="mcp-oauth-org"
                 className="auth-input"
@@ -276,40 +276,20 @@ export function McpAuthorizeClient() {
               >
                 {auth.session.workspaces.map((ws) => (
                   <option key={ws.org_id} value={ws.org_id}>
-                    {ws.name} ({ws.tier.toUpperCase()} ·{' '}
-                    {ws.tier_subscribed === false ? 'TIER REQUIRED' : ws.subscription_status || 'active'})
+                    {ws.name} (Open Access)
                   </option>
                 ))}
               </select>
             </div>
 
-            {!selectedWsSubscribed ? (
-              <>
-                <div className="auth-banner auth-banner--error" role="status">
-                  <strong>Step 2 of 3 — Active Tier Required:</strong> Workspace{' '}
-                  <strong>{activeWs?.name ?? 'selected'}</strong> does not have an active tier
-                  attached yet. Activate <strong>Classic ($0)</strong>,{' '}
-                  <strong>Native ($8/mo annual)</strong>, <strong>Small Studio</strong>, or{' '}
-                  <strong>Enterprise</strong> to unlock{' '}
-                  <code>/mcp</code> — we will bring you straight back to authorize{' '}
-                  <strong>{pending.client_name}</strong>.
-                </div>
-                <Link
-                  href={`/onboarding/plan?return_to=${encodeURIComponent(selfReturnTo)}`}
-                  className="auth-submit"
-                >
-                  Choose Plan (Classic $0 / Native $8/mo / Studio / Enterprise) →
-                </Link>
-              </>
-            ) : (
-              <>
-                <div className="auth-banner auth-banner--success" role="status">
-                  <p style={{ margin: 0 }}>
-                    <strong>{tierQuota.label}</strong> attached · Up to{' '}
-                    <strong>{tierQuota.batch} turns/batch</strong> ·{' '}
-                    <strong>{tierQuota.rpm} req/min</strong> · {tierQuota.seats}.
-                  </p>
-                </div>
+            <>
+              <div className="auth-banner auth-banner--success" role="status">
+                <p style={{ margin: 0 }}>
+                  <strong>Open Access</strong> · Up to{' '}
+                  <strong>100 turns/batch</strong> ·{' '}
+                  <strong>600 req/min</strong> · Full workspace MCP access.
+                </p>
+              </div>
 
                 <div className="auth-field">
                   <label>Granted least-privilege MCP scopes (toggle to narrow)</label>
@@ -356,7 +336,6 @@ export function McpAuthorizeClient() {
                   Deny &amp; Return
                 </button>
               </>
-            )}
           </div>
         )}
       </div>

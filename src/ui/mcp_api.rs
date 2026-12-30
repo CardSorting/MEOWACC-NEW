@@ -236,12 +236,10 @@ async fn oauth_protected_resource_handler() -> Response {
         "authorization_servers": ["https://meowacc.com"],
         "bearer_methods_supported": ["header"],
         "scopes_supported": ["mcp:connect", "mcp:read", "telemetry:ingest", "rankings:pro"],
-        "eligible_tiers": ["solo", "studio", "enterprise"],
-        "tier_required": true,
+        "tier_required": false,
         "device_authorization_endpoint": "https://meowacc.com/api/auth/device/start",
         "verification_uri": "https://meowacc.com/auth/device",
         "token_issuance_uri": "https://meowacc.com/account/tokens",
-        "plan_activation_uri": "https://meowacc.com/onboarding/plan",
         "resource_documentation": "https://meowacc.com/harnesses#mcp-sync"
     });
     attach_mcp_cors((StatusCode::OK, Json(payload)).into_response())
@@ -261,14 +259,12 @@ async fn mcp_discovery_handler() -> Response {
             "required": true,
             "type": "oauth2_or_bearer",
             "header": "Authorization: Bearer meow_tok_...",
-            "tierRequired": true,
-            "eligibleTiers": ["solo", "studio", "enterprise"],
+            "tierRequired": false,
             "scopes": ["mcp:connect", "mcp:read", "telemetry:ingest"],
             "oauthAuthorizationServer": "https://meowacc.com/.well-known/oauth-authorization-server",
             "protectedResourceMetadata": "https://meowacc.com/.well-known/oauth-protected-resource",
             "tokenIssuanceUrl": "https://meowacc.com/account/tokens",
-            "deviceAuthEndpoint": "https://meowacc.com/api/auth/device/start",
-            "planActivationUrl": "https://meowacc.com/onboarding/plan"
+            "deviceAuthEndpoint": "https://meowacc.com/api/auth/device/start"
         },
         "supportedHarnessesCount": harnesses.len(),
         "autoClassifierTiers": 10,
@@ -403,8 +399,6 @@ fn mcp_auth_error_response(id: Value, err: StudioError) -> Response {
                             "message": detail,
                             "data": {
                                 "error": error_code,
-                                "eligible_tiers": ["solo", "studio", "enterprise"],
-                                "plan_activation_url": "https://meowacc.com/onboarding/plan",
                                 "token_issuance_url": "https://meowacc.com/account/tokens",
                                 "protected_resource_metadata": "https://meowacc.com/.well-known/oauth-protected-resource"
                             }

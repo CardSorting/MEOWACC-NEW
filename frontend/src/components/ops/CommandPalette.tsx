@@ -159,14 +159,6 @@ export function CommandPalette({
         keywords: 'analytics overview models benchmark velocity pulse drift waterfall',
         href: '/analytics',
       },
-      {
-        id: 'pricing',
-        group: 'Market & Discovery',
-        title: 'Pricing Tiers & TCO Calculator',
-        subtitle: '/pricing · Solo ($0/mo, FinOps optional), Studio ($39) & Enterprise ($249)',
-        keywords: 'pricing tiers plans cost tco savings upgrade checkout solo studio',
-        href: '/pricing',
-      },
 
       // Personal & Account
       {
@@ -184,14 +176,6 @@ export function CommandPalette({
         subtitle: '/account · Switch active workspaces or create a new workspace',
         keywords: 'account workspaces orgs switch profile',
         href: '/account',
-      },
-      {
-        id: 'account-billing',
-        group: 'Personal & Account',
-        title: 'Billing, Plans & Invoices',
-        subtitle: '/account/billing · Manage tier, switch intervals & view receipts',
-        keywords: 'billing subscription stripe checkout invoices promo portal cancel',
-        href: '/account/billing',
       },
       {
         id: 'account-tokens',

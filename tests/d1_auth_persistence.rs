@@ -809,7 +809,7 @@ async fn control_plane_manifests_audit_parity_and_hydration_errors_are_visible()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn r2_object_store_mirrors_and_read_through_hydrates_via_bridge() {
     type MockR2Bucket = Arc<Mutex<HashMap<String, Vec<u8>>>>;
     let bucket: MockR2Bucket = Arc::new(Mutex::new(HashMap::new()));

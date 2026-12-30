@@ -126,14 +126,6 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
     description: 'Download MEOW/ACC for macOS (Apple Silicon) · IDE + Chess',
     matches: ['code', 'releases'],
   },
-  {
-    kind: 'link',
-    key: 'pricing',
-    href: '/pricing',
-    label: 'Pricing',
-    description: 'Free Solo ($0/mo), Studio & Enterprise',
-    matches: ['pricing'],
-  },
 ];
 
 interface HeaderUserSummary {
@@ -469,16 +461,6 @@ export function StudioHeader({
                     </div>
 
                     <div className="studio-account__links">
-                      {user.needsTierActivation && (
-                        <Link
-                          href="/onboarding/plan"
-                          role="menuitem"
-                          className="studio-account__item studio-account__item--highlight"
-                        >
-                          <span>Choose workspace tier</span>
-                          <span className="studio-account__tag">Setup</span>
-                        </Link>
-                      )}
                       <span className="studio-account__section-label">Workspace</span>
                       <Link href="/account/insights" role="menuitem" className="studio-account__item">
                         My usage &amp; insights
@@ -490,15 +472,12 @@ export function StudioHeader({
                         Nocturne Chess (FIDE × IDE)
                       </Link>
 
-                      <span className="studio-account__section-label">Operations &amp; Plan</span>
+                      <span className="studio-account__section-label">Operations</span>
                       <Link href="/ops" role="menuitem" className="studio-account__item">
                         <span>Ops &amp; FinOps</span>
                         {user.tier === 'solo' && !user.finopsEnabled && (
                           <span className="studio-account__tag">Optional</span>
                         )}
-                      </Link>
-                      <Link href="/account/billing" role="menuitem" className="studio-account__item">
-                        Billing &amp; plans
                       </Link>
 
                       <span className="studio-account__section-label">Security</span>

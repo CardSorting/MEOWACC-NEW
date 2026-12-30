@@ -56,7 +56,6 @@ const FOOTER_GROUPS: FooterGroup[] = [
     links: [
       { label: 'Telemetry analytics', href: '/analytics' },
       { label: 'Org ops & accounting', href: '/ops' },
-      { label: 'Pricing & plans', href: '/pricing' },
       { label: 'Account & workspaces', href: '/account' },
       { label: 'Chess ELO Arena', href: '/chess' },
       { label: 'Dashboard settings', href: '/settings' },

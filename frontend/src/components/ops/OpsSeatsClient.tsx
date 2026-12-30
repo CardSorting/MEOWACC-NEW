@@ -92,22 +92,15 @@ export function OpsSeatsClient() {
 
       <div className="ops-subpage-head">
         <div>
-          <h1>{isSolo ? 'Your personal Solo seat.' : 'Team seats & advisory spend alerts.'}</h1>
+          <h1>Team seats &amp; advisory spend alerts.</h1>
           <p>
-            {isSolo
-              ? 'Solo Maker ($0/mo) includes 1 owner seat with optional personal spend alerts (observability only). Upgrade to Small Studio (up to 15 seats flat) whenever you invite teammates.'
-              : 'Track per-engineer estimated API spend with non-blocking advisory alert targets, reclaim ghost seats before renewal, and keep every seat mapped to a non-PII install hash.'}
+            Track per-engineer estimated API spend with non-blocking advisory alert targets,
+            reclaim idle seats, and keep every seat mapped to a non-PII install hash.
           </p>
         </div>
-        {isSolo ? (
-          <Link href="/account/billing" className="btn btn--pink">
-            Compare Team Plans →
-          </Link>
-        ) : (
-          <a href="#provision-seat" className="btn btn--pink">
-            + Provision Seat
-          </a>
-        )}
+        <a href="#provision-seat" className="btn btn--pink">
+          + Provision Seat
+        </a>
       </div>
 
       <section className="seats-section" style={{ paddingTop: 12 }} aria-label="Seat management">
@@ -306,33 +299,13 @@ export function OpsSeatsClient() {
             </table>
           </div>
 
-          {isSolo ? (
-            <div className="ops-solo-banner" style={{ marginTop: 22 }}>
-              <div className="ops-solo-banner__copy">
-                <strong>Solo Maker includes 1 personal seat ($0/mo)</strong>
-                <p>
-                  No multi-seat provisioning or idle-seat reclamation needed for solo builders. Need
-                  to add collaborators or finance reviewers? Small Studio covers up to 15 seats for
-                  one flat fee.
-                </p>
-              </div>
-              <div className="ops-solo-banner__actions">
-                <Link href="/account/billing" className="btn btn--pink">
-                  Upgrade to Small Studio →
-                </Link>
-                <Link href="/account/insights" className="btn btn--ghost-plum">
-                  My Usage &amp; Insights
-                </Link>
-              </div>
-            </div>
-          ) : (
-            <form id="provision-seat" className="seat-add-form" onSubmit={handleAddSeat}>
-              <div className="seat-add-form__head">
-                <strong>Provision a new team seat</strong>
-                <span>
-                  Assigns a salted non-PII install hash and optional advisory monthly spend alert
-                  (non-blocking observability).
-                </span>
+          <form id="provision-seat" className="seat-add-form" onSubmit={handleAddSeat}>
+            <div className="seat-add-form__head">
+              <strong>Provision a new team seat</strong>
+              <span>
+                Assigns a salted non-PII install hash and optional advisory monthly spend alert
+                (non-blocking observability).
+              </span>
               </div>
               <div className="seat-add-form__grid">
                 <input
@@ -373,7 +346,6 @@ export function OpsSeatsClient() {
                 </button>
               </div>
             </form>
-          )}
 
           {feedback && (
             <p className={`ops-feedback ops-feedback--${feedback.tone}`} role="status">

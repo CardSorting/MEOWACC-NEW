@@ -830,23 +830,6 @@ async fn oauth_approve_request_handler(
         Ok(o) => o,
         Err(e) => return map_error(e),
     };
-    let (tier_subscribed, subscription_status, _, _) =
-        service.resolve_onboarding_flags(&org.org_id, org.tier);
-    if !tier_subscribed {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "error": "tier_required",
-                "message": format!(
-                    "Workspace '{}' has subscription status '{}' — attach Solo ($0), Studio, or Enterprise before authorizing MCP.",
-                    org.name,
-                    subscription_status.as_str()
-                ),
-                "plan_activation_url": "/onboarding/plan"
-            })),
-        )
-            .into_response();
-    }
 
     // Allow least-privilege scope narrowing (strictly a non-empty subset of requested scopes).
     let granted_scopes: Vec<String> = match body.scopes {
@@ -994,19 +977,7 @@ fn mint_oauth_token_response(
             )
         }
     };
-    let (tier_subscribed, subscription_status, _, _) =
-        service.resolve_onboarding_flags(&org.org_id, org.tier);
-    if !tier_subscribed {
-        return oauth_token_err(
-            StatusCode::FORBIDDEN,
-            "access_denied",
-            format!(
-                "Workspace '{}' no longer has an active tier attached (status: {}).",
-                org.name,
-                subscription_status.as_str()
-            ),
-        );
-    }
+    let (_, subscription_status, _, _) = service.resolve_onboarding_flags(&org.org_id, org.tier);
 
     let user = match service.ledger().get_user(account_id) {
         Ok(u) => u,

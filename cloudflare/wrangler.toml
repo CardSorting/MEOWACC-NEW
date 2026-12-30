@@ -31,16 +31,6 @@ MEOWACC_GOOGLE_REDIRECT_URI = "https://meowacc.com/api/auth/google/callback"
 MEOWACC_CORS_ORIGINS = "https://meowacc.com,https://www.meowacc.com,https://meowacc-studio.notsosuper688651.workers.dev"
 MEOWACC_ALLOWED_REDIRECT_ORIGINS = "https://meowacc.com,https://www.meowacc.com,https://meowacc-studio.notsosuper688651.workers.dev"
 MEOWACC_RANKINGS_CADENCE_SECS = "900"
-# Stripe LIVE MODE (MarieCoder acct_1T7uANAd7zyi1QuG) non-secret configuration IDs
-MEOWACC_REQUIRE_STRIPE_BILLING = "1"
-STRIPE_PUBLISHABLE_KEY = "pk_live_51T7uANAd7zyi1QuGcUt4JVZikWgfiHXt3O3O46Y3f1GlFFEQdn8B15FTbhfp7ihE8CgKOeidUnDITSRKpEnZUv0Q00FHCLsNi0"
-STRIPE_PRICE_NATIVE_MONTHLY = "price_1UoqcVAd7zyi1QuGZ33e5nCR"
-STRIPE_PRICE_NATIVE_ANNUAL = "price_1UoqcVAd7zyi1QuGVvQ7MnuT"
-STRIPE_PRICE_STUDIO_MONTHLY = "price_1UllqzAd7zyi1QuGu1kMAOPW"
-STRIPE_PRICE_STUDIO_ANNUAL = "price_1UllqzAd7zyi1QuGPScTys8L"
-STRIPE_PRICE_ENTERPRISE_MONTHLY = "price_1UllqzAd7zyi1QuGfubbO7xX"
-STRIPE_PRICE_ENTERPRISE_ANNUAL = "price_1UllqzAd7zyi1QuGWvS3eMn6"
-STRIPE_BILLING_PORTAL_CONFIG_ID = "bpc_1UoqcVAd7zyi1QuGPp6zlezO"
 
 # Static Next.js export served via Workers Assets
 [assets]
@@ -67,12 +57,6 @@ bucket_name = "meowacc-r2"
 [[r2_buckets]]
 binding = "SOVEREIGN_TELEMETRY_BUCKET"
 bucket_name = "meowacc-sovereign-telemetry"
-
-# Cloudflare R2: Private Backend & Admin-Only CUA Session VOD Bucket
-# Strictly isolated from public ARTIFACTS and NEVER exposed to frontend/ASSETS.
-[[r2_buckets]]
-binding = "CUA_VOD_BUCKET"
-bucket_name = "meowacc-cua-vods"
 
 # Cloudflare KV: Edge Manifest Cache
 [[kv_namespaces]]

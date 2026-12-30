@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AccountTier } from '@/auth/types';
 import { useAuthSession } from '@/auth/useAuthSession';
-import type { BillingInterval } from '@/billing/types';
 import {
   GoogleSignInButton,
   humanizeGoogleOAuthError,
@@ -105,13 +104,6 @@ function extractDeviceCode(returnTo: string): string | null {
   return code ? code.toUpperCase() : null;
 }
 
-const PLAN_LABELS: Record<AccountTier, string> = {
-  solo: 'Classic · MEOWACC-VS ($0)',
-  native: 'Native Mac ($8/mo annual · $10/mo)',
-  studio: 'Small Studio',
-  enterprise: 'Enterprise',
-};
-
 function EyeIcon({ open }: { open: boolean }) {
   return open ? (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -167,11 +159,7 @@ export function AuthPageClient() {
     password?: string;
   }>({});
 
-  // Plan attribution carried cleanly from /pricing (defaults to Solo $0 for zero-friction start)
-  const [tier, setTier] = useState<AccountTier>('solo');
-  const [hasExplicitPlan, setHasExplicitPlan] = useState(false);
-  const [billingInterval, setBillingInterval] = useState<BillingInterval>('annual');
-  const [promoCode, setPromoCode] = useState('');
+  const [tier] = useState<AccountTier>('solo');
 
   // Flow state
   const [mintedDeskKey, setMintedDeskKey] = useState<string | null>(null);
@@ -190,20 +178,6 @@ export function AuthPageClient() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('mode') === 'signup' || params.get('tab') === 'signup') {
       setTab('signup');
-    }
-    const reqPlan = (params.get('plan') ?? '').trim().toLowerCase();
-    if (reqPlan === 'solo' || reqPlan === 'native' || reqPlan === 'studio' || reqPlan === 'enterprise') {
-      setTier(reqPlan);
-      setHasExplicitPlan(true);
-    }
-    const reqInterval = (params.get('interval') ?? params.get('billing') ?? '').trim().toLowerCase();
-    if (reqInterval === 'monthly' || reqInterval === 'annual') {
-      setBillingInterval(reqInterval);
-    }
-    const reqPromo = (params.get('promo') ?? params.get('coupon') ?? '').trim().toUpperCase();
-    if (reqPromo) {
-      setPromoCode(reqPromo);
-      setHasExplicitPlan(true);
     }
     const reqReturnTo = params.get('return_to');
     if (reqReturnTo) {
@@ -244,10 +218,19 @@ export function AuthPageClient() {
   };
 
   const onboardingNextUrl = (() => {
-    const q = new URLSearchParams({ plan: tier, interval: billingInterval });
-    if (promoCode) q.set('promo', promoCode);
-    if (returnTo && returnTo !== '/account') q.set('return_to', returnTo);
-    return `${ONBOARDING_ROUTES.plan}?${q.toString()}`;
+    if (returnTo && returnTo !== '/account') {
+      if (
+        returnTo.startsWith('/auth/device') ||
+        returnTo.startsWith('/auth/mcp') ||
+        returnTo.startsWith('/analytics') ||
+        returnTo.startsWith('/harnesses')
+      ) {
+        return returnTo;
+      }
+      const q = new URLSearchParams({ return_to: returnTo });
+      return `${ONBOARDING_ROUTES.workspace}?${q.toString()}`;
+    }
+    return ONBOARDING_ROUTES.workspace;
   })();
 
   const persistSignupOnboardingDraft = () => {
@@ -261,9 +244,6 @@ export function AuthPageClient() {
       displayName: displayName.trim() || undefined,
       workspaceName: workspaceName.trim() || undefined,
       costCenterCode: costCenter.trim() || undefined,
-      intendedPlan: tier,
-      billingInterval,
-      promoCode: promoCode || undefined,
       attribution,
     });
   };
@@ -338,7 +318,7 @@ export function AuthPageClient() {
       workspace_name: workspaceName.trim() || undefined,
       tier,
       cost_center_code: costCenter.trim() || undefined,
-      defer_tier_activation: true,
+      defer_tier_activation: false,
     });
     if (res.ok) {
       if (res.initialDeskKey) {
@@ -375,14 +355,14 @@ export function AuthPageClient() {
   const editorialLead = isDeviceFlow
     ? 'Sign in once and we will send you straight back to device approval with your verification code ready.'
     : isMcpFlow
-      ? 'Sign in or create an account on Classic ($0), Native ($8/mo), Small Studio, or Enterprise — we will return you straight to your MCP harness authorization.'
+      ? 'Sign in or create a free account — we will return you straight to your MCP harness authorization.'
       : isAnalyticsFlow
         ? tab === 'signup'
-          ? `Start free on Classic ($0) or choose Native ($8/mo annual) — once your account is ready, we will bring you straight back to ${analyticsMeta.label}.`
+          ? `Create a free MEOW/ACC account — once your account is ready, we will bring you straight back to ${analyticsMeta.label}.`
           : `Sign in or create a free account to inspect ${analyticsMeta.label} — you will return straight to your requested analytics view.`
         : tab === 'signup'
-          ? 'Start free on Classic ($0 in VS Code) or activate Native Mac ($8/mo annual · $10/mo monthly) with 0% BYOK markup. No credit card required to create your account.'
-          : 'Manage your live Velocity Rankings, team seats, and quarterly OPEX accounting packets from one workspace.';
+          ? 'Create your MEOW/ACC account with full access to the native Mac cockpit, VS Code extension, CLI, Agent Swarm, and 0% BYOK markup.'
+          : 'Manage your live Velocity Rankings, workspaces, and optional FinOps telemetry from one account.';
 
   return (
     <section className="auth-split" aria-label="Account authentication">
@@ -413,25 +393,16 @@ export function AuthPageClient() {
               <div className="auth-step__body">
                 <span className="auth-step__title">Create your account</span>
                 <span className="auth-step__desc">
-                  Use Google or your work email. Takes under 30 seconds.
+                  Use Google or your email. Takes under 30 seconds — zero card required.
                 </span>
               </div>
             </li>
             <li className="auth-step">
               <span className="auth-step__num">2</span>
               <div className="auth-step__body">
-                <span className="auth-step__title">Pick Classic ($0), Native ($8/mo), or Team</span>
+                <span className="auth-step__title">Name your workspace &amp; start building</span>
                 <span className="auth-step__desc">
-                  Activate Classic free right away, or unlock Native Mac ($8/mo annual), Small Studio, or Enterprise via Stripe.
-                </span>
-              </div>
-            </li>
-            <li className="auth-step">
-              <span className="auth-step__num">3</span>
-              <div className="auth-step__body">
-                <span className="auth-step__title">Start coding — FinOps is optional for individuals</span>
-                <span className="auth-step__desc">
-                  Jump straight into Classic ($0) or Native ($8/mo), or configure team budgets and seats on Small Studio &amp; Enterprise.
+                  Full native Mac cockpit, VS Code, CLI, Agent Swarm, Projects, Bots, and Window Overlay are unlocked immediately.
                 </span>
               </div>
             </li>
@@ -495,8 +466,8 @@ export function AuthPageClient() {
         </div>
 
         <div className="auth-routes">
-          <Link href="/pricing" className="auth-route-link">
-            Compare plans →
+          <Link href="/code" className="auth-route-link">
+            Download MEOWACC →
           </Link>
           <Link href="/rankings" className="auth-route-link">
             Explore Velocity Rankings →
@@ -537,21 +508,6 @@ export function AuthPageClient() {
               Create Account
             </button>
           </div>
-
-          {tab === 'signup' && hasExplicitPlan && (
-            <div className="auth-plan-strip">
-              <div className="auth-plan-strip__meta">
-                <span>
-                  {PLAN_LABELS[tier]}
-                  {tier !== 'solo' ? ` · ${billingInterval === 'annual' ? 'Annual' : 'Monthly'}` : ''}
-                </span>
-                {promoCode && <span className="auth-plan-strip__promo">{promoCode}</span>}
-              </div>
-              <Link href="/pricing" className="auth-plan-strip__change">
-                Change
-              </Link>
-            </div>
-          )}
         </div>
 
         {auth.mode === 'offline' && (
@@ -622,7 +578,7 @@ export function AuthPageClient() {
           <div className="auth-banner auth-banner--success" role="status">
             <p>
               <strong>Account created.</strong> Save your one-time Organization Desk Key for CLI
-              automation, then continue to activate your plan.
+              automation, then continue to your workspace.
             </p>
             <div className="auth-key-reveal">
               <span>{mintedDeskKey}</span>
@@ -632,7 +588,7 @@ export function AuthPageClient() {
             </div>
             <div className="auth-banner__actions">
               <Link href={onboardingNextUrl} className="auth-submit">
-                Continue to Step 2: Choose Plan →
+                Continue to Workspace Setup →
               </Link>
             </div>
           </div>

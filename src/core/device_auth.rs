@@ -10,26 +10,11 @@ use crate::domain::{
     AccountTier, AuthPrincipal, ClientEnrollRequest, ClientEntitlementResponse, CreateSeatRequest,
     DeviceAuthApproveRequest, DeviceAuthPollRequest, DeviceAuthPollResponse,
     DeviceAuthStartRequest, DeviceAuthStartResponse, DeviceBindingManifest, LegalConsentRecord,
-    LoginRequest, OrgAuditEntry, OrgBillingRecord, ScopedApiToken, SeatRole, SeatStatus,
-    SignupRequest, StudioError, SubscriptionBillingStatus, TeamSeat, TelemetryEvent,
-    CURRENT_PRIVACY_VERSION, CURRENT_TELEMETRY_POLICY_VERSION, CURRENT_TERMS_VERSION,
+    LoginRequest, OrgAuditEntry, ScopedApiToken, SeatRole, SeatStatus, SignupRequest, StudioError,
+    SubscriptionBillingStatus, TeamSeat, TelemetryEvent, CURRENT_PRIVACY_VERSION,
+    CURRENT_TELEMETRY_POLICY_VERSION, CURRENT_TERMS_VERSION,
 };
-use crate::infrastructure::is_strict_stripe_billing_active;
 use crate::plumbing::{random_session_token, sha256_hex};
-
-fn upgrade_url_for_tier(tier: AccountTier) -> String {
-    let base = std::env::var("MEOWACC_PUBLIC_URL")
-        .or_else(|_| std::env::var("PUBLIC_BASE_URL"))
-        .ok()
-        .map(|s| s.trim().trim_end_matches('/').to_string())
-        .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
-        .unwrap_or_else(|| "https://meowacc.com".to_string());
-    match tier {
-        AccountTier::Solo => format!("{base}/account/billing?plan=native&interval=annual"),
-        AccountTier::Native => format!("{base}/account/billing?plan=studio&interval=annual"),
-        AccountTier::Studio | AccountTier::Enterprise => format!("{base}/account/billing"),
-    }
-}
 
 const DEVICE_AUTH_TTL_SECS: i64 = 600;
 
@@ -256,10 +241,6 @@ impl StudioService {
                         .to_string()
                 });
             let requested_tier = req.tier.unwrap_or(AccountTier::Solo);
-            // Fail-closed in strict live Stripe mode: never mint an unpaid active Native/Studio/Enterprise
-            // workspace directly from client-enroll; force Checkout activation via /onboarding/plan.
-            let must_defer_paid =
-                is_strict_stripe_billing_active() && requested_tier != AccountTier::Solo;
             let created = self.auth_signup(SignupRequest {
                 email: req.email,
                 display_name,
@@ -268,7 +249,7 @@ impl StudioService {
                 tier: requested_tier,
                 cost_center_code: req.cost_center_code,
                 monthly_budget_usd: req.monthly_budget_usd,
-                defer_tier_activation: must_defer_paid,
+                defer_tier_activation: false,
             })?;
             (created.account.account_id, Some(created.active_org.org_id))
         } else {
@@ -334,25 +315,6 @@ impl StudioService {
         }
 
         let org = self.ledger().get_org(&target_org_id)?;
-        let billing = self
-            .ledger()
-            .get_org_billing(&org.org_id)
-            .unwrap_or_else(|| OrgBillingRecord::default_for_org(&org.org_id, org.tier));
-        let (tier_subscribed, subscription_status, _, _) =
-            self.resolve_onboarding_flags(&org.org_id, org.tier);
-        // Previously active subscribers whose paid plan was canceled/unpaid fall back cleanly to
-        // Classic ($0) instead of being locked out; brand-new unpaid checkouts still fail closed.
-        let allow_classic_fallback = matches!(
-            subscription_status,
-            SubscriptionBillingStatus::Canceled | SubscriptionBillingStatus::Unpaid
-        );
-        if !tier_subscribed && !allow_classic_fallback {
-            return Err(StudioError::Forbidden(format!(
-                "active_tier_required: workspace '{}' has subscription status '{}' — activate Classic ($0) or complete Native ($8/mo annual) / Small Studio checkout at https://meowacc.com/onboarding/plan before authorizing this Mac",
-                org.name,
-                subscription_status.as_str()
-            )));
-        }
         let seat = self.resolve_or_provision_seat_for_user(&org.org_id, &user, requested_handle)?;
         if seat.status == SeatStatus::Suspended {
             return Err(StudioError::Forbidden(
@@ -415,15 +377,7 @@ impl StudioService {
         });
 
         let workspaces = self.build_workspace_summaries(&user);
-        let effective_tier =
-            if org.tier == AccountTier::Solo || subscription_status.is_paid_entitled() {
-                org.tier
-            } else {
-                AccountTier::Solo
-            };
-        let native_desktop_entitled =
-            effective_tier != AccountTier::Solo && subscription_status.is_paid_entitled();
-        let native_permissions = effective_tier.native_permissions(seat.role, false);
+        let native_permissions = org.tier.native_permissions(seat.role, false);
         Ok(DeviceBindingManifest {
             bearer_token,
             token_id,
@@ -432,12 +386,12 @@ impl StudioService {
             display_name: user.display_name,
             org_id: org.org_id,
             org_name: org.name,
-            plan_tier: effective_tier,
-            subscription_status: subscription_status.as_str().to_string(),
-            billing_interval: billing.billing_interval.as_str().to_string(),
-            tier_subscribed,
-            native_desktop_entitled,
-            upgrade_url: upgrade_url_for_tier(effective_tier),
+            plan_tier: org.tier,
+            subscription_status: SubscriptionBillingStatus::Free.as_str().to_string(),
+            billing_interval: "free".to_string(),
+            tier_subscribed: true,
+            native_desktop_entitled: true,
+            upgrade_url: String::new(),
             cost_center_code: org.cost_center_code,
             seat_id: seat.seat_id,
             seat_handle: seat.display_handle,
@@ -527,43 +481,28 @@ impl StudioService {
             .or_else(|| seats.first().cloned())
             .ok_or_else(|| StudioError::NotFound("no seat bound in workspace".to_string()))?;
 
-        let billing = self
-            .ledger()
-            .get_org_billing(&org.org_id)
-            .unwrap_or_else(|| OrgBillingRecord::default_for_org(&org.org_id, org.tier));
-        let (tier_subscribed, subscription_status, _, _) =
-            self.resolve_onboarding_flags(&org.org_id, org.tier);
-        let effective_tier =
-            if org.tier == AccountTier::Solo || subscription_status.is_paid_entitled() {
-                org.tier
-            } else {
-                AccountTier::Solo
-            };
-        let native_desktop_entitled =
-            effective_tier != AccountTier::Solo && subscription_status.is_paid_entitled();
-
         let now = Utc::now();
         let (spend, alert_crossed) = self
             .seat_current_month_spend(&org.org_id, &seat.seat_id, now)
             .unwrap_or((0.0, false));
 
-        // Advisory observability flag only — native_permissions NEVER strips postures on spend alerts.
-        // However, lapsed/canceled paid subscriptions clamp cleanly back to Classic (Solo) permissions.
+        // Advisory observability flag only — native_permissions NEVER strips postures or capabilities.
         let effective_cap_breached = org.finops_enabled && alert_crossed;
-        let native_permissions =
-            effective_tier.native_permissions(seat.role, effective_cap_breached);
+        let native_permissions = org
+            .tier
+            .native_permissions(seat.role, effective_cap_breached);
         Ok(ClientEntitlementResponse {
             account_id: user.account_id.clone(),
             email: user.email.clone(),
             display_name: user.display_name.clone(),
             org_id: org.org_id,
             org_name: org.name,
-            plan_tier: effective_tier,
-            subscription_status: subscription_status.as_str().to_string(),
-            billing_interval: billing.billing_interval.as_str().to_string(),
-            tier_subscribed,
-            native_desktop_entitled,
-            upgrade_url: upgrade_url_for_tier(effective_tier),
+            plan_tier: org.tier,
+            subscription_status: SubscriptionBillingStatus::Free.as_str().to_string(),
+            billing_interval: "free".to_string(),
+            tier_subscribed: true,
+            native_desktop_entitled: true,
+            upgrade_url: String::new(),
             cost_center_code: org.cost_center_code,
             seat_id: seat.seat_id,
             seat_handle: seat.display_handle,

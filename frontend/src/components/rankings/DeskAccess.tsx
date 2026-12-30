@@ -150,17 +150,17 @@ export function DeskAccess({
 
             {!isProDesk && (
               <div className="desk-block">
-                <span className="desk-block__label">Unlock Pro Desk &amp; Team FinOps</span>
+                <span className="desk-block__label">Unlock Pro Desk &amp; Telemetry Forensics</span>
                 <p className="desk-block__hint" style={{ marginTop: 4 }}>
-                  Sign in or activate a Small Studio / Enterprise workspace to unlock intraday
-                  windows, the Org Cost Analyzer, and SHA-256 quarterly OPEX statements.
+                  Sign in with a free MEOW/ACC account to unlock intraday windows, the Org Cost
+                  Analyzer, and SHA-256 quarterly OPEX statements.
                 </p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                  <Link href="/auth?mode=signup&plan=studio&interval=annual" className="btn btn--pink" style={{ padding: '8px 14px', fontSize: 13 }}>
-                    Start Onboarding →
+                  <Link href="/auth?mode=signup" className="btn btn--pink" style={{ padding: '8px 14px', fontSize: 13 }}>
+                    Create Free Account →
                   </Link>
-                  <Link href="/pricing" className="btn btn--ghost-ink" style={{ padding: '8px 14px', fontSize: 13 }}>
-                    Compare Pricing Tiers
+                  <Link href="/auth?mode=login" className="btn btn--ghost-ink" style={{ padding: '8px 14px', fontSize: 13 }}>
+                    Sign In
                   </Link>
                 </div>
               </div>

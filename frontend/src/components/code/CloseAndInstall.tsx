@@ -175,8 +175,8 @@ export function CloseAndInstall() {
         </div>
 
         <div className="install__links">
-          <a href="/pricing">
-            Native Mac ($8/mo annual) · Free Classic in VS Code ($0) <Icon name="arrow-up-right" size={14} />
+          <a href="/auth?mode=signup">
+            Create Free MEOW/ACC Account <Icon name="arrow-up-right" size={14} />
           </a>
           <a href={releasePageUrl(release.tag)} rel="noopener">
             Release notes &amp; all assets <Icon name="arrow-up-right" size={14} />

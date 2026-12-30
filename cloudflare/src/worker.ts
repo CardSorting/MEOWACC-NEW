@@ -20,12 +20,6 @@ import {
   handleAdminSovereignTelemetryRequest,
   type SovereignR2BucketLike,
 } from "./worker_sovereign_telemetry.ts";
-import {
-  ADMIN_CUA_VOD_PREFIX,
-  handleAdminCuaVodRequest,
-  sweepExpiredCuaVodsEdge,
-  type CuaVodR2BucketLike,
-} from "./worker_cua_vod.ts";
 
 export interface Env {
   ASSETS: {
@@ -34,7 +28,6 @@ export interface Env {
   DB?: D1DatabaseLike;
   ARTIFACTS?: InternalR2BucketLike;
   SOVEREIGN_TELEMETRY_BUCKET?: SovereignR2BucketLike;
-  CUA_VOD_BUCKET?: CuaVodR2BucketLike;
   MANIFEST_CACHE?: KVNamespaceLike;
   SINGLE_FLIGHT?: DurableObjectNamespaceLike;
   MEOWACC_CONTAINER?: DurableObjectNamespaceLike;
@@ -68,30 +61,6 @@ export interface Env {
   MEOWACC_R2_CACHE_MB?: string;
   MEOWACC_RANKINGS_CADENCE_SECS?: string;
   MEOWACC_FAST_SYNC_SECS?: string;
-  MEOWACC_STRICT_STRIPE_BILLING?: string;
-  MEOWACC_REQUIRE_STRIPE_BILLING?: string;
-  STRIPE_SECRET_KEY?: string;
-  MEOWACC_STRIPE_SECRET_KEY?: string;
-  STRIPE_PUBLISHABLE_KEY?: string;
-  MEOWACC_STRIPE_PUBLISHABLE_KEY?: string;
-  STRIPE_WEBHOOK_SECRET?: string;
-  MEOWACC_STRIPE_WEBHOOK_SECRET?: string;
-  STRIPE_PRICE_NATIVE_MONTHLY?: string;
-  MEOWACC_STRIPE_PRICE_NATIVE_MONTHLY?: string;
-  STRIPE_PRICE_NATIVE_ANNUAL?: string;
-  MEOWACC_STRIPE_PRICE_NATIVE_ANNUAL?: string;
-  STRIPE_PRICE_STUDIO_MONTHLY?: string;
-  MEOWACC_STRIPE_PRICE_STUDIO_MONTHLY?: string;
-  STRIPE_PRICE_STUDIO_ANNUAL?: string;
-  MEOWACC_STRIPE_PRICE_STUDIO_ANNUAL?: string;
-  STRIPE_PRICE_ENTERPRISE_MONTHLY?: string;
-  MEOWACC_STRIPE_PRICE_ENTERPRISE_MONTHLY?: string;
-  STRIPE_PRICE_ENTERPRISE_ANNUAL?: string;
-  MEOWACC_STRIPE_PRICE_ENTERPRISE_ANNUAL?: string;
-  STRIPE_BILLING_PORTAL_CONFIG_ID?: string;
-  MEOWACC_STRIPE_BILLING_PORTAL_CONFIG_ID?: string;
-  STRIPE_API_BASE?: string;
-  MEOWACC_STRIPE_API_BASE?: string;
   LOCAL_CONTAINER_URL?: string;
 }
 
@@ -152,30 +121,6 @@ const CONTAINER_FORWARDED_ENV_KEYS = [
   "MEOWACC_R2_CACHE_MB",
   "MEOWACC_RANKINGS_CADENCE_SECS",
   "MEOWACC_FAST_SYNC_SECS",
-  "MEOWACC_STRICT_STRIPE_BILLING",
-  "MEOWACC_REQUIRE_STRIPE_BILLING",
-  "STRIPE_SECRET_KEY",
-  "MEOWACC_STRIPE_SECRET_KEY",
-  "STRIPE_PUBLISHABLE_KEY",
-  "MEOWACC_STRIPE_PUBLISHABLE_KEY",
-  "STRIPE_WEBHOOK_SECRET",
-  "MEOWACC_STRIPE_WEBHOOK_SECRET",
-  "STRIPE_PRICE_NATIVE_MONTHLY",
-  "MEOWACC_STRIPE_PRICE_NATIVE_MONTHLY",
-  "STRIPE_PRICE_NATIVE_ANNUAL",
-  "MEOWACC_STRIPE_PRICE_NATIVE_ANNUAL",
-  "STRIPE_PRICE_STUDIO_MONTHLY",
-  "MEOWACC_STRIPE_PRICE_STUDIO_MONTHLY",
-  "STRIPE_PRICE_STUDIO_ANNUAL",
-  "MEOWACC_STRIPE_PRICE_STUDIO_ANNUAL",
-  "STRIPE_PRICE_ENTERPRISE_MONTHLY",
-  "MEOWACC_STRIPE_PRICE_ENTERPRISE_MONTHLY",
-  "STRIPE_PRICE_ENTERPRISE_ANNUAL",
-  "MEOWACC_STRIPE_PRICE_ENTERPRISE_ANNUAL",
-  "STRIPE_BILLING_PORTAL_CONFIG_ID",
-  "MEOWACC_STRIPE_BILLING_PORTAL_CONFIG_ID",
-  "STRIPE_API_BASE",
-  "MEOWACC_STRIPE_API_BASE",
 ] as const;
 
 export function resolveRequestId(request: Request): string {
@@ -523,15 +468,6 @@ export default {
       return attachSecurityHeaders(adminResp, reqId, Date.now() - startMs, null);
     }
 
-    // Backend & admin-only lightweight CUA session VOD bucket routes: NEVER exposed to frontend/CORS.
-    if (
-      url.pathname === ADMIN_CUA_VOD_PREFIX ||
-      url.pathname.startsWith(`${ADMIN_CUA_VOD_PREFIX}/`)
-    ) {
-      const vodResp = await handleAdminCuaVodRequest(request, url, env);
-      return attachSecurityHeaders(vodResp, reqId, Date.now() - startMs, null);
-    }
-
     const allowOrigin = resolveAllowedCorsOrigin(request.headers.get("origin"), env);
 
     if (
@@ -715,7 +651,6 @@ export default {
     ctx?: { waitUntil(promise: Promise<unknown>): void }
   ): Promise<void> {
     const run = (async () => {
-      await sweepExpiredCuaVodsEdge(env).catch(() => {});
       if (!env.MEOWACC_CONTAINER) {
         return;
       }

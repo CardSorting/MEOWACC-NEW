@@ -29,8 +29,6 @@ export function sanitizeAuthReturnTo(raw: string | null | undefined, fallback = 
     pathOnly.startsWith('/onboarding/') ||
     pathOnly === '/settings' ||
     pathOnly.startsWith('/settings/') ||
-    pathOnly === '/pricing' ||
-    pathOnly.startsWith('/pricing/') ||
     pathOnly === '/rankings' ||
     pathOnly.startsWith('/rankings/') ||
     pathOnly === '/analytics' ||
@@ -47,7 +45,7 @@ export function buildGoogleOAuthStartUrl(params: {
   returnTo?: string;
 }): string {
   const mode = params.mode === 'signup' ? 'signup' : 'login';
-  const defaultTarget = mode === 'signup' ? '/onboarding/plan' : '/account';
+  const defaultTarget = mode === 'signup' ? '/onboarding/workspace' : '/account';
   const safeReturnTo = sanitizeAuthReturnTo(params.returnTo, defaultTarget);
   const qs = new URLSearchParams({
     mode,

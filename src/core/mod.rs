@@ -3,10 +3,8 @@
 //! Coordinates `domain` contracts and `infrastructure` adapters. Never imports `ui`.
 
 mod auth_service;
-mod billing_service;
 pub mod chess;
 pub mod creditwatch;
-pub mod cua_vod_bucket_service;
 mod device_auth;
 mod org_ops;
 pub mod sovereign_bucket_service;
@@ -18,7 +16,6 @@ pub use self::chess::{
     ChessQueueStatusView,
 };
 pub use self::creditwatch::CreditWatchService;
-pub use self::cua_vod_bucket_service::{CuaVodBucketService, CUA_VOD_BUCKET_NAME};
 pub use self::sovereign_bucket_service::{
     SovereignBucketService, MAX_SOVEREIGN_OBJECT_BYTES, SOVEREIGN_BUCKET_NAME,
 };

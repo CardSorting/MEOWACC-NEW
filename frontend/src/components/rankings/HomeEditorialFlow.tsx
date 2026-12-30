@@ -58,10 +58,10 @@ const OPERATING_PLAYBOOKS: OperatingPlaybook[] = [
   {
     id: 'lead',
     tabLabel: 'Engineering Lead',
-    planBadge: '$39/mo · 15 Seats',
-    headline: 'Replace $585/mo per-seat IDE taxes with verified fleet routing.',
+    planBadge: 'Open Access · Multi-Seat',
+    headline: 'Replace per-seat IDE taxes with verified fleet routing.',
     thesis:
-      'Give up to 15 engineers live multi-provider arbitrage, CreditWatch downgrade alerts, and Swarm Radar without locking the team into one vendor IDE.',
+      'Give your engineering team live multi-provider arbitrage, CreditWatch downgrade alerts, and Swarm Radar without locking anyone into one vendor IDE.',
     steps: [
       {
         lane: 'PRIMARY',
@@ -79,16 +79,16 @@ const OPERATING_PLAYBOOKS: OperatingPlaybook[] = [
         detail: 'Measure Velocity Sentiment (0–100) and KV-cache reuse across every active harness.',
       },
     ],
-    outcomeLabel: '15-Seat Studio Savings',
-    outcomeValue: '~$6,552/yr vs $39/seat IDEs',
-    primaryCta: { href: '/pricing', label: 'Upgrade to Small Studio' },
+    outcomeLabel: 'License Markup',
+    outcomeValue: '$0 · 0% BYOK Markup',
+    primaryCta: { href: '/auth?mode=signup', label: 'Create Free Workspace' },
     secondaryCta: { href: '/providers', label: 'Compare 65 Providers' },
   },
   {
     id: 'finops',
     tabLabel: 'FinOps & Platform',
-    planBadge: '$249/mo · 250 Seats',
-    headline: 'Audit 250-seat AI spend without uploading a single line of code.',
+    planBadge: 'Open Access · Up to 250 Seats',
+    headline: 'Audit team AI spend without uploading a single line of code.',
     thesis:
       'Unify multi-department BYOK observability, monitor advisory spend alerts without blocking engineers, and export SHA-256 verifiable GL accounting statements backed by GLXB v2 shards.',
     steps: [
@@ -108,9 +108,9 @@ const OPERATING_PLAYBOOKS: OperatingPlaybook[] = [
         detail: 'Give finance auditor seats verifiable cost-per-ship math across 65 tracked providers.',
       },
     ],
-    outcomeLabel: 'Enterprise Capacity Rate',
-    outcomeValue: '$1.00/seat at 250 seats',
-    primaryCta: { href: '/pricing', label: 'Explore Enterprise' },
+    outcomeLabel: 'Seat Governance',
+    outcomeValue: 'Up to 250 seats · $0',
+    primaryCta: { href: '/auth?mode=signup', label: 'Launch Open Workspace' },
     secondaryCta: { href: '/methodology', label: 'Inspect Governance Spec' },
   },
 ];
@@ -306,9 +306,6 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
   const [teamSeats, setTeamSeats] = useState<number>(15);
   const [dailyTurnsPerSeat, setDailyTurnsPerSeat] = useState<number>(40);
 
-  // Pricing state
-  const [annualBilling, setAnnualBilling] = useState<boolean>(true);
-
   // FAQ state
   const [faqCategory, setFaqCategory] = useState<FaqCategory>('getting-started');
   const [openFaqId, setOpenFaqId] = useState<string | null>('what-is-vtok');
@@ -355,9 +352,8 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
     return counts;
   }, [creditOverview.registry]);
 
-  // Live Fleet TCO math (strictly grounded in src/domain/billing.rs canonical pricing)
-  const meowPlanMonthly =
-    teamSeats <= 1 ? 0 : teamSeats <= 15 ? (annualBilling ? 39 : 49) : annualBilling ? 249 : 299;
+  // Open Access TCO math ($0 platform license vs legacy per-seat AI IDE contracts)
+  const meowPlanMonthly = 0;
   const legacyPerSeatMonthly = teamSeats * 39;
   const monthlyLicenseSavings = Math.max(0, legacyPerSeatMonthly - meowPlanMonthly);
   const savingsPct =
@@ -1217,137 +1213,41 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
       {/* =====================================================================
           5. HONEST FLAT-RATE PLANS PREVIEW (CANONICAL billing.rs PRICES)
           ===================================================================== */}
+      {/* =====================================================================
+          5. OPEN ACCESS SUMMARY
+          ===================================================================== */}
       <section className="ge-section" aria-labelledby="ge-pricing-heading">
         <div className="ge-head">
           <h2 id="ge-pricing-heading" className="ge-title">
-            Flat Team Pricing. Zero Per-Seat Tax.
+            Open Access. Zero Per-Seat Tax.
           </h2>
           <p className="ge-sub">
-            Start free on Solo forever — upgrade to flat workspace pricing only when your team needs
-            Swarm Radar, Pro Desk rankings, and FinOps guardrails.
+            Sign in with a free MEOW/ACC account to unlock the native macOS cockpit, VS Code
+            extension, CLI, Agent Swarm, Projects, Bots, Window Overlay, Pro Desk rankings, and
+            optional FinOps telemetry — with 0% BYOK markup.
           </p>
-
-          <div className="ge-seg-wrap" style={{ marginTop: 14 }}>
-            <div className="ge-seg" role="group" aria-label="Billing interval">
-              <button
-                type="button"
-                aria-pressed={!annualBilling}
-                className={!annualBilling ? 'is-active' : ''}
-                onClick={() => setAnnualBilling(false)}
-              >
-                Monthly
-              </button>
-              <button
-                type="button"
-                aria-pressed={annualBilling}
-                className={annualBilling ? 'is-active' : ''}
-                onClick={() => setAnnualBilling(true)}
-              >
-                Annual (Save 20%)
-              </button>
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 18, flexWrap: 'wrap' }}>
+            <Link href="/auth?mode=signup" className="ge-btn ge-btn--pink" style={{ width: 'auto', padding: '11px 22px' }}>
+              Create Free Account
+            </Link>
+            <Link href="/code" className="ge-btn" style={{ width: 'auto', padding: '11px 22px' }}>
+              Download MEOWACC
+            </Link>
           </div>
-        </div>
-
-        <div className="ge-pricing-grid">
-          <article className="ge-plan">
-            <div className="ge-plan__top">
-              <h3>Solo</h3>
-              <span className="ge-plan__tag">FREE FOREVER</span>
-            </div>
-            <div className="ge-plan__price ge-mono">
-              $0<span>/mo</span>
-            </div>
-            <p className="ge-plan__desc">
-              1 active seat &amp; 2 concurrent MEOWACC workspaces with 0% BYOK markup.
-            </p>
-            <ul className="ge-check-list">
-              <li>
-                <CheckSvg /> Public Tokenomics Tape &amp; CreditWatch access
-              </li>
-              <li>
-                <CheckSvg /> Plan, Ask &amp; Accept-Edits with Turn Undo
-              </li>
-              <li>
-                <CheckSvg /> Personal monthly spend ledger
-              </li>
-            </ul>
-            <Link href="/auth" className="ge-btn">
-              Start Free Solo
-            </Link>
-          </article>
-
-          <article className="ge-plan ge-plan--featured">
-            <div className="ge-plan__top">
-              <h3>Small Studio</h3>
-              <span className="ge-plan__tag ge-plan__tag--pink">MOST POPULAR</span>
-            </div>
-            <div className="ge-plan__price ge-mono">
-              ${annualBilling ? 39 : 49}
-              <span>/mo</span>
-            </div>
-            <p className="ge-plan__desc">
-              Flat price for up to 15 seats ({annualBilling ? '$2.60' : '$3.27'}/seat at capacity vs
-              $585/mo on per-seat IDEs).
-            </p>
-            <ul className="ge-check-list">
-              <li>
-                <CheckSvg /> Up to 15 team seats &amp; 6 concurrent workspaces
-              </li>
-              <li>
-                <CheckSvg /> Agent Swarm, Swarm Radar &amp; Pro Desk rankings
-              </li>
-              <li>
-                <CheckSvg /> Budget caps, idle-seat reclaim &amp; SHA-256 GL statements
-              </li>
-            </ul>
-            <Link href="/pricing" className="ge-btn ge-btn--pink">
-              Upgrade to Small Studio
-            </Link>
-          </article>
-
-          <article className="ge-plan">
-            <div className="ge-plan__top">
-              <h3>Enterprise</h3>
-              <span className="ge-plan__tag">FULL GOVERNANCE</span>
-            </div>
-            <div className="ge-plan__price ge-mono">
-              ${annualBilling ? 249 : 299}
-              <span>/mo</span>
-            </div>
-            <p className="ge-plan__desc">
-              Flat org-wide license for up to 250 seats (
-              {annualBilling ? '$1.00' : '$1.20'}/seat at capacity) with zero sales lock-in.
-            </p>
-            <ul className="ge-check-list">
-              <li>
-                <CheckSvg /> Up to 250 seats &amp; 32 concurrent workspaces
-              </li>
-              <li>
-                <CheckSvg /> Finance auditor seats &amp; multi-department GL codes
-              </li>
-              <li>
-                <CheckSvg /> Signed quarterly accounting packets &amp; priority SLA
-              </li>
-            </ul>
-            <Link href="/pricing" className="ge-btn">
-              Launch Enterprise
-            </Link>
-          </article>
         </div>
 
         <div className="ge-trust-row">
           <span className="ge-trust-pill">
-            <CheckSvg /> No credit card for Solo
+            <CheckSvg /> No credit card required
           </span>
           <span className="ge-trust-pill">
             <CheckSvg /> 0% BYOK API markup
           </span>
           <span className="ge-trust-pill">
-            <CheckSvg /> Instant Stripe self-serve
+            <CheckSvg /> Full native Mac + VS Code unlocked
           </span>
           <span className="ge-trust-pill">
-            <CheckSvg /> Cancel or downgrade anytime
+            <CheckSvg /> Zero source code leaves your Mac
           </span>
         </div>
       </section>
@@ -1361,8 +1261,7 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
             Frequently Asked Questions
           </h2>
           <p className="ge-sub">
-            Plain answers on Verified Token Cap, CreditWatch ratings, privacy, and flat team
-            pricing.
+            Plain answers on Verified Token Cap, CreditWatch ratings, privacy, and open access.
           </p>
         </div>
 

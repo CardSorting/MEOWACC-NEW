@@ -18,24 +18,17 @@ pub enum AccountTier {
 
 impl AccountTier {
     pub fn default_seat_limit(self) -> usize {
-        match self {
-            Self::Solo | Self::Native => 1,
-            Self::Studio => 15,
-            Self::Enterprise => 250,
-        }
+        let _ = self;
+        250
     }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Solo => "Classic",
-            Self::Native => "Native",
-            Self::Studio => "Small Studio",
-            Self::Enterprise => "Enterprise",
-        }
+        let _ = self;
+        "Open Access"
     }
 
-    /// FinOps budgets, GL cost centers, and accounting packets are opt-in (optional) on Classic and Native,
-    /// and enabled by default on multi-seat Studio and Enterprise tiers.
+    /// FinOps budgets, GL cost centers, and accounting packets are opt-in (optional) by default
+    /// on solo workspaces and enabled when requested for multi-seat workspaces.
     pub fn finops_enabled_by_default(self) -> bool {
         matches!(self, Self::Studio | Self::Enterprise)
     }
@@ -54,73 +47,41 @@ impl AccountTier {
         }
     }
 
-    /// Computes authoritative native desktop & runtime permissions for `(tier, role)`.
-    /// FinOps spend thresholds (`_cap_breached`) are strictly advisory observability and NEVER
-    /// restrict execution postures or block users from operating the product.
-    /// Single source of truth synced to `HEAV3NS-MICRO` and `HEAV3NS-CODE` macOS app.
+    /// Computes authoritative native desktop & runtime permissions for the user's seat role.
+    /// Subscription tier paywalls have been released: every authenticated non-Finance user
+    /// receives full native capabilities across all postures, workspaces, Projects, Bots, Swarm,
+    /// and Window Overlay. FinOps spend thresholds (`_cap_breached`) are strictly advisory.
     pub fn native_permissions(
         self,
         role: SeatRole,
         _cap_breached: bool,
     ) -> NativeClientPermissions {
-        let max_concurrent_workspaces = match self {
-            Self::Solo => 2,
-            Self::Native => 4,
-            Self::Studio => 6,
-            Self::Enterprise => 32,
-        };
-        let allowed_postures: Vec<String> = match role {
-            SeatRole::Finance => vec!["plan".to_string(), "ask".to_string()],
-            _ => match self {
-                Self::Solo => vec![
-                    "plan".to_string(),
-                    "ask".to_string(),
-                    "accept_edits".to_string(),
-                ],
-                Self::Native | Self::Studio => vec![
-                    "plan".to_string(),
-                    "ask".to_string(),
-                    "accept_edits".to_string(),
-                    "auto_review".to_string(),
-                ],
-                Self::Enterprise => vec![
-                    "plan".to_string(),
-                    "ask".to_string(),
-                    "accept_edits".to_string(),
-                    "auto_review".to_string(),
-                    "full_access".to_string(),
-                ],
-            },
-        };
-
         let is_finance = role == SeatRole::Finance;
-        let agent_swarm_enabled =
-            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
-        let specialist_teams_enabled =
-            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
-        let critical_review_enabled = !is_finance && matches!(self, Self::Enterprise);
-        let swarm_radar_enabled =
-            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
-        let studio_projects_enabled =
-            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
-        let studio_bots_enabled =
-            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
-        let overlay_enabled =
-            !is_finance && matches!(self, Self::Native | Self::Studio | Self::Enterprise);
+        let allowed_postures: Vec<String> = if is_finance {
+            vec!["plan".to_string(), "ask".to_string()]
+        } else {
+            vec![
+                "plan".to_string(),
+                "ask".to_string(),
+                "accept_edits".to_string(),
+                "auto_review".to_string(),
+                "full_access".to_string(),
+            ]
+        };
 
         NativeClientPermissions {
             tier: self,
-            tier_label: self.label().to_string(),
+            tier_label: "Open Access".to_string(),
             seat_limit: self.default_seat_limit(),
-            max_concurrent_workspaces,
+            max_concurrent_workspaces: 32,
             allowed_postures,
-            agent_swarm_enabled,
-            specialist_teams_enabled,
-            critical_review_enabled,
-            swarm_radar_enabled,
-            studio_projects_enabled,
-            studio_bots_enabled,
-            overlay_enabled,
+            agent_swarm_enabled: !is_finance,
+            specialist_teams_enabled: !is_finance,
+            critical_review_enabled: !is_finance,
+            swarm_radar_enabled: !is_finance,
+            studio_projects_enabled: !is_finance,
+            studio_bots_enabled: !is_finance,
+            overlay_enabled: !is_finance,
             pro_desk_rankings: true,
             can_manage_seats: matches!(role, SeatRole::Owner | SeatRole::Lead),
             can_manage_budgets: matches!(role, SeatRole::Owner | SeatRole::Finance),

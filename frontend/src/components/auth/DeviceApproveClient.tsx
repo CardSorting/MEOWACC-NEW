@@ -186,24 +186,6 @@ export function DeviceApproveClient() {
               Sign In with Email →
             </Link>
           </div>
-        ) : auth.session.tier_subscribed === false ? (
-          <div className="auth-form">
-            <div className="auth-banner auth-banner--error" role="status">
-              <strong>Active Plan Required:</strong> Your workspace does not have an active plan
-              attached yet. Activate <strong>Classic ($0)</strong>,{' '}
-              <strong>Native ($8/mo annual)</strong>, <strong>Small Studio</strong>, or{' '}
-              <strong>Enterprise</strong> first — we will bring you straight back to approve code{' '}
-              <code>{userCode || 'MEOW-XXXXXX'}</code>.
-            </div>
-            <Link
-              href={`/onboarding/plan?return_to=${encodeURIComponent(
-                userCode ? `/auth/device?code=${userCode}` : '/auth/device',
-              )}`}
-              className="auth-submit"
-            >
-              Choose Plan (Classic $0 / Native $8/mo / Studio) →
-            </Link>
-          </div>
         ) : (
           <form className="auth-form" onSubmit={(e) => void handleApprove(e)}>
             {err && (

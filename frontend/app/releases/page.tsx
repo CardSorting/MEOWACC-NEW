@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
 import { Icon } from '@/components/Icon';
-import { HomePricingAndFaq } from '@/components/studio/HomePricingAndFaq';
 import { HOME_FAQ_JSONLD } from '@/components/studio/homeFaqData';
 import { CATALOG } from '@/releases/catalog';
 import '../home.css';
@@ -75,9 +74,8 @@ export default function ReleasesPage() {
                   </div>
                 </div>
                 <div className="poster__actions">
-                  <Link href="/code" className="btn btn--ivory">Explore Native Mac ($8/mo) <Icon name="arrow-right" /></Link>
-                  <Link href="/auth?mode=signup&plan=solo&interval=annual" className="btn btn--pink">Start Free Classic ($0)</Link>
-                  <a href="#pricing" className="btn btn--ghost-ink">Pricing &amp; FAQ</a>
+                  <Link href="/code" className="btn btn--ivory">Download MEOWACC for Mac <Icon name="arrow-right" /></Link>
+                  <Link href="/auth?mode=signup" className="btn btn--pink">Create Free Account</Link>
                 </div>
                 <figure className="poster__shot">
                   <img src="/releases/meowacc/03-approval.webp" width={1586} height={992}
@@ -154,8 +152,6 @@ export default function ReleasesPage() {
             </div>
           </div>
         </section>
-
-        <HomePricingAndFaq />
       </main>
       <StudioFooter />
     </>

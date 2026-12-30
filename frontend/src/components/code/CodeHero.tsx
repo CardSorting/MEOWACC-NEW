@@ -64,14 +64,14 @@ export function CodeHero() {
         </h1>
         <p className="hero__tag" aria-hidden="true">The native <b>macOS</b> surgical cockpit for autonomous engineering.</p>
         <p className="hero__lede">
-          Stop babysitting agents in a browser tab. Command parallel swarms on your own Apple Silicon across 65+ providers and your existing ChatGPT, Claude &amp; Gemini subscriptions at 0% token markup. Free forever in VS Code (MEOWACC-VS Classic), or $8/mo annual for the signed Swift/AppKit Mac cockpit.
+          Stop babysitting agents in a browser tab. Command parallel swarms on your own Apple Silicon across 65+ providers and your existing ChatGPT, Claude &amp; Gemini subscriptions at 0% token markup — open access on both macOS Native and VS Code.
         </p>
         <div className="hero__actions">
           <a className="btn btn--meow btn--xl" href={release.dmg.url}>
             <Icon name="apple" size={20} /> Download Native Mac
           </a>
-          <a className="btn btn--cyan-ghost btn--xl" href="/pricing">
-            Native ($8/mo) vs. Free Classic ($0)
+          <a className="btn btn--cyan-ghost btn--xl" href="/auth?mode=signup">
+            Create Free Account
           </a>
         </div>
         <p className="hero__meta">

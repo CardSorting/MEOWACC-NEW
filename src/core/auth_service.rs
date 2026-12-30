@@ -10,12 +10,14 @@ use uuid::Uuid;
 
 use crate::core::StudioService;
 use crate::domain::{
-    all_valid_token_scopes, permissions_for_role, AccountSettings, AccountTier, AuthPrincipal,
-    AuthSessionResponse, ChangePasswordRequest, CreateOrgRequest, CreateScopedTokenRequest,
-    IssuedScopedTokenResponse, LoginRequest, McpAuthContext, McpTierLimits, OrgAccount,
-    OrgAuditEntry, ScopedApiToken, ScopedTokenSummary, SeatRole, SessionSummary, SignupRequest,
-    StudioError, UpdateProfileRequest, UpdateSettingsRequest, UserAccount, UserSession,
-    WorkspaceSummary,
+    all_valid_token_scopes, list_workspace_archetypes, permissions_for_role, AccountSettings,
+    AccountTier, AuthPrincipal, AuthSessionResponse, ChangePasswordRequest,
+    CompleteOnboardingRequest, CreateOrgRequest, CreateScopedTokenRequest, CreateSeatRequest,
+    IssuedScopedTokenResponse, LoginRequest, McpAuthContext, McpTierLimits, OnboardingStage,
+    OnboardingStatusResponse, OrgAccount, OrgAuditEntry, OrgBillingRecord, ScopedApiToken,
+    ScopedTokenSummary, SeatRole, SeatStatus, SessionSummary, SignupRequest, StudioError,
+    SubscriptionBillingStatus, UpdateProfileRequest, UpdateSettingsRequest, UserAccount,
+    UserSession, WorkspaceSummary,
 };
 use crate::plumbing::{
     constant_time_dummy_verify, hash_password_salted, random_session_token, sha256_hex,
@@ -415,10 +417,178 @@ impl StudioService {
         Err(StudioError::Unauthorized)
     }
 
-    /// Fail-closed MCP authentication + active workspace tier gate.
-    /// Requires a valid user session (`meow_sess_...`) or workspace-bound scoped token (`meow_tok_...`),
-    /// resolves the user's bound workspace & billing state, rejects unsubscribed/canceled workspaces,
-    /// and verifies the caller holds an MCP-capable scope.
+    /// Resolves `(tier_subscribed, subscription_status, onboarding_completed, stage)` for a workspace.
+    /// Subscription tiers are released: every authenticated workspace is immediately entitled (`Free`)
+    /// and skips any plan/paywall stage, going directly to optional workspace setup or complete.
+    pub fn resolve_onboarding_flags(
+        &self,
+        org_id: &str,
+        current_tier: AccountTier,
+    ) -> (bool, SubscriptionBillingStatus, bool, OnboardingStage) {
+        let billing = self
+            .ledger()
+            .get_org_billing(org_id)
+            .unwrap_or_else(|| OrgBillingRecord::default_for_org(org_id, current_tier));
+        let stage = if !billing.onboarding_completed {
+            OnboardingStage::Workspace
+        } else {
+            OnboardingStage::Complete
+        };
+        (
+            true,
+            SubscriptionBillingStatus::Free,
+            billing.onboarding_completed,
+            stage,
+        )
+    }
+
+    pub fn get_onboarding_status(
+        &self,
+        org_id: &str,
+    ) -> Result<OnboardingStatusResponse, StudioError> {
+        let org = self.ledger().get_org(org_id)?;
+        let billing = self
+            .ledger()
+            .get_org_billing(org_id)
+            .unwrap_or_else(|| OrgBillingRecord::default_for_org(org_id, org.tier));
+        let (tier_subscribed, subscription_status, onboarding_completed, stage) =
+            self.resolve_onboarding_flags(org_id, org.tier);
+        let seats_used = self
+            .ledger()
+            .list_seats(org_id)
+            .into_iter()
+            .filter(|s| s.status != SeatStatus::Suspended)
+            .count();
+        Ok(OnboardingStatusResponse {
+            stage,
+            tier_subscribed,
+            subscription_status,
+            onboarding_completed,
+            plan_tier: org.tier,
+            billing_interval: billing.billing_interval,
+            org_id: org.org_id,
+            org_name: org.name,
+            finops_enabled: org.finops_enabled,
+            cost_center_code: org.cost_center_code,
+            monthly_budget_usd: org.monthly_budget_usd,
+            seats_used,
+            seat_limit: org.seat_limit,
+            archetype: billing.archetype,
+            native_permissions: org.tier.native_permissions(SeatRole::Owner, false),
+            archetypes: list_workspace_archetypes(),
+        })
+    }
+
+    /// Streamlined workspace onboarding completion (no subscription or checkout gate).
+    pub fn complete_org_onboarding(
+        &self,
+        principal: &AuthPrincipal,
+        req: CompleteOnboardingRequest,
+    ) -> Result<OnboardingStatusResponse, StudioError> {
+        let mut org = self.ledger().get_org(&principal.active_org_id)?;
+        let mut billing = self
+            .ledger()
+            .get_org_billing(&org.org_id)
+            .unwrap_or_else(|| OrgBillingRecord::default_for_org(&org.org_id, org.tier));
+
+        if let Some(name) = req
+            .workspace_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if name.len() > 96 {
+                return Err(StudioError::BadRequest(
+                    "workspace_name must be 96 characters or fewer".to_string(),
+                ));
+            }
+            org.name = name.to_string();
+        }
+        let skip_finops = req.skip_finops || req.finops_enabled == Some(false);
+        if skip_finops {
+            org.finops_enabled = false;
+            org.monthly_budget_usd = 0.0;
+            if org.cost_center_code.trim().is_empty() {
+                org.cost_center_code = "PERSONAL".to_string();
+            }
+        } else {
+            if let Some(gl) = req
+                .cost_center_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if gl.len() > 48 {
+                    return Err(StudioError::BadRequest(
+                        "cost_center_code must be 48 characters or fewer".to_string(),
+                    ));
+                }
+                org.cost_center_code = gl.to_ascii_uppercase();
+            }
+            if let Some(budget) = req.monthly_budget_usd {
+                if !budget.is_finite() || !(0.0..=10_000_000.0).contains(&budget) {
+                    return Err(StudioError::BadRequest(
+                        "monthly_budget_usd must be a non-negative finite number".to_string(),
+                    ));
+                }
+                org.monthly_budget_usd = budget;
+            }
+            if let Some(explicit_finops) = req.finops_enabled {
+                org.finops_enabled = explicit_finops;
+            } else {
+                org.finops_enabled = org.monthly_budget_usd > 0.0
+                    || (!org.cost_center_code.is_empty()
+                        && !org.cost_center_code.eq_ignore_ascii_case("PERSONAL"));
+            }
+        }
+        self.ledger().save_org(org.clone())?;
+
+        if let Some(handle) = req
+            .initial_teammate_handle
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let _ = self.add_org_seat(
+                &org.org_id,
+                CreateSeatRequest {
+                    display_handle: handle.to_string(),
+                    role: req.initial_teammate_role.unwrap_or(SeatRole::Engineer),
+                    department: req.initial_teammate_department.clone(),
+                    monthly_budget_cap_usd: None,
+                    install_hash: None,
+                },
+            )?;
+        }
+
+        let clean_archetype = req
+            .archetype
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        billing.archetype = clean_archetype.or(billing.archetype);
+        billing.subscription_status = SubscriptionBillingStatus::Free;
+        billing.onboarding_completed = true;
+        billing.updated_at = Utc::now();
+        self.ledger().save_org_billing(billing)?;
+
+        let _ = self.ledger().record_org_audit(OrgAuditEntry {
+            id: format!("aud_{}", Uuid::new_v4().simple()),
+            org_id: org.org_id.clone(),
+            action: "onboarding.completed".to_string(),
+            actor: principal.email.clone(),
+            detail: format!(
+                "Completed workspace setup (GL {}, budget ${:.0}/mo)",
+                org.cost_center_code, org.monthly_budget_usd
+            ),
+            created_at: Utc::now(),
+        });
+
+        self.get_onboarding_status(&org.org_id)
+    }
+
+    /// Fail-closed MCP authentication (auth + scope check; no subscription tier paywall).
     pub fn authenticate_mcp_token(
         &self,
         raw_token: &str,
@@ -429,19 +599,10 @@ impl StudioService {
             .ledger()
             .get_org(&principal.active_org_id)
             .map_err(|_| {
-                StudioError::Forbidden(
-                    "active_tier_required: no workspace attached to this account".to_string(),
-                )
+                StudioError::Forbidden("no workspace attached to this account".to_string())
             })?;
         let (tier_subscribed, subscription_status, _onboarding_completed, _stage) =
             self.resolve_onboarding_flags(&org.org_id, org.tier);
-        if !tier_subscribed {
-            return Err(StudioError::Forbidden(format!(
-                "active_tier_required: workspace '{}' has subscription status '{}' — attach a Solo, Studio, or Enterprise tier at https://meowacc.com/onboarding/plan to use MCP",
-                org.name,
-                subscription_status.as_str()
-            )));
-        }
         let limits = McpTierLimits::for_tier(org.tier);
         let ctx = McpAuthContext {
             account_id: principal.account_id,
@@ -466,39 +627,16 @@ impl StudioService {
         Ok(ctx)
     }
 
-    /// Enforces per-tier sliding-window MCP rate limits (`Solo`=60, `Native`=180, `Studio`=300, `Enterprise`=1200 req/min).
+    /// Enforces sliding-window MCP rate limits (600 req/min per workspace member).
     /// Returns `(allowed, remaining, retry_after_secs)`.
     pub fn check_mcp_rate_limit(&self, ctx: &McpAuthContext) -> (bool, usize, u64) {
-        static SOLO_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
-        static NATIVE_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
-        static STUDIO_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
-        static ENT_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
-        let limiter = match ctx.tier {
-            AccountTier::Solo => SOLO_LIM.get_or_init(|| {
-                SlidingWindowRateLimiter::new(
-                    StdDuration::from_secs(60),
-                    McpTierLimits::for_tier(AccountTier::Solo).requests_per_minute as usize,
-                )
-            }),
-            AccountTier::Native => NATIVE_LIM.get_or_init(|| {
-                SlidingWindowRateLimiter::new(
-                    StdDuration::from_secs(60),
-                    McpTierLimits::for_tier(AccountTier::Native).requests_per_minute as usize,
-                )
-            }),
-            AccountTier::Studio => STUDIO_LIM.get_or_init(|| {
-                SlidingWindowRateLimiter::new(
-                    StdDuration::from_secs(60),
-                    McpTierLimits::for_tier(AccountTier::Studio).requests_per_minute as usize,
-                )
-            }),
-            AccountTier::Enterprise => ENT_LIM.get_or_init(|| {
-                SlidingWindowRateLimiter::new(
-                    StdDuration::from_secs(60),
-                    McpTierLimits::for_tier(AccountTier::Enterprise).requests_per_minute as usize,
-                )
-            }),
-        };
+        static MCP_LIM: OnceLock<SlidingWindowRateLimiter> = OnceLock::new();
+        let limiter = MCP_LIM.get_or_init(|| {
+            SlidingWindowRateLimiter::new(
+                StdDuration::from_secs(60),
+                McpTierLimits::for_tier(ctx.tier).requests_per_minute as usize,
+            )
+        });
         let key = format!("{}:{}", ctx.org_id, ctx.account_id);
         limiter.check_and_record(&key)
     }

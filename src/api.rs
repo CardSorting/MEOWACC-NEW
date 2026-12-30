@@ -16,10 +16,8 @@ use serde_json::json;
 
 use crate::core::StudioService;
 use crate::domain::VerificationRequest;
-use crate::ui::admin_cua_vod_api::admin_cua_vod_router;
 use crate::ui::admin_sovereign_telemetry_api::admin_sovereign_telemetry_router;
 use crate::ui::auth_api::auth_router;
-use crate::ui::billing_api::billing_router;
 use crate::ui::chess_api::chess_router;
 use crate::ui::creditwatch_api::creditwatch_router;
 use crate::ui::http_helpers::{
@@ -46,7 +44,6 @@ pub fn build_router(service: StudioService) -> Router {
         .route("/api/releases/:slug/verify", post(verify_release_handler))
         .route("/api/releases/:slug/audit", get(list_release_audit_handler))
         .merge(auth_router())
-        .merge(billing_router())
         .merge(insights_router())
         .merge(telemetry_router())
         .merge(market_router())
@@ -56,7 +53,6 @@ pub fn build_router(service: StudioService) -> Router {
         .merge(mcp_oauth_router())
         .merge(orgs_router())
         .merge(admin_sovereign_telemetry_router())
-        .merge(admin_cua_vod_router())
         .fallback(serve_nextjs_static_handler)
         .layer(middleware::from_fn_with_state(
             service.clone(),

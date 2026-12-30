@@ -306,43 +306,14 @@ pub struct McpTierLimits {
 
 impl McpTierLimits {
     pub fn for_tier(tier: AccountTier) -> Self {
-        match tier {
-            AccountTier::Solo => Self {
-                tier,
-                tier_label: tier.label().to_string(),
-                max_batch_turns: 25,
-                requests_per_minute: 60,
-                seat_limit: tier.default_seat_limit(),
-                org_seat_attribution: false,
-                pro_desk_queries: false,
-            },
-            AccountTier::Native => Self {
-                tier,
-                tier_label: tier.label().to_string(),
-                max_batch_turns: 60,
-                requests_per_minute: 180,
-                seat_limit: tier.default_seat_limit(),
-                org_seat_attribution: false,
-                pro_desk_queries: true,
-            },
-            AccountTier::Studio => Self {
-                tier,
-                tier_label: tier.label().to_string(),
-                max_batch_turns: 100,
-                requests_per_minute: 300,
-                seat_limit: tier.default_seat_limit(),
-                org_seat_attribution: true,
-                pro_desk_queries: true,
-            },
-            AccountTier::Enterprise => Self {
-                tier,
-                tier_label: tier.label().to_string(),
-                max_batch_turns: 100,
-                requests_per_minute: 1200,
-                seat_limit: tier.default_seat_limit(),
-                org_seat_attribution: true,
-                pro_desk_queries: true,
-            },
+        Self {
+            tier,
+            tier_label: "Open Access".to_string(),
+            max_batch_turns: 100,
+            requests_per_minute: 600,
+            seat_limit: tier.default_seat_limit(),
+            org_seat_attribution: true,
+            pro_desk_queries: true,
         }
     }
 }
@@ -413,8 +384,7 @@ pub struct SignupRequest {
     pub cost_center_code: Option<String>,
     #[serde(default)]
     pub monthly_budget_usd: Option<f64>,
-    /// GALXAI 3-stage onboarding mode: creates the account unsubscribed on Solo so
-    /// Stage 2 (`/onboarding/plan`) enforces explicit Solo ($0) or paid Checkout activation.
+    /// Legacy flag kept for API compatibility; all accounts start immediately active on Open Access.
     #[serde(default)]
     pub defer_tier_activation: bool,
 }

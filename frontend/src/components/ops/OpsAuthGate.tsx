@@ -93,18 +93,13 @@ export function OpsAuthGate({
               <Link href="/auth" className="btn btn--pink">
                 Sign In to Workspace →
               </Link>
-              <Link href="/auth?mode=signup&plan=solo&interval=annual" className="btn btn--ivory">
-                Start Free on Classic ($0)
-              </Link>
-              <Link href="/pricing" className="btn btn--ghost-ink">
-                Compare Plans &amp; TCO
+              <Link href="/auth?mode=signup" className="btn btn--ivory">
+                Create Free Account
               </Link>
             </div>
             <p style={{ fontSize: 12.5, opacity: 0.65, marginTop: 4 }}>
-              Classic is $0 forever with 0% BYOK markup — FinOps budgets and GL codes are optional
-              for individual seats. Upgrade to Native Mac ($8/mo annual · $10/mo monthly), Small
-              Studio ($39/mo annual, up to 15 seats), or Enterprise ($249/mo annual, up to 250
-              seats) whenever you’re ready.
+              All MEOW/ACC workspaces are open access with 0% BYOK markup — FinOps budgets, team
+              seats, and GL codes are optional and available whenever you need them.
             </p>
           </>
         )}

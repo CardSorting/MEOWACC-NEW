@@ -300,11 +300,11 @@ export function OpsPageClient() {
                     </button>
                   )}
                   <Link
-                    href={isSolo ? '/account/billing' : '/ops/seats'}
+                    href="/ops/seats"
                     className="seat-action-btn"
                     style={{ textDecoration: 'none' }}
                   >
-                    {isSolo ? 'Compare Team Plans →' : 'Inspect seats →'}
+                    Inspect seats →
                   </Link>
                 </div>
               </div>

@@ -1327,30 +1327,15 @@ export function HarnessesClient() {
                   }}
                 >
                   {auth.session.authenticated && auth.session.tier_subscribed
-                    ? `✓ ${(activeWorkspace?.tier ?? 'solo').toUpperCase()}`
-                    : 'Tier Gate'}
+                    ? '✓ OPEN ACCESS'
+                    : 'Auth Required'}
                 </span>
               </div>
               <p style={{ margin: '4px 0 0' }}>
-                {auth.session.authenticated && auth.session.tier_subscribed
-                  ? activeWorkspace?.tier === 'enterprise'
-                    ? 'Enterprise active · 100 turns/batch · 1,200 req/min · fleet attribution.'
-                    : activeWorkspace?.tier === 'studio'
-                      ? 'Studio active · 100 turns/batch · 300 req/min · org seat attribution.'
-                      : 'Solo ($0) active · 25 turns/batch · 60 req/min · verified turn sync.'
-                  : 'Attach Solo ($0), Studio, or Enterprise to unlock POST /mcp.'}
+                {auth.session.authenticated
+                  ? 'Open Access active · 100 turns/batch · 600 req/min · full workspace attribution.'
+                  : 'Sign in with a free MEOW/ACC account to unlock POST /mcp.'}
               </p>
-              {auth.session.authenticated && !auth.session.tier_subscribed && (
-                <div className="cmc-mcp-meta-tags" style={{ marginTop: 8 }}>
-                  <Link
-                    href="/onboarding/plan?return_to=%2Fharnesses"
-                    className="cmc-cols-popover__reset"
-                    style={{ textDecoration: 'none' }}
-                  >
-                    Attach Tier →
-                  </Link>
-                </div>
-              )}
             </div>
 
             <div className="cmc-mcp-meta-card">
@@ -1514,32 +1499,10 @@ export function HarnessesClient() {
                       </div>
                     )}
                   </>
-                ) : auth.session.authenticated ? (
-                  <>
-                    <p>
-                      Your account is signed in, but no active tier is attached to your workspace yet.
-                      Attach <strong>Solo ($0)</strong>, <strong>Studio</strong>, or{' '}
-                      <strong>Enterprise</strong> to unlock authenticated <code>/mcp</code> sessions.
-                    </p>
-                    <div className="cmc-mcp-meta-tags">
-                      <Link
-                        href="/onboarding/plan?return_to=%2Fharnesses"
-                        className="cmc-cols-popover__reset"
-                        style={{ textDecoration: 'none' }}
-                      >
-                        Attach Tier →
-                      </Link>
-                      <Link href="/pricing" className="cmc-tag" style={{ textDecoration: 'none' }}>
-                        Compare Plans
-                      </Link>
-                    </div>
-                  </>
                 ) : (
                   <>
                     <p>
-                      <code>POST /mcp</code> requires a valid account with an active{' '}
-                      <strong>Solo</strong>, <strong>Studio</strong>, or{' '}
-                      <strong>Enterprise</strong> tier attached. Sign in to mint a{' '}
+                      <code>POST /mcp</code> requires a free MEOW/ACC account. Sign in to mint a{' '}
                       <code>meow_tok_…</code> Bearer token or run{' '}
                       <code>node scripts/meowacc-mcp-bridge.mjs --login</code>.
                     </p>

@@ -2302,7 +2302,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     let disc_json = body_json(disc).await;
     assert_eq!(disc_json["transport"], "streamable_http");
     assert_eq!(disc_json["authentication"]["required"], true);
-    assert_eq!(disc_json["authentication"]["tierRequired"], true);
+    assert_eq!(disc_json["authentication"]["tierRequired"], false);
     assert!(disc_json["supportedHarnessesCount"].as_u64().unwrap() >= 45);
     assert!(disc_json["tools"].as_array().unwrap().len() >= 10);
 
@@ -2319,7 +2319,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     assert_eq!(prm.status(), StatusCode::OK);
     let prm_json = body_json(prm).await;
     assert_eq!(prm_json["resource"], "https://meowacc.com/mcp");
-    assert_eq!(prm_json["tier_required"], true);
+    assert_eq!(prm_json["tier_required"], false);
 
     // 1b. Fail-closed MCP auth & tier gates:
     //     (a) Unauthenticated POST /mcp -> 401 Unauthorized + RFC 9728 WWW-Authenticate
@@ -2346,8 +2346,8 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
         .unwrap_or("")
         .contains("oauth-protected-resource"));
 
-    //     (b) Authenticated user with NO active tier attached -> 403 Forbidden (tier_required)
-    let no_tier = app
+    //     (b) Authenticated user (even signed up with defer_tier_activation) gets open-access MCP immediately
+    let open_access_mcp = app
         .clone()
         .oneshot(
             Request::builder()
@@ -2366,9 +2366,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
         )
         .await
         .unwrap();
-    assert_eq!(no_tier.status(), StatusCode::FORBIDDEN);
-    let no_tier_json = body_json(no_tier).await;
-    assert_eq!(no_tier_json["error"]["data"]["error"], "tier_required");
+    assert_eq!(open_access_mcp.status(), StatusCode::OK);
 
     //     (c) Scoped token missing MCP scope -> 403 Forbidden (insufficient_scope)
     let bad_scope = app
@@ -2436,7 +2434,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
         100
     );
 
-    // 2b. Verify `get_mcp_account_tier` tool & Solo tier 25-turn batch cap
+    // 2b. Verify `get_mcp_account_tier` tool & open-access 100-turn batch cap for every user
     let tier_resp = app
         .clone()
         .oneshot(
@@ -2473,10 +2471,10 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     assert_eq!(tier_json["result"]["structuredContent"]["tier"], "solo");
     assert_eq!(
         tier_json["result"]["structuredContent"]["limits"]["max_batch_turns"],
-        25
+        100
     );
 
-    let solo_big_batch: Vec<Value> = (0..26)
+    let solo_big_batch: Vec<Value> = (0..101)
         .map(|i| json!({ "model": "claude-sonnet-4.5", "turn_id": format!("solo-b-{i}") }))
         .collect();
     let solo_batch_resp = app
@@ -2511,7 +2509,7 @@ async fn mcp_streamable_http_syncs_external_harnesses_and_ranks_tokens() {
     assert_eq!(solo_batch_json["result"]["isError"], true);
     assert_eq!(
         solo_batch_json["result"]["structuredContent"]["max_batch_turns"],
-        25
+        100
     );
 
     // 3. External harness (Claude Code) reports a 180K token turn via authenticated MCP
@@ -3229,26 +3227,21 @@ async fn mcp_oauth21_pkce_dynamic_registration_tier_gate_and_revocation_work() {
     assert!(loc.starts_with("/auth/mcp?req="));
     let req_id = loc.strip_prefix("/auth/mcp?req=").unwrap().to_string();
 
-    // 4. Unsubscribed user CANNOT approve OAuth (403 tier_required), and request stays resumable!
-    let unsub_approve = app
+    // 4. Unauthenticated caller CANNOT approve OAuth (401), and request stays resumable
+    let unauth_approve = app
         .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/api/oauth/approve")
                 .header("content-type", "application/json")
-                .header(
-                    "authorization",
-                    format!("Bearer {}", unsub_sess.bearer_token),
-                )
                 .body(Body::from(json!({ "request_id": req_id }).to_string()))
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(unsub_approve.status(), StatusCode::FORBIDDEN);
-    let unsub_approve_json = body_json(unsub_approve).await;
-    assert_eq!(unsub_approve_json["error"], "tier_required");
+    assert_eq!(unauth_approve.status(), StatusCode::UNAUTHORIZED);
+    let _ = &unsub_sess;
 
     // 5. Active Studio tier user approves -> receives single-use PKCE authorization code
     let ok_approve = app

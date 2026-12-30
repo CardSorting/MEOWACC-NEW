@@ -1,12 +1,28 @@
 // [LAYER: UI]
 import type { AccountTier, SeatRole } from '@/auth/types';
-import type {
-  BillingInterval,
-  NativeClientPermissions,
-  SubscriptionBillingStatus,
-} from '@/billing/types';
 
-export type OnboardingStage = 'account' | 'plan' | 'workspace' | 'complete';
+export type OnboardingStage = 'account' | 'workspace' | 'complete';
+
+export interface NativeClientPermissions {
+  tier: AccountTier;
+  tier_label: string;
+  seat_limit: number;
+  max_concurrent_workspaces: number;
+  allowed_postures: string[];
+  agent_swarm_enabled: boolean;
+  specialist_teams_enabled: boolean;
+  critical_review_enabled: boolean;
+  swarm_radar_enabled: boolean;
+  studio_projects_enabled?: boolean;
+  studio_bots_enabled?: boolean;
+  overlay_enabled?: boolean;
+  pro_desk_rankings: boolean;
+  can_manage_seats: boolean;
+  can_manage_budgets: boolean;
+  can_view_statements: boolean;
+  can_rotate_desk_key: boolean;
+  org_guardrails_enforced: boolean;
+}
 
 export interface SignupAttribution {
   ref_code?: string;
@@ -18,7 +34,7 @@ export interface SignupAttribution {
 }
 
 export interface OnboardingDraft {
-  step: 1 | 2 | 3;
+  step: 1 | 2;
   email?: string;
   displayName?: string;
   workspaceName?: string;
@@ -26,9 +42,6 @@ export interface OnboardingDraft {
   monthlyBudgetUsd?: number;
   finopsEnabled?: boolean;
   archetype?: string;
-  intendedPlan?: AccountTier;
-  billingInterval?: BillingInterval;
-  promoCode?: string;
   attribution?: SignupAttribution;
 }
 
@@ -45,10 +58,10 @@ export interface WorkspaceArchetypePreset {
 export interface OnboardingStatusResponse {
   stage: OnboardingStage;
   tier_subscribed: boolean;
-  subscription_status: SubscriptionBillingStatus;
+  subscription_status: string;
   onboarding_completed: boolean;
   plan_tier: AccountTier;
-  billing_interval: BillingInterval;
+  billing_interval?: string;
   org_id: string;
   org_name: string;
   finops_enabled?: boolean;

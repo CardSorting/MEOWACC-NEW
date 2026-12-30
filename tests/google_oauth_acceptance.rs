@@ -239,12 +239,12 @@ async fn google_oauth_config_start_callback_and_device_provider_routing() {
         ));
     }
 
-    // 3. Service-level Google OAuth login/signup idempotency and tier activation modes
+    // 3. Service-level Google OAuth login/signup idempotency (all accounts start immediately active)
     let (signup_sess, is_new_1) = service
         .auth_google_oauth_login_or_signup("google.dev@example.com", "Google Dev", true)
         .unwrap();
     assert!(is_new_1);
-    assert!(!signup_sess.tier_subscribed);
+    assert!(signup_sess.tier_subscribed);
     assert_eq!(signup_sess.account.email, "google.dev@example.com");
 
     let (login_sess, is_new_2) = service

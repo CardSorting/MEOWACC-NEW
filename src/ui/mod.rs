@@ -1,13 +1,10 @@
 // [LAYER: UI]
 //! HTTP transport helpers, telemetry REST/SSE API, and Next.js static export asset handler.
 
-pub mod admin_cua_vod_api;
 pub mod admin_sovereign_telemetry_api;
 pub mod auth_api;
 pub mod auth_cookies;
 pub mod auth_google_oauth;
-pub mod billing_api;
-pub mod billing_cli;
 pub mod chess_api;
 pub mod creditwatch_api;
 pub mod http_helpers;

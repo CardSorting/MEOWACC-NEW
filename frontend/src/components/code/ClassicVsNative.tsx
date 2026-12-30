@@ -105,12 +105,12 @@ export function ClassicVsNative() {
           <article className="door-card door-card--native">
             <div className="door-card__top">
               <span className="door-card__cat door-card__cat--native">MA-001 · NATIVE MACOS</span>
-              <span className="door-card__price">$8<span>/mo annual</span></span>
+              <span className="door-card__price">Open Access</span>
             </div>
             <h3 className="door-card__name">MEOWACC Native Cockpit</h3>
             <p className="door-card__sub">
-              $96/yr ($10/mo billed monthly). Half the cost of Electron AI IDEs, craft-funded for
-              long-term Apple notarization &amp; 65-provider maintenance.
+              Signed Swift/AppKit cockpit on Apple Silicon &amp; Intel — parallel Mac Pods, Agent
+              Swarm, Projects, Bots, and Window Overlay unlocked with your free MEOW/ACC account.
             </p>
             <ul className="door-card__list">
               {NATIVE_ITEMS.map((item) => (
@@ -121,11 +121,8 @@ export function ClassicVsNative() {
               ))}
             </ul>
             <div className="door-card__actions">
-              <Link href="/auth?mode=signup&plan=native&interval=annual" className="btn btn--meow door-card__cta">
-                Get Native Mac ($8/mo) <Icon name="arrow-right" size={16} />
-              </Link>
-              <Link href="/pricing" className="doors__team-link">
-                Scaling a team? Flat Small Studio ($39/mo for 15 seats) <Icon name="arrow-up-right" size={14} />
+              <Link href="/auth?mode=signup" className="btn btn--meow door-card__cta">
+                Create Free Account <Icon name="arrow-right" size={16} />
               </Link>
             </div>
           </article>

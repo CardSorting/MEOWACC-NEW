@@ -8,7 +8,6 @@ import { CommandPalette } from '@/components/ops/CommandPalette';
 export type AccountSection =
   | 'workspaces'
   | 'insights'
-  | 'billing'
   | 'tokens'
   | 'sessions'
   | 'settings';
@@ -45,7 +44,7 @@ export function AccountShell({
               {session.account ? session.account.display_name : 'MEOW/ACC Account'}
             </span>
             {activeWs && (
-              <span className="ws-tier-pill">{activeWs.tier.toUpperCase()}</span>
+              <span className="ws-tier-pill">OPEN ACCESS</span>
             )}
             <span className="ws-context-meta">
               {activeWs
@@ -63,15 +62,6 @@ export function AccountShell({
           </div>
 
           <div className="ws-context-right">
-            {session.authenticated && session.tier_subscribed === false && (
-              <Link
-                href="/onboarding/plan"
-                className="acct-action-btn acct-action-btn--primary"
-                style={{ padding: '6px 12px', fontSize: 13 }}
-              >
-                Choose Workspace Tier →
-              </Link>
-            )}
             <CommandPalette isSolo={isSolo} />
             <Link
               href={isSolo && !finopsEnabled && current !== 'insights' ? '/account/insights' : '/ops'}
@@ -101,9 +91,6 @@ export function AccountShell({
                 {openErrorsBadge}
               </span>
             )}
-          </Link>
-          <Link href="/account/billing" aria-current={current === 'billing' ? 'page' : undefined}>
-            Billing &amp; Plans
           </Link>
           <Link href="/account/tokens" aria-current={current === 'tokens' ? 'page' : undefined}>
             API Tokens

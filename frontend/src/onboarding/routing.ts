@@ -1,8 +1,8 @@
 // [LAYER: UI]
-//! GALXAI-ported 3-stage tier onboarding state machine, fail-closed subscription checks,
-//! draft/promo sessionStorage persistence, and API client.
+//! Streamlined 2-stage workspace onboarding state machine (`Account -> Workspace -> Complete`),
+//! draft sessionStorage persistence, and onboarding API client (no subscription paywall step).
 
-import type { AccountTier, AuthSessionState } from '@/auth/types';
+import type { AuthSessionState } from '@/auth/types';
 import type {
   CompleteOnboardingPayload,
   OnboardingDraft,
@@ -14,7 +14,6 @@ import type {
 
 export const ONBOARDING_ROUTES = {
   root: '/onboarding',
-  plan: '/onboarding/plan',
   workspace: '/onboarding/workspace',
   authSignup: '/auth?mode=signup',
   consoleHome: '/ops',
@@ -22,30 +21,13 @@ export const ONBOARDING_ROUTES = {
 } as const;
 
 const DRAFT_STORAGE_KEY = 'meowacc.onboarding.draft.v1';
-const PROMO_STORAGE_KEY = 'meowacc.onboarding.promo.v1';
-
-export const ENTITLED_SUBSCRIPTION_STATUSES = new Set([
-  'free',
-  'active',
-  'trialing',
-  'past_due',
-]);
 
 export const DEFAULT_ARCHETYPES: WorkspaceArchetypePreset[] = [
   {
     id: 'solo_hacker',
-    label: 'Classic Maker (VS Code)',
-    tagline: 'Free forever in MEOWACC-VS & CLI with 0% BYOK markup — zero FinOps setup.',
+    label: 'Personal Workspace',
+    tagline: 'Full native Mac cockpit, VS Code, CLI, Agent Swarm & Computer Use — zero FinOps setup.',
     recommended_tier: 'solo',
-    default_cost_center: 'PERSONAL',
-    default_monthly_budget_usd: 0,
-    default_department: 'Personal Engineering',
-  },
-  {
-    id: 'native_pilot',
-    label: 'Native Mac Pilot',
-    tagline: 'Signed Swift/AppKit cockpit ($8/mo annual), 4 Mac Pods, Agent Swarm & Computer Use.',
-    recommended_tier: 'native',
     default_cost_center: 'PERSONAL',
     default_monthly_budget_usd: 0,
     default_department: 'Personal Engineering',
@@ -53,7 +35,7 @@ export const DEFAULT_ARCHETYPES: WorkspaceArchetypePreset[] = [
   {
     id: 'product_studio',
     label: 'Product Studio',
-    tagline: 'Up to 15 engineers with Agent Swarm, Swarm Radar & quarterly GL statements.',
+    tagline: 'Multi-seat engineering workspace with Agent Swarm, Swarm Radar & optional quarterly GL statements.',
     recommended_tier: 'studio',
     default_cost_center: 'GL-6420-ENG',
     default_monthly_budget_usd: 2500,
@@ -70,8 +52,8 @@ export const DEFAULT_ARCHETYPES: WorkspaceArchetypePreset[] = [
   },
   {
     id: 'enterprise_org',
-    label: 'Enterprise Engineering',
-    tagline: 'Up to 250 seats, Critical Review, Finance auditor seats & audit chains.',
+    label: 'Engineering Org',
+    tagline: 'Multi-department workspace with Finance auditor seats, Critical Review & audit chains.',
     recommended_tier: 'enterprise',
     default_cost_center: 'GL-6400-ENT',
     default_monthly_budget_usd: 18000,
@@ -79,29 +61,16 @@ export const DEFAULT_ARCHETYPES: WorkspaceArchetypePreset[] = [
   },
 ];
 
-export function isEntitledSubscriptionStatus(status?: string | null): boolean {
-  if (!status) return false;
-  return ENTITLED_SUBSCRIPTION_STATUSES.has(status.trim().toLowerCase());
-}
-
 export function hasActiveTierSubscription(
-  session?: Pick<AuthSessionState, 'authenticated' | 'tier_subscribed' | 'subscription_status'> | null,
+  session?: Pick<AuthSessionState, 'authenticated'> | null,
 ): boolean {
-  if (!session?.authenticated) return false;
-  if (typeof session.tier_subscribed === 'boolean') return session.tier_subscribed;
-  if (session.subscription_status) return isEntitledSubscriptionStatus(session.subscription_status);
-  return true;
+  return Boolean(session?.authenticated);
 }
 
 export function resolveOnboardingStage(
-  session?: Pick<
-    AuthSessionState,
-    'authenticated' | 'tier_subscribed' | 'subscription_status' | 'onboarding_completed'
-  > | null,
-  forcePlanStep = false,
+  session?: Pick<AuthSessionState, 'authenticated' | 'onboarding_completed'> | null,
 ): OnboardingStage {
   if (!session?.authenticated) return 'account';
-  if (forcePlanStep || !hasActiveTierSubscription(session)) return 'plan';
   if (session.onboarding_completed === false) return 'workspace';
   return 'complete';
 }
@@ -110,32 +79,11 @@ export function resolveOnboardingRouteForStage(stage: OnboardingStage): string {
   switch (stage) {
     case 'account':
       return ONBOARDING_ROUTES.authSignup;
-    case 'plan':
-      return ONBOARDING_ROUTES.plan;
     case 'workspace':
       return ONBOARDING_ROUTES.workspace;
     case 'complete':
       return ONBOARDING_ROUTES.consoleHome;
   }
-}
-
-export function isSubscriptionRequiredError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /subscription_required|activate solo maker|before finishing workspace onboarding/i.test(
-    msg,
-  );
-}
-
-export function normalizePlanParam(
-  raw?: string | null,
-  fallback: AccountTier = 'solo',
-): AccountTier {
-  const clean = (raw ?? '').trim().toLowerCase();
-  if (clean === 'solo' || clean === 'classic' || clean === 'vscode' || clean === 'free' || clean === 'starter') return 'solo';
-  if (clean === 'native' || clean === 'mac' || clean === 'cockpit' || clean === 'pro' || clean === 'plus') return 'native';
-  if (clean === 'studio' || clean === 'team') return 'studio';
-  if (clean === 'enterprise' || clean === 'org' || clean === 'scale') return 'enterprise';
-  return fallback;
 }
 
 export function sanitizeReturnTo(raw?: string | null, fallback = '/ops'): string {
@@ -198,29 +146,6 @@ export function clearOnboardingDraft(): void {
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
-    window.sessionStorage.removeItem(PROMO_STORAGE_KEY);
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function loadOnboardingPromo(initial?: string | null): string {
-  const fromArg = (initial ?? '').trim().toUpperCase();
-  if (fromArg) return fromArg;
-  if (typeof window === 'undefined') return '';
-  try {
-    return (window.sessionStorage.getItem(PROMO_STORAGE_KEY) ?? '').trim().toUpperCase();
-  } catch {
-    return '';
-  }
-}
-
-export function saveOnboardingPromo(code: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const clean = code.trim().toUpperCase();
-    if (clean) window.sessionStorage.setItem(PROMO_STORAGE_KEY, clean);
-    else window.sessionStorage.removeItem(PROMO_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }

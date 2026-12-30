@@ -13,11 +13,11 @@ use serde_json::json;
 
 use crate::core::StudioService;
 use crate::domain::{
-    AccountTier, AuthPrincipal, ChangePasswordRequest, ClientEnrollRequest, CreateOrgRequest,
-    CreateScopedTokenRequest, DeviceAuthApproveRequest, DeviceAuthPollRequest,
-    DeviceAuthStartRequest, LoginRequest, RevokeSessionRequest, RevokeTokenRequest, SeatRole,
-    SignupRequest, StudioError, SwitchWorkspaceRequest, UpdateProfileRequest,
-    UpdateSettingsRequest,
+    AccountTier, AuthPrincipal, ChangePasswordRequest, ClientEnrollRequest,
+    CompleteOnboardingRequest, CreateOrgRequest, CreateScopedTokenRequest,
+    DeviceAuthApproveRequest, DeviceAuthPollRequest, DeviceAuthStartRequest, LoginRequest,
+    RevokeSessionRequest, RevokeTokenRequest, SeatRole, SignupRequest, StudioError,
+    SwitchWorkspaceRequest, UpdateProfileRequest, UpdateSettingsRequest,
 };
 use crate::ui::auth_cookies::{
     build_clear_session_cookie, build_session_cookie, extract_session_cookie,
@@ -70,6 +70,11 @@ pub fn auth_router() -> Router<StudioService> {
             post(client_switch_workspace_handler),
         )
         .route("/api/tiers", get(list_tiers_handler))
+        .route("/api/onboarding/status", get(get_onboarding_status_handler))
+        .route(
+            "/api/onboarding/complete",
+            post(complete_onboarding_handler),
+        )
 }
 
 pub fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -519,11 +524,47 @@ async fn client_switch_workspace_handler(
 }
 
 async fn list_tiers_handler() -> impl IntoResponse {
-    let tiers = [
-        AccountTier::Solo.native_permissions(SeatRole::Owner, false),
-        AccountTier::Native.native_permissions(SeatRole::Owner, false),
-        AccountTier::Studio.native_permissions(SeatRole::Owner, false),
-        AccountTier::Enterprise.native_permissions(SeatRole::Owner, false),
-    ];
+    let tiers = [AccountTier::Solo.native_permissions(SeatRole::Owner, false)];
     (StatusCode::OK, Json(json!({ "tiers": tiers })))
+}
+
+async fn get_onboarding_status_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    method: Method,
+) -> Response {
+    let principal = match extract_auth_principal(&service, &headers, &method) {
+        Ok(p) => p,
+        Err(e) => return map_error(e),
+    };
+    match service.get_onboarding_status(&principal.active_org_id) {
+        Ok(status) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(status),
+        )
+            .into_response(),
+        Err(e) => map_error(e),
+    }
+}
+
+async fn complete_onboarding_handler(
+    State(service): State<StudioService>,
+    headers: HeaderMap,
+    method: Method,
+    Json(req): Json<CompleteOnboardingRequest>,
+) -> Response {
+    let principal = match extract_auth_principal(&service, &headers, &method) {
+        Ok(p) => p,
+        Err(e) => return map_error(e),
+    };
+    match service.complete_org_onboarding(&principal, req) {
+        Ok(status) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(status),
+        )
+            .into_response(),
+        Err(e) => map_error(e),
+    }
 }

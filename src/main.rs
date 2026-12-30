@@ -336,18 +336,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    if args.len() > 1 && matches!(args[1].as_str(), "tiers" | "billing") {
-        meowacc::ui::billing_cli::run_billing_cli(&args[2..]).await?;
-        return Ok(());
-    }
-
     println!("MEOW/ACC Studio Server");
     println!("Usage:");
     println!("  meowacc serve [--bind 0.0.0.0:8080] [--data-dir ./data] [--ui-dist ./frontend/out] [--local] [--mock]");
     println!("  meowacc sync-heav3ns [--workspaces-dir ~/.heav3ns/workspaces] [--export-shards ./frontend/public/rankings/shards] [--event-shards 8]");
     println!("  meowacc smoke");
-    println!("  meowacc tiers [--json] [--check-stripe] [--probe]");
-    println!("  meowacc billing status [--json] [--probe]");
     Ok(())
 }
 

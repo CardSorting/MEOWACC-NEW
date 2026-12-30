@@ -4,12 +4,11 @@ import { StudioHeader } from '@/components/studio/StudioHeader';
 import { StudioFooter } from '@/components/studio/StudioFooter';
 import { OnboardingClient } from '@/components/onboarding/OnboardingClient';
 import '../account/account.css';
-import '../pricing/pricing.css';
 import './onboarding.css';
 
 export const metadata: Metadata = {
   title: 'Workspace Onboarding — MEOW/ACC',
-  description: 'Activate your MEOW/ACC tier and configure FinOps & MEOWACC desktop permissions.',
+  description: 'Configure your MEOW/ACC workspace, optional FinOps alerts, and MEOWACC desktop sync.',
 };
 
 export default function OnboardingPage() {
@@ -17,7 +16,7 @@ export default function OnboardingPage() {
     <div className="onb-shell">
       <StudioHeader tone="blush" current="account" />
       <main id="main" style={{ flex: 1 }}>
-        <OnboardingClient preferredStep="auto" />
+        <OnboardingClient />
       </main>
       <StudioFooter />
     </div>

@@ -7,7 +7,6 @@
 
 pub mod compression;
 pub mod crypto;
-pub mod cua_vod_codec;
 pub mod histogram;
 pub mod lru;
 pub mod sync;
