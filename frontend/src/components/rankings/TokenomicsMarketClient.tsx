@@ -283,6 +283,7 @@ export function TokenomicsMarketClient() {
   const [kbdIdx, setKbdIdx] = useState<number>(-1);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [activeBentoIdx, setActiveBentoIdx] = useState(0);
+  const [ledeExpanded, setLedeExpanded] = useState(false);
   const [visibleCols, setVisibleCols] = useState<Record<MarketColumnKey, boolean>>(
     DEFAULT_VISIBLE_COLUMNS,
   );
@@ -762,7 +763,7 @@ export function TokenomicsMarketClient() {
                 Today&rsquo;s AI Model Tokenomics by{' '}
                 {valuationMode === 'verified_cap' ? 'Verified Cap' : 'Raw Token Cap'}
               </h1>
-              <p className="cmc-head__lede">
+              <p className={`cmc-head__lede ${ledeExpanded ? 'is-expanded' : ''}`}>
                 Global observed volume is{' '}
                 <span className="cmc-mono">
                   {formatCompactTokens(pulse.total_raw_token_volume)} tok
@@ -780,39 +781,50 @@ export function TokenomicsMarketClient() {
                   <>
                     real <code>HEAV3NS-MICRO</code> turns
                   </>
-                )}{' '}
-                on{' '}
-                <Link href="/providers" className="cmc-inline-link">
-                  {pulse.observed_providers} active of {pulse.factory_providers_count} tracked
-                  providers
-                </Link>
-                , with{' '}
-                <strong
-                  title={`${verifiedShipsCount.toLocaleString()} verified ships out of ${pulse.total_turns.toLocaleString()} observed turns`}
-                >
-                  {pulse.blended_ship_rate_pct.toFixed(1)}%
-                </strong>{' '}
-                verified ship efficiency and{' '}
-                <strong
-                  title={
-                    showExactCacheDelta && pulse.exact_cache_hit_pct != null
-                      ? `Exact provider-metered prompts: ${pulse.exact_cache_hit_pct.toFixed(1)}% KV-cache reuse`
-                      : undefined
-                  }
-                >
-                  {pulse.blended_cache_hit_pct.toFixed(1)}%
-                </strong>{' '}
-                KV-cache supply reuse
-                {showExactCacheDelta && pulse.exact_cache_hit_pct != null && (
-                  <> ({pulse.exact_cache_hit_pct.toFixed(1)}% exact-metered)</>
                 )}
-                {latestTelemetryStamp && (
-                  <>
-                    {' '}
-                    · latest turn <span className="cmc-mono">{latestTelemetryStamp}</span>
-                  </>
-                )}
-                .
+                <span className="cmc-head__lede-extra">
+                  {' '}
+                  on{' '}
+                  <Link href="/providers" className="cmc-inline-link">
+                    {pulse.observed_providers} active of {pulse.factory_providers_count} tracked
+                    providers
+                  </Link>
+                  , with{' '}
+                  <strong
+                    title={`${verifiedShipsCount.toLocaleString()} verified ships out of ${pulse.total_turns.toLocaleString()} observed turns`}
+                  >
+                    {pulse.blended_ship_rate_pct.toFixed(1)}%
+                  </strong>{' '}
+                  verified ship efficiency and{' '}
+                  <strong
+                    title={
+                      showExactCacheDelta && pulse.exact_cache_hit_pct != null
+                        ? `Exact provider-metered prompts: ${pulse.exact_cache_hit_pct.toFixed(1)}% KV-cache reuse`
+                        : undefined
+                    }
+                  >
+                    {pulse.blended_cache_hit_pct.toFixed(1)}%
+                  </strong>{' '}
+                  KV-cache supply reuse
+                  {showExactCacheDelta && pulse.exact_cache_hit_pct != null && (
+                    <> ({pulse.exact_cache_hit_pct.toFixed(1)}% exact-metered)</>
+                  )}
+                  {latestTelemetryStamp && (
+                    <>
+                      {' '}
+                      · latest turn <span className="cmc-mono">{latestTelemetryStamp}</span>
+                    </>
+                  )}
+                </span>
+                .{' '}
+                <button
+                  type="button"
+                  className="cmc-head__lede-toggle"
+                  aria-expanded={ledeExpanded}
+                  onClick={() => setLedeExpanded((v) => !v)}
+                >
+                  {ledeExpanded ? 'Less' : 'Read more'}
+                </button>
               </p>
             </div>
 
@@ -860,7 +872,7 @@ export function TokenomicsMarketClient() {
                   {syncing ? 'Syncing…' : 'Sync'}
                 </button>
 
-                <Link href="/providers" className="cmc-action-btn">
+                <Link href="/providers" className="cmc-action-btn cmc-action-btn--hide-sm">
                   Providers ({pulse.factory_providers_count})
                 </Link>
 
@@ -1241,7 +1253,7 @@ export function TokenomicsMarketClient() {
               />
             </label>
 
-            <Link href="/compare" className="cmc-action-btn">
+            <Link href="/compare" className="cmc-action-btn cmc-action-btn--hide-sm">
               Compare
             </Link>
 
@@ -2078,7 +2090,7 @@ export function TokenomicsMarketClient() {
                   arbitrage tracking, and real-time tokenomics charts.
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className="cmc-bridge__actions">
                 <Link href="/providers" className="cmc-action-btn">
                   Explore 65 Providers
                 </Link>

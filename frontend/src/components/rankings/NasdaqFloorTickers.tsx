@@ -151,7 +151,7 @@ function TickerCell({
           <DeltaArrow tone={item.tone} />
           {item.deltaText}
         </span>
-        <span className="nf-sub">{item.secondary}</span>
+        <span className="nf-sub nf-sub--model">{item.secondary}</span>
       </Link>
     );
   }
@@ -195,6 +195,7 @@ export function NasdaqFloorTickers({
 }) {
   const { overview: creditOverview } = useCreditWatchData();
   const [paused, setPaused] = useState(false);
+  const [touchHolding, setTouchHolding] = useState(false);
   const [channel, setChannel] = useState<FloorChannel>('all');
   const [speed, setSpeed] = useState<FloorSpeed>('floor');
   const [utcClock, setUtcClock] = useState<string>('');
@@ -525,7 +526,7 @@ export function NasdaqFloorTickers({
 
   return (
     <section
-      className={`nf-wall ${paused ? 'is-paused' : ''} ${sseFlashing ? 'is-flashing' : ''}`}
+      className={`nf-wall ${paused ? 'is-paused' : ''} ${touchHolding ? 'is-holding' : ''} ${sseFlashing ? 'is-flashing' : ''}`}
       style={speedStyle}
       aria-label="MEOW/ACC Live Trading Floor Ticker"
     >
@@ -585,6 +586,11 @@ export function NasdaqFloorTickers({
             <strong>{formatCompactTokens(pulse.total_verified_token_cap)}</strong>
           </span>
           <span className="nf-clock nf-bar__stat--desktop">{utcClock || 'SYNCING UTC'}</span>
+          {paused && (
+            <span className="nf-scrub-hint" aria-live="polite">
+              Swipe tape ↔
+            </span>
+          )}
         </div>
 
         <div className="nf-bar__controls">
@@ -640,7 +646,14 @@ export function NasdaqFloorTickers({
         <div className={`nf-deck__badge nf-deck__badge--${activeBadge.tone}`}>
           {activeBadge.text}
         </div>
-        <div className={`nf-viewport ${paused ? 'is-scrubbable' : ''}`}>
+        <div
+          className={`nf-viewport ${paused ? 'is-scrubbable' : ''}`}
+          onTouchStart={() => {
+            if (!paused) setTouchHolding(true);
+          }}
+          onTouchEnd={() => setTouchHolding(false)}
+          onTouchCancel={() => setTouchHolding(false)}
+        >
           <div className="nf-track nf-track--single" key={`${channel}-${paused ? 'p' : 'r'}`}>
             <div className="nf-group">
               {activeStream.map((item, idx) => (
