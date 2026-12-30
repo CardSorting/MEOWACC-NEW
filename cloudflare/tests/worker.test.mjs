@@ -408,7 +408,7 @@ test("worker routes /mcp and /.well-known/mcp.json to container and purges marke
             });
           }
           if (u.pathname === "/.well-known/oauth-protected-resource") {
-            return new Response(JSON.stringify({ resource: "https://meowacc.com/mcp", tier_required: true }), {
+            return new Response(JSON.stringify({ resource: "https://meowacc.com/mcp", tier_required: false }), {
               status: 200,
               headers: { "content-type": "application/json" },
             });

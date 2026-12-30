@@ -276,18 +276,18 @@ async function main() {
   const mcpDiscJson = await mcpDiscResp.json();
   if (
     mcpDiscJson.authentication?.required !== true ||
-    mcpDiscJson.authentication?.tierRequired !== true ||
+    mcpDiscJson.authentication?.tierRequired !== false ||
     !Array.isArray(mcpDiscJson.tools) ||
     mcpDiscJson.tools.length < 10
   ) {
-    throw new Error(`/.well-known/mcp.json missing auth/tier metadata or >=10 tools: ${JSON.stringify(mcpDiscJson)}`);
+    throw new Error(`/.well-known/mcp.json missing auth metadata or >=10 tools: ${JSON.stringify(mcpDiscJson)}`);
   }
 
   const prmResp = await assertOk('/.well-known/oauth-protected-resource');
   const prmJson = await prmResp.json();
   if (
     prmJson.resource !== 'https://meowacc.com/mcp' ||
-    prmJson.tier_required !== true ||
+    prmJson.tier_required !== false ||
     !Array.isArray(prmJson.authorization_servers) ||
     !prmJson.authorization_servers.includes('https://meowacc.com')
   ) {

@@ -344,52 +344,6 @@
   box-shadow: 0 2px 8px -2px rgba(51, 9, 31, 0.14);
 }
 
-/* Selected Plan Context Strip (when arriving from /pricing) */
-.auth-plan-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 13px;
-  border-radius: 12px;
-  background: var(--blush-50);
-  border: 1px solid rgba(255, 45, 141, 0.18);
-  font-size: 13.5px;
-  line-height: 1.4;
-}
-
-.auth-plan-strip__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: var(--plum-900);
-  font-weight: 700;
-}
-
-.auth-plan-strip__promo {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--pink-700);
-  background: #ffffff;
-  padding: 2px 7px;
-  border-radius: 6px;
-  border: 1px solid rgba(204, 10, 80, 0.22);
-}
-
-.auth-plan-strip__change {
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--pink-700);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.auth-plan-strip__change:hover {
-  text-decoration: underline;
-}
-
 /* Banners */
 .auth-banner {
   display: flex;

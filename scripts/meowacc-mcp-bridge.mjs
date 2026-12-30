@@ -330,7 +330,7 @@ async function forwardJsonRpc(rawLine) {
       );
     } else if (resp.status === 403) {
       process.stderr.write(
-        `[meowacc-mcp-bridge] HTTP 403 Forbidden on ${MCP_URL}. Attach an active Solo ($0), Studio, or Enterprise tier at ${BASE_ORIGIN}/onboarding/plan\n`,
+        `[meowacc-mcp-bridge] HTTP 403 Forbidden on ${MCP_URL}. Verify your account seat status and token scopes at ${BASE_ORIGIN}/auth\n`,
       );
     }
     if (resp.status === 202 || resp.status === 204) {
