@@ -1,21 +1,94 @@
-target/
-.meowacc-local/
+# ==============================================================================
+# Build Outputs & Dependencies
+# ==============================================================================
+/target/
+**/target/
 node_modules/
-frontend/node_modules/
 frontend/.next/
 frontend/out/
 frontend/next-env.d.ts
-cloudflare/.wrangler/
-.wrangler/
+frontend/AGENTS.md
+frontend/CLAUDE.md
+dist/
+build/
 *.tsbuildinfo
-.DS_Store
+
+# ==============================================================================
+# Local Runtime State, Databases & Agent Caches
+# ==============================================================================
+.meowacc-local/
+.heav3ns/
+.lumi/
+.dietcode/
+.joy-state/
+.broccolidb/
+.cache/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+*.d1.sql
+d1-export*.sql
+
+# ==============================================================================
+# Logs, Crash Dumps, Temp & Backup Dumps
+# ==============================================================================
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.pid
+*.seed
+*.pid.lock
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+*.dump
+*.crash
+*.heapprofile
+*.cpuprofile
+*.heapsnapshot
+hs_err_pid*
+/core
+/core.[0-9]*
+*.core
+tmp/
+temp/
+scratch/
+scripts/_*
+
+# ==============================================================================
+# Test, Coverage, Audit & Review Dumps
+# ==============================================================================
+coverage/
+.nyc_output/
+*.lcov
+test-results/
+playwright-report/
+joyzoning.sarif
 .impeccable/review/
 .impeccable/mocks/
+.impeccable/shots/
 .impeccable/config.local.json
-.env
-.env.*
-!.env.example
-cloudflare/.dev.vars
+
+# ==============================================================================
+# Release Archives & Binary Packages
+# ==============================================================================
+*.dmg
+*.pkg
+*.zip
+*.tar.gz
+*.tgz
+
 # ==============================================================================
 # Cloudflare & Secrets Hardening
 # ==============================================================================
@@ -35,11 +108,8 @@ wrangler-secrets*
 wrangler-account.json
 .cloudflared/
 **/.cloudflared/
-cloudflared*.log
 cloudflare.ini
 r2-credentials*
-*.d1.sql
-d1-export*.sql
 .env
 .env.*
 *.env
@@ -54,3 +124,19 @@ secrets/
 *.secrets
 credentials.json
 *-credentials.json
+
+# ==============================================================================
+# OS & Editor Metadata
+# ==============================================================================
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/mcp.json
