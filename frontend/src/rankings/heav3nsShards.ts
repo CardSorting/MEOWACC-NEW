@@ -15,7 +15,7 @@ import type {
   CuratedTelemetryResponse,
 } from './curatedTypes';
 
-export type CuratedShardRoute =
+type CuratedShardRoute =
   | 'overview'
   | 'models'
   | 'economics'
@@ -29,7 +29,7 @@ export type CuratedShardRoute =
   | 'methods'
   | 'creditwatch';
 
-export interface CuratedShardDescriptor {
+interface CuratedShardDescriptor {
   shard_id: number;
   route: string;
   schema: string;
@@ -42,7 +42,7 @@ export interface CuratedShardDescriptor {
   sha256: string;
 }
 
-export interface CuratedShardedBundleManifest {
+interface CuratedShardedBundleManifest {
   schema: string;
   format: string;
   source_runtime: string;
@@ -60,7 +60,7 @@ export interface CuratedShardedBundleManifest {
   event_shards: CuratedShardDescriptor[];
 }
 
-export interface DecodedShardResult<T> {
+interface DecodedShardResult<T> {
   payload: T;
   manifest: CuratedShardedBundleManifest | null;
   shard: CuratedShardDescriptor | null;
@@ -86,7 +86,7 @@ const ROUTE_SHARD_FILES: Record<CuratedShardRoute, string> = {
 let manifestPromise: Promise<CuratedShardedBundleManifest | null> | null = null;
 const shardCache = new Map<string, Promise<unknown>>();
 
-export async function loadShardedManifest(): Promise<CuratedShardedBundleManifest | null> {
+async function loadShardedManifest(): Promise<CuratedShardedBundleManifest | null> {
   if (typeof window === 'undefined') return null;
   if (!manifestPromise) {
     manifestPromise = (async () => {
@@ -458,4 +458,3 @@ export function buildEmptyModels(): CuratedModelsResponse {
   };
 }
 
-export type { CuratedModelsResponse };

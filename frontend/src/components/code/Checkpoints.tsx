@@ -2,7 +2,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Icon } from '@/components/Icon';
+import { Icon } from '../Icon';
 
 // Illustrative project history for the interactive demo.
 const POINTS = [

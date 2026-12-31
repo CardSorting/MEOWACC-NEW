@@ -1,15 +1,17 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { ProviderDetailClient } from '@/components/rankings/ProviderDetailClient';
-import { rankingProviderFactory } from '@/rankings/factory';
+import {
+  StudioPageFrame,
+  buildCatalogIdParams,
+} from '../../../src/components/studio/StudioPageFrame';
+import { ProviderDetailClient } from '../../../src/components/rankings/ProviderDetailClient';
+import { rankingProviderFactory } from '../../../src/rankings/factory';
 import '../../rankings/rankings.css';
 import '../../rankings/tokenomics-market.css';
 import '../../creditwatch/creditwatch.css';
 
 export function generateStaticParams() {
-  return rankingProviderFactory.catalogGuides().map((g) => ({ id: g.id }));
+  return buildCatalogIdParams(rankingProviderFactory.catalogGuides());
 }
 
 export async function generateMetadata({
@@ -18,11 +20,11 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const guide = rankingProviderFactory.getGuide(id);
+  const g = rankingProviderFactory.getGuide(id);
   return {
-    title: `${guide.displayName} — AI Provider Exchange & Telemetry | MEOW/ACC`,
-    description: `Live HEAV3NS-MICRO verified ship rates, KV-cache reuse, wall-clock latency, and catalog models for ${guide.displayName} (${guide.billingHint}).`,
-    alternates: { canonical: `/providers/${guide.id}` },
+    title: `${g.displayName} — AI Provider Exchange & Telemetry | MEOW/ACC`,
+    description: `Live HEAV3NS-MICRO verified ship rates, KV-cache reuse, wall-clock latency, and catalog models for ${g.displayName} (${g.billingHint}).`,
+    alternates: { canonical: `/providers/${g.id}` },
   };
 }
 
@@ -33,10 +35,8 @@ export default async function ProviderDetailPage({
 }) {
   const { id } = await params;
   return (
-    <>
-      <StudioHeader tone="blush" current="providers" />
+    <StudioPageFrame current="providers">
       <ProviderDetailClient providerId={id} />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

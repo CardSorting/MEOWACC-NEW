@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! JetBrains Junie autonomous IDE coding agent adapter.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

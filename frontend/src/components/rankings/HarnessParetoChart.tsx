@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import type { MarketHarnessSummary } from '@/rankings/marketTypes';
+import type { MarketHarnessSummary } from '../../rankings/marketTypes';
 import {
   buildAxisDomain,
   buildHarnessChartDatums,
@@ -16,7 +16,7 @@ import {
   type ChartGranularity,
   type HarnessMetricKey,
   type HarnessTrendSlug,
-} from '@/rankings/paretoEngine';
+} from '../../rankings/paretoEngine';
 import {
   formatMetricValue,
   getCornerCueLabel,
@@ -25,7 +25,7 @@ import {
   TRENDS_LOCALE_OPTIONS,
   TRENDS_LOCALE_STORAGE_KEY,
   type TrendsLocale,
-} from '@/rankings/trendsI18n';
+} from '../../rankings/trendsI18n';
 
 const CATEGORY_COLORS: Record<string, string> = {
   native_runtime: '#ff2d8d',

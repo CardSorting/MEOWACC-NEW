@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Cognition Devin cloud autonomous software engineer adapter.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

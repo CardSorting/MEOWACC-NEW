@@ -6,8 +6,8 @@ import {
   HARNESS_TREND_SLUGS,
   HARNESS_TREND_SPECS,
   type HarnessTrendSlug,
-} from '@/rankings/paretoEngine';
-import { getTrendsDict, type TrendsLocale } from '@/rankings/trendsI18n';
+} from '../../rankings/paretoEngine';
+import { getTrendsDict, type TrendsLocale } from '../../rankings/trendsI18n';
 
 export function HarnessTrendNav({
   active,

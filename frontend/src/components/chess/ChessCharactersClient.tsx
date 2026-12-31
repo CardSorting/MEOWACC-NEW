@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { CHESS_CHARACTER_ROSTER, type ChessCharacterId } from '@/chess/schemas/characters';
+import { CHESS_CHARACTER_ROSTER, type ChessCharacterId } from '../../chess/schemas/characters';
 import { RarityStars } from './ChessEmblems';
 import { ChessWorldShell } from './ChessWorldShell';
 

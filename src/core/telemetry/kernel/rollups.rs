@@ -3,12 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::core::telemetry::error_extractors::{
+    extract_canonical_error_codes, resolve_crash_report,
+};
 use crate::core::telemetry::kernel::dedup_and_overlay::{
     RICH_BILLING, RICH_DIAGNOSTICS, RICH_EXACT_TOKENS, RICH_REASONING, RICH_ROUNDTRIP,
     RICH_SUBPROC, RICH_TOOLS, RICH_TTFT, RICH_WATERFALL,
-};
-use crate::core::telemetry::session_insights::{
-    extract_canonical_error_codes, resolve_crash_report,
 };
 use crate::domain::{
     BillingKind, CrashStage, ErrorCodeSource, ErrorSeverity, PostureKind, PrefixStabilityKind,

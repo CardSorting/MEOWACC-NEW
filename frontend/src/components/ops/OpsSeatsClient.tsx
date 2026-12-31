@@ -1,10 +1,9 @@
 // [LAYER: UI]
 'use client';
 
-import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
-import type { SeatRole } from '@/ops/types';
-import { useOrgOps } from '@/ops/useOrgOps';
+import type { SeatRole } from '../../ops/types';
+import { useOrgOps } from '../../ops/useOrgOps';
 import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 

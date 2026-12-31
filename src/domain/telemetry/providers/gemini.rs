@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Google Gemini provider module (`gemini`).
 
-use crate::domain::telemetry::providers::{
+use crate::domain::telemetry::providers::types::{
     IRankingProviderAdapter, RankingModelDescriptor, RankingProviderTier, RankingWireProtocol,
 };
 use crate::domain::telemetry::types::BillingKind;

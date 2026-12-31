@@ -3,13 +3,13 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useMarketData } from '@/rankings/useMarketData';
+import { Icon } from '../Icon';
+import { useMarketData } from '../../rankings/useMarketData';
 import {
   formatCompactTokens,
   formatLatencyMs,
   formatUsdPrice,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 

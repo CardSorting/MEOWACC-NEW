@@ -3,10 +3,10 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useMarketData } from '@/rankings/useMarketData';
-import type { MarketCategorySummary } from '@/rankings/marketTypes';
-import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+import { Icon } from '../Icon';
+import { useMarketData } from '../../rankings/useMarketData';
+import type { MarketCategorySummary } from '../../rankings/marketTypes';
+import { formatCompactTokens, formatLatencyMs } from '../../rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { HorizontalRankBarChart } from './MarketChartsPrimitives';

@@ -2,9 +2,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '@/components/Icon';
-import { MeowMark } from '@/components/studio/MeowMark';
-import { ARCH_LABEL } from '@/releases/heav3ns-code/release';
+import { Icon } from '../Icon';
+import { MeowMark } from '../studio/MeowMark';
+import { ARCH_LABEL } from '../../releases/heav3ns-code/release';
 import { useReleaseContext } from './ReleaseContext';
 import { clamp, easeOut, useReducedMotion } from './motion';
 

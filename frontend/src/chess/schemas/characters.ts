@@ -1,15 +1,15 @@
-// [LAYER: DOMAIN]
+// [LAYER: UI]
 // Canonical `meowacc.chess.roster/v1` schema for the Order of Six Nekomimi Chess Strategists.
 // Every engine metric mirrors the exact compiled offline search parameters in `MeowChessAI.swift`
 // and canonical character profiles in `CompanionModels.swift`.
 
-export const CHESS_ROSTER_SCHEMA = 'meowacc.chess.roster/v1' as const;
+const CHESS_ROSTER_SCHEMA = 'meowacc.chess.roster/v1' as const;
 
 export type ChessCharacterId = 'kuroha' | 'haku' | 'sora' | 'yoru' | 'mikan' | 'nori';
 
-export type ChessPieceAffinity = 'Queen' | 'Knight' | 'Bishop' | 'Rook' | 'Pawn' | 'King';
+type ChessPieceAffinity = 'Queen' | 'Knight' | 'Bishop' | 'Rook' | 'Pawn' | 'King';
 
-export interface ChessCharacterEngineSpec {
+interface ChessCharacterEngineSpec {
   readonly tierNumber: number;
   readonly estimatedOfflineStrength: number;
   readonly searchDepth: number;
@@ -20,7 +20,7 @@ export interface ChessCharacterEngineSpec {
   readonly randomnessBandCp: number;
 }
 
-export interface ChessCharacterWardrobe {
+interface ChessCharacterWardrobe {
   readonly hairstyle: string;
   readonly earAccessory: string;
   readonly outfitCollection: string;

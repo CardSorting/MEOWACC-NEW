@@ -1,7 +1,7 @@
 // [LAYER: UI]
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { ChessLeaderboardClient } from '@/components/chess/ChessLeaderboardClient';
+import { ChessSuspenseFrame } from '../../../src/components/studio/StudioPageFrame';
+import { ChessLeaderboardClient } from '../../../src/components/chess/ChessLeaderboardClient';
 
 export const metadata: Metadata = {
   title: 'Hall of Ranks — MEOW/ACC Pooled Chess ELO Leaderboard',
@@ -12,8 +12,8 @@ export const metadata: Metadata = {
 
 export default function ChessLeaderboardPage() {
   return (
-    <Suspense fallback={<div className="cw-realm" />}>
+    <ChessSuspenseFrame>
       <ChessLeaderboardClient />
-    </Suspense>
+    </ChessSuspenseFrame>
   );
 }

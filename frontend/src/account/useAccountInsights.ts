@@ -8,7 +8,7 @@ import type {
   ErrorResolutionStatus,
 } from './insightsTypes';
 
-export interface UseAccountInsightsOptions {
+interface UseAccountInsightsOptions {
   enabled: boolean;
   days: number;
   scope: 'personal' | 'workspace';

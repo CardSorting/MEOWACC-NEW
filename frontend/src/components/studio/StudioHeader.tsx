@@ -8,10 +8,10 @@ import {
   AUTH_SESSION_EVENT,
   fetchAuthSessionSnapshot,
   notifyAuthSessionChanged,
-} from '@/auth/useAuthSession';
-import type { AuthSessionState } from '@/auth/types';
-import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
-import { CommandPalette } from '@/components/ops/CommandPalette';
+} from '../../auth/useAuthSession';
+import type { AuthSessionState } from '../../auth/types';
+import { sanitizeAuthReturnTo } from '../auth/GoogleSignInButton';
+import { CommandPalette } from '../ops/CommandPalette';
 import { MeowMark } from './MeowMark';
 
 export type StudioHeaderCurrent =

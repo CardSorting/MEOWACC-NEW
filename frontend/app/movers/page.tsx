@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { MoversClient } from '@/components/rankings/MoversClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { MoversClient } from '../../src/components/rankings/MoversClient';
 import '../rankings/rankings-shell.css';
 import '../rankings/tokenomics-market.css';
 
@@ -15,10 +14,8 @@ export const metadata: Metadata = {
 
 export default function MoversPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="rankings" />
+    <StudioPageFrame current="rankings">
       <MoversClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

@@ -1,5 +1,6 @@
+// [LAYER: UI]
 import type { Metadata, Viewport } from 'next';
-import { RouteProgressBar } from '@/components/studio/RouteProgressBar';
+import { RouteProgressBar } from '../src/components/studio/RouteProgressBar';
 import './globals.css';
 
 const SITE_TITLE = 'MEOW/ACC — AI Model Tokenomics & Coding Intelligence';

@@ -3,10 +3,10 @@
 
 import { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { CanonicalModelAsset, MarketChartPoint } from '@/rankings/marketTypes';
-import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+import type { CanonicalModelAsset, MarketChartPoint } from '../../rankings/marketTypes';
+import { formatCompactTokens, formatLatencyMs } from '../../rankings/tokenomics';
 
-export interface DonutSlice {
+interface DonutSlice {
   id: string;
   label: string;
   sublabel?: string;
@@ -586,7 +586,7 @@ export function EfficiencyScatterChart({
   );
 }
 
-export interface RankedBarItem {
+interface RankedBarItem {
   id: string;
   label: string;
   sublabel?: string;

@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Anthropic Claude Desktop MCP client adapter.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

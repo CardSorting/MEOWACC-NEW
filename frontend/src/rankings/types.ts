@@ -42,7 +42,7 @@ export interface EntitlementInfo {
   redacted_fields: string[];
 }
 export type ConfidenceTier = 'preliminary' | 'emerging' | 'established';
-export type PredictabilityGrade = 'steady' | 'spiky' | 'volatile';
+type PredictabilityGrade = 'steady' | 'spiky' | 'volatile';
 export type BottleneckKind =
   | 'llm_wait'
   | 'tool_exec'
@@ -173,7 +173,7 @@ export interface TurnStorySnapshot {
   billing_kind: 'metered' | 'local_no_bill' | 'subscription' | 'unknown';
 }
 
-export interface D1PersistenceStats {
+interface D1PersistenceStats {
   durability_mode: string;
   state_version: number;
   authoritative_seq: number;
@@ -214,7 +214,7 @@ export interface StorageCodecTelemetry {
   d1_persistence?: D1PersistenceStats | null;
 }
 
-export interface TelemetrySummary {
+interface TelemetrySummary {
   schema: string;
   total_turns: number;
   completed_turns: number;
@@ -243,7 +243,7 @@ export interface TelemetrySummary {
   storage: StorageCodecTelemetry;
 }
 
-export interface HeroStoriesResponse {
+interface HeroStoriesResponse {
   schema: string;
   source: 'live' | 'empty' | 'synthetic';
   total_turns_observed: number;
@@ -295,7 +295,7 @@ export interface TelemetryTrendsResponse {
   locked_movers_count?: number;
 }
 
-export type TrendDirection = 'rising' | 'steady' | 'cooling';
+type TrendDirection = 'rising' | 'steady' | 'cooling';
 export type EfficiencyQuadrant =
   | 'efficiency_leader'
   | 'premium_performer'

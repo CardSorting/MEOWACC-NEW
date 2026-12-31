@@ -1,8 +1,9 @@
+// [LAYER: UI]
 'use client';
 
 import { createContext, useContext, type ReactNode } from 'react';
-import type { Arch, ReleaseInfo } from '@/releases/heav3ns-code/release';
-import { useDetectedArch, useRelease } from '@/releases/heav3ns-code/useRelease';
+import type { Arch, ReleaseInfo } from '../../releases/heav3ns-code/release';
+import { useDetectedArch, useRelease } from '../../releases/heav3ns-code/useRelease';
 
 interface Ctx { arch: Arch; setArch: (a: Arch) => void; release: ReleaseInfo }
 const ReleaseContext = createContext<Ctx | null>(null);

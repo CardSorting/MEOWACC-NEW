@@ -13,12 +13,12 @@ use uuid::Uuid;
 use crate::core::chess::ChessArenaService;
 use crate::core::creditwatch::CreditWatchService;
 use crate::core::sovereign_bucket_service::SovereignBucketService;
-use crate::core::telemetry_kernel::{DeduplicationRing, TelemetryKernel, TelemetryKernelConfig};
+use crate::core::telemetry::kernel::{DeduplicationRing, TelemetryKernel, TelemetryKernelConfig};
 use crate::domain::{
-    Arch, CatalogEntry, DataTier, DeviceBindingManifest, HealthSnapshot, IObjectStore,
-    IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, RateLimitDecision,
-    ReleaseAuditEvent, ReleaseManifestRecord, ReleaseStatus, StudioError, VerificationRequest,
-    VerificationResult,
+    Arch, CatalogEntry, DataTier, DeviceBindingManifest, HealthSnapshot, Heav3nsSyncReport,
+    IHeav3nsReceiptSyncer, IObjectStore, IRateLimitCoordinator, IReleaseLedger,
+    IUpstreamReleaseClient, RateLimitDecision, ReleaseAuditEvent, ReleaseManifestRecord,
+    ReleaseStatus, StudioError, VerificationRequest, VerificationResult,
 };
 use crate::plumbing::{constant_time_eq, sha256_hex, SharedState, StripedLocks};
 
@@ -43,6 +43,7 @@ pub struct StudioService {
     creditwatch: CreditWatchService,
     chess: ChessArenaService,
     sovereign_bucket: SovereignBucketService,
+    heav3ns_syncer: Option<Arc<dyn IHeav3nsReceiptSyncer>>,
     ui_dist_dir: Option<PathBuf>,
     manifest_ttl: Duration,
     pro_desk_key: Option<String>,
@@ -101,6 +102,7 @@ impl StudioService {
             creditwatch,
             chess,
             sovereign_bucket,
+            heav3ns_syncer: None,
             ui_dist_dir: None,
             manifest_ttl: Duration::from_secs(DEFAULT_MANIFEST_TTL_SECS),
             pro_desk_key,
@@ -139,6 +141,18 @@ impl StudioService {
 
     pub fn sovereign_bucket(&self) -> &SovereignBucketService {
         &self.sovereign_bucket
+    }
+
+    pub fn with_heav3ns_syncer(mut self, syncer: Arc<dyn IHeav3nsReceiptSyncer>) -> Self {
+        self.heav3ns_syncer = Some(syncer);
+        self
+    }
+
+    pub fn sync_heav3ns_receipts(&self) -> Result<Option<Heav3nsSyncReport>, StudioError> {
+        let Some(syncer) = &self.heav3ns_syncer else {
+            return Ok(None);
+        };
+        syncer.sync_default_workspaces()
     }
 
     /// Configures an explicit backend/admin-only secret (used in tests and isolated admin mode).

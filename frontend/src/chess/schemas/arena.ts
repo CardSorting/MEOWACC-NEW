@@ -1,11 +1,11 @@
-// [LAYER: DOMAIN]
+// [LAYER: UI]
 // Canonical `meowacc.chess/v1` runtime schemas, pool descriptors, league tiers, and parsers.
 
 export const CHESS_ARENA_SCHEMA = 'meowacc.chess/v1' as const;
 
 export type ChessPoolId = 'bullet' | 'blitz' | 'rapid';
 
-export interface ChessPoolSpec {
+interface ChessPoolSpec {
   readonly id: ChessPoolId;
   readonly label: string;
   readonly controlsLabel: string;
@@ -15,7 +15,7 @@ export interface ChessPoolSpec {
   readonly controls: ReadonlyArray<{ id: string; label: string; initialSecs: number; incrementSecs: number }>;
 }
 
-export interface ChessPoolSummary {
+interface ChessPoolSummary {
   pool: ChessPoolId;
   label: string;
   queued_players: number;
@@ -47,14 +47,14 @@ export interface ChessLeaderboardEntry {
   last_match_at_ms?: number | null;
 }
 
-export interface ChessMoveRecord {
+interface ChessMoveRecord {
   ply?: number;
   uci?: string;
   san: string;
   played_by?: 'white' | 'black';
 }
 
-export interface ChessRecentMatch {
+interface ChessRecentMatch {
   match_id: string;
   pool: ChessPoolId;
   time_control_id?: string;
@@ -179,19 +179,15 @@ export function formatTerminationLabel(raw: string | null | undefined): string {
     .join(' ');
 }
 
+const OUTCOME_TOKEN_MAP: Record<string, string> = {
+  white_win: '1–0',
+  black_win: '0–1',
+  draw: '½–½',
+  aborted: 'Aborted',
+};
+
 export function formatOutcomeToken(outcome: string | null | undefined): string {
-  switch (outcome) {
-    case 'white_win':
-      return '1–0';
-    case 'black_win':
-      return '0–1';
-    case 'draw':
-      return '½–½';
-    case 'aborted':
-      return 'Aborted';
-    default:
-      return '*';
-  }
+  return (outcome && OUTCOME_TOKEN_MAP[outcome]) || '*';
 }
 
 export function parseArenaOverview(raw: unknown): ChessArenaOverviewPayload {

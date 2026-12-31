@@ -59,17 +59,17 @@ export function resolveBrowserTrendsLocale(): TrendsLocale {
   return 'en';
 }
 
-export function getLocaleBcp47(locale: TrendsLocale): string {
+function getLocaleBcp47(locale: TrendsLocale): string {
   return TRENDS_LOCALE_OPTIONS.find((l) => l.code === locale)?.bcp47 ?? 'en-US';
 }
 
-export interface MetricCopy {
+interface MetricCopy {
   label: string;
   shortLabel: string;
   description: string;
 }
 
-export interface TrendPageCopy {
+interface TrendPageCopy {
   title: string;
   shortTitle: string;
   tagline: string;
@@ -77,7 +77,7 @@ export interface TrendPageCopy {
   whatItProves: string;
 }
 
-export interface TrendsDictionary {
+interface TrendsDictionary {
   hubTitle: string;
   hubSubtitle: string;
   allTrendsNav: string;
@@ -825,7 +825,7 @@ const FR_DICT: TrendsDictionary = {
   },
 };
 
-export const TRENDS_DICTIONARIES: Record<TrendsLocale, TrendsDictionary> = {
+const TRENDS_DICTIONARIES: Record<TrendsLocale, TrendsDictionary> = {
   en: EN_DICT,
   es: ES_DICT,
   ja: JA_DICT,

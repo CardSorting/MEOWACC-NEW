@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { McpAuthorizeClient } from '@/components/auth/McpAuthorizeClient';
+import { StudioPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { McpAuthorizeClient } from '../../../src/components/auth/McpAuthorizeClient';
 import '../auth.css';
 
 export const metadata: Metadata = {
@@ -13,12 +12,8 @@ export const metadata: Metadata = {
 
 export default function AuthMcpPage() {
   return (
-    <div className="auth-shell">
-      <StudioHeader tone="blush" current="auth" />
-      <main id="main" className="auth-main">
-        <McpAuthorizeClient />
-      </main>
-      <StudioFooter />
-    </div>
+    <StudioPageFrame preset="auth">
+      <McpAuthorizeClient />
+    </StudioPageFrame>
   );
 }

@@ -2,21 +2,17 @@
 'use client';
 
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
+import { Icon } from '../Icon';
 import {
   useMarketData,
   useMarketSnapshotsAudit,
-} from '@/rankings/useMarketData';
-import { formatCompactTokens } from '@/rankings/tokenomics';
+} from '../../rankings/useMarketData';
+import { formatCompactTokens } from '../../rankings/tokenomics';
+import { formatUtcTimestampShort } from '../../lib/uiFormatters';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 
-function fmtUtc(ms: number | null | undefined): string {
-  if (!ms) return '—';
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
-}
+const fmtUtc = (ms: number | null | undefined): string => formatUtcTimestampShort(ms, true);
 
 export function SnapshotsHistoryClient() {
   const { data, hasLiveData } = useMarketData('all');

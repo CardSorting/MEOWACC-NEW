@@ -21,7 +21,7 @@ const TAG_ARRAY = 7;
 const TAG_OBJECT = 8;
 const TAG_STR_REF = 9;
 
-export interface GlxbDecodedShard<T> {
+interface GlxbDecodedShard<T> {
   version: number;
   encoding: number;
   compressed: boolean;
@@ -133,22 +133,8 @@ function decodeInternedRecordsBody<T>(body: Uint8Array): T[] {
   return out;
 }
 
-/** Deterministic 64-bit FNV-1a shard assignment matching Rust `shard_index_for_id` verbatim. */
-export function fnv1aShardIndex(id: string, numShards: number): number {
-  const shards = BigInt(Math.max(1, numShards));
-  const bytes = new TextEncoder().encode(id);
-  let hash = 0xcbf29ce484222325n;
-  const prime = 0x100000001b3n;
-  const mask64 = 0xffffffffffffffffn;
-  for (let i = 0; i < bytes.length; i += 1) {
-    hash ^= BigInt(bytes[i]);
-    hash = (hash * prime) & mask64;
-  }
-  return Number(hash % shards);
-}
-
 /** Computes lowercase hex SHA-256 when SubtleCrypto is available (secure contexts / Node 20+). */
-export async function sha256HexBytes(bytes: Uint8Array): Promise<string | null> {
+async function sha256HexBytes(bytes: Uint8Array): Promise<string | null> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return null;
   const copy = new Uint8Array(bytes.byteLength);

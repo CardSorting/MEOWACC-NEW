@@ -2,8 +2,8 @@
 'use client';
 
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useOrgOps } from '@/ops/useOrgOps';
+import { Icon } from '../Icon';
+import { useOrgOps } from '../../ops/useOrgOps';
 import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 

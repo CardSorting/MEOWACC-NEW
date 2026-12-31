@@ -5,7 +5,8 @@
 //! and untruthful billing numbers are rejected before entering buffers, streams, or shards.
 
 use crate::domain::errors::StudioError;
-use crate::domain::telemetry::harnesses::is_placeholder_harness;
+use crate::domain::telemetry::harnesses::factory::is_placeholder_harness;
+pub use crate::domain::telemetry::providers::types::is_placeholder_provider_or_model;
 use crate::domain::telemetry::session_insights::{
     SessionDiagnosticsTelemetry, MAX_ERROR_CODES_PER_EVENT, MAX_SESSION_REPORTED_DURATION_MS,
     MAX_SINGLE_EVENT_DURATION_MS,
@@ -43,37 +44,6 @@ const FORBIDDEN_PATH_PATTERNS: &[&str] = &[
     "d:\\",
     "\\\\",
 ];
-
-const FORBIDDEN_PLACEHOLDER_PROVIDERS: &[&str] = &[
-    "synthetic-lab",
-    "scripted",
-    "test",
-    "mock",
-    "demo",
-    "placeholder",
-];
-
-const FORBIDDEN_PLACEHOLDER_MODEL_PREFIXES: &[&str] = &[
-    "token-mill",
-    "prefix-drifter",
-    "flight-test-",
-    "dummy-",
-    "fake-",
-];
-
-pub fn is_placeholder_provider_or_model(provider: &str, model: &str) -> bool {
-    let p = provider.trim().to_ascii_lowercase();
-    let m = model.trim().to_ascii_lowercase();
-    if FORBIDDEN_PLACEHOLDER_PROVIDERS.contains(&p.as_str()) {
-        return true;
-    }
-    if m.is_empty() || m == "test" || m == "m" || m == "mock" {
-        return true;
-    }
-    FORBIDDEN_PLACEHOLDER_MODEL_PREFIXES
-        .iter()
-        .any(|prefix| m.starts_with(prefix))
-}
 
 fn validate_structural_token(field: &str, value: &str, required: bool) -> Result<(), StudioError> {
     let trimmed = value.trim();

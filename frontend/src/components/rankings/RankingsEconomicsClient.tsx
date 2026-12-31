@@ -2,8 +2,8 @@
 'use client';
 
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useCuratedEconomics } from '@/rankings/useCuratedRankings';
+import { Icon } from '../Icon';
+import { useCuratedEconomics } from '../../rankings/useCuratedRankings';
 import { RankingsShell } from './RankingsShell';
 import { OrgCostAnalyzer } from './OrgCostAnalyzer';
 

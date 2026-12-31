@@ -1,11 +1,11 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { Icon } from '@/components/Icon';
-import { HOME_FAQ_JSONLD } from '@/components/studio/homeFaqData';
-import { CATALOG } from '@/releases/catalog';
+import { StudioHeader } from '../../src/components/studio/StudioHeader';
+import { StudioFooter } from '../../src/components/studio/StudioFooter';
+import { Icon } from '../../src/components/Icon';
+import { HOME_FAQ_JSONLD } from '../../src/components/studio/homeFaqData';
+import { CATALOG } from '../../src/releases/catalog';
 import '../home.css';
 
 export const metadata: Metadata = {

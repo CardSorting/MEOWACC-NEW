@@ -6,7 +6,7 @@ import type { CanonicalModelAsset } from './marketTypes';
 
 export type AlertRuleKind = 'ship_below' | 'p50_above' | 'cache_below' | 'velocity_above';
 
-export interface MarketAlertRule {
+interface MarketAlertRule {
   id: string;
   slug: string;
   displayName: string;
@@ -15,7 +15,7 @@ export interface MarketAlertRule {
   createdAtMs: number;
 }
 
-export interface EvaluatedAlert extends MarketAlertRule {
+interface EvaluatedAlert extends MarketAlertRule {
   triggered: boolean;
   currentValue: number | null;
   summary: string;
@@ -35,7 +35,7 @@ function readStoredAlerts(): MarketAlertRule[] {
   }
 }
 
-export function describeAlertRule(kind: AlertRuleKind, threshold: number): string {
+function describeAlertRule(kind: AlertRuleKind, threshold: number): string {
   switch (kind) {
     case 'ship_below':
       return `Verified Ship % < ${threshold}%`;

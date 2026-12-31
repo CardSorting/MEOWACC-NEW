@@ -2,7 +2,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { ModelRankingEntry } from '@/rankings/types';
+import type { ModelRankingEntry } from '../../rankings/types';
 
 function projectWorkday(row: ModelRankingEntry, turnsPerDay: number) {
   const scale = turnsPerDay / Math.max(row.workday_40_turns.turns_per_day, 1);

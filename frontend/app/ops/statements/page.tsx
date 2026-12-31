@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { OpsStatementsClient } from '@/components/ops/OpsStatementsClient';
+import { StudioPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { OpsStatementsClient } from '../../../src/components/ops/OpsStatementsClient';
 import '../ops.css';
 import '../ops-shell.css';
 
@@ -14,10 +13,8 @@ export const metadata: Metadata = {
 
 export default function OpsStatementsPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="ops" />
+    <StudioPageFrame current="ops">
       <OpsStatementsClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

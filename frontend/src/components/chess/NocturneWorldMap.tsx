@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import type { ChessArenaOverviewPayload } from '@/chess/schemas/arena';
+import type { ChessArenaOverviewPayload } from '../../chess/schemas/arena';
 import { AstralStarIcon } from './ChessEmblems';
 
 interface WorldNodeSpec {

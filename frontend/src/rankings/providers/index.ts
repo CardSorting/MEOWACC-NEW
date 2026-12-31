@@ -1,7 +1,7 @@
 // [LAYER: UI]
 export { AnthropicRankingModule } from './anthropic';
 export { DeepSeekRankingModule } from './deepseek';
-export { createEcosystemRankingModules, EcosystemRankingModule } from './ecosystem';
+export { createEcosystemRankingModules } from './ecosystem';
 export { GeminiRankingModule } from './gemini';
 export {
   CerebrasRankingModule,
@@ -15,8 +15,6 @@ export { MistralRankingModule } from './mistral';
 export { OpenAiCodexRankingModule, OpenAiRankingModule } from './openai';
 export { XaiRankingModule } from './xai';
 export type {
-  RankingModelGuide,
-  RankingProviderAccent,
   RankingProviderDirectoryEntry,
   RankingProviderGroup,
   RankingProviderGuide,

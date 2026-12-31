@@ -2,8 +2,8 @@
 'use client';
 
 import Link from 'next/link';
-import type { WorkspaceSummary } from '@/auth/types';
-import type { AccountingPeriod, QuarterlyOpsStatement } from '@/ops/types';
+import type { WorkspaceSummary } from '../../auth/types';
+import type { AccountingPeriod, QuarterlyOpsStatement } from '../../ops/types';
 import { CommandPalette } from './CommandPalette';
 
 export type OpsSection =

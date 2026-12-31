@@ -3,8 +3,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import type { MarketShareSnapshot, TurnKindFilter } from '@/rankings/curatedTypes';
-import { rankingProviderFactory } from '@/rankings/factory';
+import type { MarketShareSnapshot, TurnKindFilter } from '../../rankings/curatedTypes';
+import { rankingProviderFactory } from '../../rankings/factory';
+import { formatCompactTokenCount } from '../../lib/uiFormatters';
 
 type ShareMode = 'verified_ship' | 'raw_tokens';
 
@@ -12,11 +13,8 @@ function fmtSec(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 }
 
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
-  return String(n);
-}
+const fmtTokens = (n: number): string =>
+  formatCompactTokenCount(n, { millionDecimals: 2, thousandDecimals: 0, plainZero: false });
 
 interface MarketShareBoardProps {
   marketShare: MarketShareSnapshot;

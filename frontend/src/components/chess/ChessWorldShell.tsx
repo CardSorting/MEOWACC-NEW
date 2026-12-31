@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { AstralStarIcon } from './ChessEmblems';
 
-export type ChessRealmSection = 'sanctuary' | 'leaderboard' | 'characters' | 'matches' | 'codex';
+type ChessRealmSection = 'sanctuary' | 'leaderboard' | 'characters' | 'matches' | 'codex';
 
 const REALM_TABS: ReadonlyArray<{ id: ChessRealmSection; href: string; label: string }> = [
   { id: 'sanctuary', href: '/chess', label: 'Sanctuary' },

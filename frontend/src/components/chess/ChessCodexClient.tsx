@@ -2,14 +2,14 @@
 'use client';
 
 import Link from 'next/link';
-import { CHESS_ARENA_SCHEMA, CHESS_LEAGUE_TIERS } from '@/chess/schemas/arena';
+import { CHESS_ARENA_SCHEMA, CHESS_LEAGUE_TIERS } from '../../chess/schemas/arena';
 import {
   CHESS_API_ENDPOINTS,
   CHESS_RULES_SCHEMA,
   FIDE_AND_ENGINE_GUARANTEES,
   GLICKO2_CONSTANTS,
   MATCHMAKING_WINDOW_STEPS,
-} from '@/chess/schemas/rules';
+} from '../../chess/schemas/rules';
 import { ShieldCheckIcon } from './ChessEmblems';
 import { ChessWorldShell } from './ChessWorldShell';
 

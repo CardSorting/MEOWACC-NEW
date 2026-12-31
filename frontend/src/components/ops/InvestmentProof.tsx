@@ -2,8 +2,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { readCachedAccountSettings } from '@/auth/useAuthSession';
-import type { QuarterlyOpsStatement } from '@/ops/types';
+import { readCachedAccountSettings } from '../../auth/useAuthSession';
+import type { QuarterlyOpsStatement } from '../../ops/types';
 
 type BillPart = 'productive' | 'waste' | 'local';
 

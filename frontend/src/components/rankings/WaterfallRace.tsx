@@ -2,9 +2,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Icon } from '@/components/Icon';
-import { rankingProviderFactory } from '@/rankings/factory';
-import type { DataSourceMode, TurnStorySnapshot } from '@/rankings/types';
+import { Icon } from '../Icon';
+import { rankingProviderFactory } from '../../rankings/factory';
+import type { DataSourceMode, TurnStorySnapshot } from '../../rankings/types';
 
 function fmtSec(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;

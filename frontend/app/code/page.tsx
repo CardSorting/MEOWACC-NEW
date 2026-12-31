@@ -1,18 +1,18 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { ReleaseProvider } from '@/components/code/ReleaseContext';
-import { CodeHero } from '@/components/code/CodeHero';
-import { Film } from '@/components/code/Film';
-import { ProductTheater } from '@/components/code/ProductTheater';
-import { Checkpoints } from '@/components/code/Checkpoints';
-import { Pods } from '@/components/code/Pods';
-import { Inspect } from '@/components/code/Inspect';
-import { ColorCuts } from '@/components/code/ColorCuts';
-import { NativeStack } from '@/components/code/NativeStack';
-import { ClassicVsNative } from '@/components/code/ClassicVsNative';
-import { CloseAndInstall } from '@/components/code/CloseAndInstall';
+import { StudioHeader } from '../../src/components/studio/StudioHeader';
+import { StudioFooter } from '../../src/components/studio/StudioFooter';
+import { ReleaseProvider } from '../../src/components/code/ReleaseContext';
+import { CodeHero } from '../../src/components/code/CodeHero';
+import { Film } from '../../src/components/code/Film';
+import { ProductTheater } from '../../src/components/code/ProductTheater';
+import { Checkpoints } from '../../src/components/code/Checkpoints';
+import { Pods } from '../../src/components/code/Pods';
+import { Inspect } from '../../src/components/code/Inspect';
+import { ColorCuts } from '../../src/components/code/ColorCuts';
+import { NativeStack } from '../../src/components/code/NativeStack';
+import { ClassicVsNative } from '../../src/components/code/ClassicVsNative';
+import { CloseAndInstall } from '../../src/components/code/CloseAndInstall';
 import './code.css';
 
 const CODE_TITLE = 'MEOWACC — Your Accelerated Nekomimi Coding Cockpit';

@@ -1,29 +1,29 @@
-// [LAYER: DOMAIN]
+// [LAYER: UI]
 // Canonical `meowacc.chess.rules/v1` specification: Glicko-2 constants, expanding matchmaking
 // windows, server-authoritative FIDE adjudication guarantees, and formal invariants I1–I4.
 
 export const CHESS_RULES_SCHEMA = 'meowacc.chess.rules/v1' as const;
 
-export interface Glicko2ConstantRow {
+interface Glicko2ConstantRow {
   readonly symbol: string;
   readonly name: string;
   readonly value: string;
   readonly role: string;
 }
 
-export interface MatchmakingWindowStep {
+interface MatchmakingWindowStep {
   readonly waitRange: string;
   readonly spread: string;
   readonly behavior: string;
 }
 
-export interface FideGuaranteeItem {
+interface FideGuaranteeItem {
   readonly code: string;
   readonly title: string;
   readonly specification: string;
 }
 
-export interface ChessApiEndpointRow {
+interface ChessApiEndpointRow {
   readonly method: 'GET' | 'POST';
   readonly path: string;
   readonly auth: 'Public (Edge ETag)' | 'Bearer Session';

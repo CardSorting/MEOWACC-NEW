@@ -3,10 +3,10 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
-import type { MarketSnapshotResponse } from '@/rankings/marketTypes';
-import { formatCompactTokens, formatLatencyMs, formatUsdPrice } from '@/rankings/tokenomics';
-import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
-import { gradeCharacterForRating } from '@/creditwatch/pedagogy';
+import type { MarketSnapshotResponse } from '../../rankings/marketTypes';
+import { formatCompactTokens, formatLatencyMs, formatUsdPrice } from '../../rankings/tokenomics';
+import { useCreditWatchData } from '../../creditwatch/useCreditWatchData';
+import { gradeCharacterForRating } from '../../creditwatch/pedagogy';
 
 type FloorSpeed = 'calm' | 'floor' | 'frenzy';
 type FloorChannel = 'all' | 'models' | 'credit' | 'wire';

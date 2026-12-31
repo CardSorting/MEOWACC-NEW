@@ -12,7 +12,7 @@ import {
   formatDurationPlain,
   formatTokensPlain,
   formatUsdPlain,
-} from '@/account/insightsTypes';
+} from '../../account/insightsTypes';
 
 const LENS_META: Record<
   HeatmapMetricLens,

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::core::telemetry::kernel::TelemetryKernel;
-use crate::core::telemetry::market::{select_adaptive_chart_series, BucketAccum};
+use crate::core::telemetry::market::helpers::{select_adaptive_chart_series, BucketAccum};
 use crate::domain::{
     canonical_model_display_name, canonical_model_slug, derive_model_ticker,
     global_ranking_harness_factory, BillingKind, ContextLengthBucket, HarnessContextBucketSummary,

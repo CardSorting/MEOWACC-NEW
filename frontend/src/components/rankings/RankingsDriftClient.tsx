@@ -2,7 +2,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCuratedDrift } from '@/rankings/useCuratedRankings';
+import { useCuratedDrift } from '../../rankings/useCuratedRankings';
 import { RankingsShell } from './RankingsShell';
 import { VelocityChronicle } from './VelocityChronicle';
 

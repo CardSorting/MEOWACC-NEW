@@ -1,5 +1,6 @@
 // [LAYER: UI]
 import { AI_IDE_HARNESS_MODULES } from './ai-ides';
+import { lookupWithFallback } from '../../lib/uiFormatters';
 import { CLI_AGENT_HARNESS_MODULES } from './cli-agents';
 import { CLOUD_CUSTOM_HARNESS_MODULES } from './cloud-custom';
 import { IDE_EXTENSION_HARNESS_MODULES } from './ide-extensions';
@@ -60,8 +61,7 @@ export class RankingHarnessFactory {
   }
 
   getGuide(raw: string): RankingHarnessGuide {
-    const id = this.normalizeId(raw);
-    return this.guides.get(id) ?? this.guides.get('custom-mcp')!;
+    return lookupWithFallback(this.guides, this.normalizeId(raw), 'custom-mcp');
   }
 
   catalogGuides(): RankingHarnessGuide[] {

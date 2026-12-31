@@ -7,7 +7,7 @@
 
 import type { RankingHarnessGuide } from './types';
 
-export type HarnessClassificationSource =
+type HarnessClassificationSource =
   | 'explicit_arg'
   | 'explicit_header'
   | 'extension_id'
@@ -19,7 +19,7 @@ export type HarnessClassificationSource =
   | 'runtime_tool_fingerprint'
   | 'fallback';
 
-export interface HarnessClassificationPreview {
+interface HarnessClassificationPreview {
   harnessId: string;
   harnessVersion: string;
   source: HarnessClassificationSource;
@@ -44,7 +44,7 @@ const GENERIC_TOKENS = new Set([
   'llm',
 ]);
 
-export function extractSemverToken(raw: string): string {
+function extractSemverToken(raw: string): string {
   for (const part of raw.split(/[\s();]+/)) {
     const candidate = part.includes('/') ? part.split('/').pop() ?? '' : part;
     const trimmed = candidate.replace(/^v/i, '').trim();

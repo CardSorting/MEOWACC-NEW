@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Aider Git-native terminal AI pair programmer adapter.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { ProviderExchangesClient } from '@/components/rankings/ProviderExchangesClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { ProviderExchangesClient } from '../../src/components/rankings/ProviderExchangesClient';
 import '../rankings/rankings.css';
 import '../rankings/tokenomics-market.css';
 import '../creditwatch/creditwatch.css';
@@ -16,10 +15,8 @@ export const metadata: Metadata = {
 
 export default function ProvidersPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="providers" />
+    <StudioPageFrame current="providers">
       <ProviderExchangesClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

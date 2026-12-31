@@ -2,7 +2,7 @@
 'use client';
 
 import { useId } from 'react';
-import type { VelocitySentimentGauge } from '@/rankings/tokenomics';
+import type { VelocitySentimentGauge } from '../../rankings/tokenomics';
 
 export function StarIcon({ filled }: { filled: boolean }) {
   return (

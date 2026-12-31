@@ -3,7 +3,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AccountingPeriod } from '@/ops/types';
+import type { AccountingPeriod } from '../../ops/types';
 
 type PaletteGroup =
   | 'Quick Switch'

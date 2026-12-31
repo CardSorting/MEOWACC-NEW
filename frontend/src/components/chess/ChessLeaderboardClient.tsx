@@ -11,8 +11,8 @@ import {
   type ChessArenaOverviewPayload,
   type ChessLeaderboardEntry,
   type ChessPoolId,
-} from '@/chess/schemas/arena';
-import { fetchArenaOverview, fetchPoolLeaderboard } from '@/chess/api/arenaClient';
+} from '../../chess/schemas/arena';
+import { fetchArenaOverview, fetchPoolLeaderboard } from '../../chess/api/arenaClient';
 import { CrownEmblem, PoolTempoIcon } from './ChessEmblems';
 import { ChessWorldShell } from './ChessWorldShell';
 

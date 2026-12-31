@@ -1,6 +1,6 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { ChessCodexClient } from '@/components/chess/ChessCodexClient';
+import { ChessCodexClient } from '../../../src/components/chess/ChessCodexClient';
 
 export const metadata: Metadata = {
   title: 'Astral Codex — Glicko-2, Matchmaking & FIDE Laws | MEOW/ACC Chess',

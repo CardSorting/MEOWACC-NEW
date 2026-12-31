@@ -19,9 +19,9 @@ pub use self::chess::*;
 pub use self::creditwatch::*;
 pub use self::errors::StudioError;
 pub use self::interfaces::{
-    D1GlxbShardCatalogRecord, D1ParityReport, D1PersistenceStats, D1TableParityRow, IObjectStore,
-    IRateLimitCoordinator, IReleaseLedger, IUpstreamReleaseClient, ObjectCacheStats,
-    ReleaseBoxFuture,
+    D1GlxbShardCatalogRecord, D1ParityReport, D1PersistenceStats, D1TableParityRow,
+    Heav3nsSyncReport, IHeav3nsReceiptSyncer, IObjectStore, IRateLimitCoordinator, IReleaseLedger,
+    IUpstreamReleaseClient, ObjectCacheStats, ReleaseBoxFuture,
 };
 pub use self::orgs::*;
 pub use self::sovereign_bucket::*;

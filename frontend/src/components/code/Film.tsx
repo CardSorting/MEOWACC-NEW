@@ -2,7 +2,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '@/components/Icon';
+import { Icon } from '../Icon';
 
 interface Chapter {
   id: string;

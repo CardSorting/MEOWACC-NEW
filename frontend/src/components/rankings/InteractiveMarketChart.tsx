@@ -2,10 +2,10 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import type { MarketChartPoint } from '@/rankings/marketTypes';
-import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+import type { MarketChartPoint } from '../../rankings/marketTypes';
+import { formatCompactTokens, formatLatencyMs } from '../../rankings/tokenomics';
 
-export type ChartMetricKey = 'velocity' | 'verified_cap' | 'cache' | 'latency';
+type ChartMetricKey = 'velocity' | 'verified_cap' | 'cache' | 'latency';
 
 const METRICS: Array<{ id: ChartMetricKey; label: string; color: string }> = [
   { id: 'velocity', label: 'Velocity', color: '#30d158' },

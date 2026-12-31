@@ -2,6 +2,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { writeBrowserJsonStorage } from '../lib/uiFormatters';
 import {
   AccountSettings,
   AuthSessionState,
@@ -54,14 +55,8 @@ export async function fetchAuthSessionSnapshot(): Promise<Partial<AuthSessionSta
   return pending;
 }
 
-export function syncAccountSettingsToLocal(settings: AccountSettings) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // ignore storage errors
-  }
-}
+const syncAccountSettingsToLocal = (settings: AccountSettings) =>
+  writeBrowserJsonStorage('local', SETTINGS_STORAGE_KEY, settings);
 
 export function readCachedAccountSettings(): AccountSettings {
   if (typeof window === 'undefined') return DEFAULT_ACCOUNT_SETTINGS;
@@ -83,7 +78,7 @@ async function parseErrorMessage(resp: Response, fallback: string): Promise<stri
   }
 }
 
-export interface UseAuthSessionResult {
+interface UseAuthSessionResult {
   mode: 'loading' | 'live' | 'offline';
   session: AuthSessionState;
   sessions: SessionSummary[];

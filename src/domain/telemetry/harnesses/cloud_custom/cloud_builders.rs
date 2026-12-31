@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Cloud full-stack app builder harnesses: Bolt.new, Lovable, Replit Agent, and Vercel v0.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

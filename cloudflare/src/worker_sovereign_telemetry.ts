@@ -4,7 +4,14 @@
 // constant-time `MEOWACC_INTERNAL_SECRET` verification, verifies SHA-256 integrity,
 // blocks raw secret patterns fail-closed, and stores directly in `SOVEREIGN_TELEMETRY_BUCKET`.
 
-export interface SovereignR2ObjectBody {
+import {
+  constantTimeEqualSecret,
+  isPlaceholderSecret,
+  scopedJsonResponse,
+  sha256Bytes,
+} from "./worker_bridge_auth.ts";
+
+interface SovereignR2ObjectBody {
   readonly key: string;
   readonly size: number;
   readonly uploaded?: Date | string;
@@ -13,7 +20,7 @@ export interface SovereignR2ObjectBody {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-export interface SovereignR2ListResult {
+interface SovereignR2ListResult {
   readonly objects: Array<{
     readonly key: string;
     readonly size: number;
@@ -41,7 +48,7 @@ export interface SovereignR2BucketLike {
   delete?(key: string): Promise<void>;
 }
 
-export interface SovereignTelemetryEnv {
+interface SovereignTelemetryEnv {
   SOVEREIGN_TELEMETRY_BUCKET?: SovereignR2BucketLike;
   MEOWACC_CONTAINER?: {
     idFromName(name: string): unknown;
@@ -62,17 +69,7 @@ const PRIVATE_ADMIN_HEADERS: Record<string, string> = {
 };
 
 function adminJson(payload: unknown, status: number): Response {
-  return Response.json(payload, {
-    status,
-    headers: { ...PRIVATE_ADMIN_HEADERS },
-  });
-}
-
-async function sha256Bytes(data: Uint8Array): Promise<Uint8Array> {
-  const copy = new Uint8Array(data.byteLength);
-  copy.set(data);
-  const digest = await crypto.subtle.digest("SHA-256", copy);
-  return new Uint8Array(digest);
+  return scopedJsonResponse(payload, status, PRIVATE_ADMIN_HEADERS);
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -83,29 +80,7 @@ function bytesToHex(bytes: Uint8Array): string {
   return out;
 }
 
-async function constantTimeEqualSecret(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const [da, db] = await Promise.all([
-    sha256Bytes(enc.encode(a)),
-    sha256Bytes(enc.encode(b)),
-  ]);
-  let diff = da.length ^ db.length;
-  for (let i = 0; i < da.length; i += 1) {
-    diff |= da[i] ^ db[i];
-  }
-  return diff === 0;
-}
-
-function isPlaceholderSecret(secret: string): boolean {
-  const lower = secret.toLowerCase();
-  return (
-    lower.includes("replace-with") ||
-    lower.includes("changeme") ||
-    lower === "0".repeat(secret.length)
-  );
-}
-
-export function validateSovereignObjectKey(rawKey: string): string | null {
+function validateSovereignObjectKey(rawKey: string): string | null {
   const trimmed = rawKey.trim().replace(/^\/+/, "");
   if (!trimmed || trimmed.length > 256) return null;
   if (trimmed.includes("..") || trimmed.includes("//") || trimmed.includes("\\")) return null;

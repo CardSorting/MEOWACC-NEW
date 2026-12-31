@@ -1,9 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { RankingsCompareClient } from '@/components/rankings/RankingsCompareClient';
-import { AnalyticsAuthGate } from '@/components/rankings/AnalyticsAuthGate';
+import { AnalyticsPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { RankingsCompareClient } from '../../../src/components/rankings/RankingsCompareClient';
 import '../../rankings/rankings.css';
 import '../../rankings/rankings-shell.css';
 
@@ -16,12 +14,8 @@ export const metadata: Metadata = {
 
 export default function AnalyticsComparePage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="analytics" />
-      <AnalyticsAuthGate section="compare">
-        <RankingsCompareClient />
-      </AnalyticsAuthGate>
-      <StudioFooter />
-    </>
+    <AnalyticsPageFrame section="compare">
+      <RankingsCompareClient />
+    </AnalyticsPageFrame>
   );
 }

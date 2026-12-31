@@ -1,10 +1,10 @@
 // [LAYER: UI]
 import type { MetadataRoute } from 'next';
-import { rankingProviderFactory } from '@/rankings/factory';
-import { rankingHarnessFactory } from '@/rankings/harnesses';
-import { listCanonicalCatalogModels } from '@/rankings/marketCatalog';
-import { HARNESS_TREND_SLUGS } from '@/rankings/paretoEngine';
-import { CHESS_CHARACTER_SLUGS } from '@/chess/schemas/characters';
+import { rankingProviderFactory } from '../src/rankings/factory';
+import { rankingHarnessFactory } from '../src/rankings/harnesses';
+import { listCanonicalCatalogModels } from '../src/rankings/marketCatalog';
+import { HARNESS_TREND_SLUGS } from '../src/rankings/paretoEngine';
+import { CHESS_CHARACTER_SLUGS } from '../src/chess/schemas/characters';
 
 export const dynamic = 'force-static';
 

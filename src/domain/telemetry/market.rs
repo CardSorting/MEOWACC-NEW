@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::curated::CuratedScheduleMetadata;
-use super::providers::RankingProviderTier;
+use super::providers::types::RankingProviderTier;
 use super::types::{
     BottleneckKind, ConfidenceTier, EfficiencyQuadrant, ScoreBreakdown, WorkdayProjection,
 };

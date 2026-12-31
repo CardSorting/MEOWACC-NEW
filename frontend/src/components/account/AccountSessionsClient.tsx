@@ -2,15 +2,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useAuthSession } from '@/auth/useAuthSession';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { formatShortIsoDate } from '../../lib/uiFormatters';
 import { AccountShell } from './AccountShell';
 
-function fmtShortDate(iso: string | null): string {
-  if (!iso) return 'No expiry';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toISOString().slice(0, 10);
-}
+const fmtShortDate = (iso: string | null): string => formatShortIsoDate(iso);
 
 export function AccountSessionsClient() {
   const auth = useAuthSession({ autoFetchSecurityLists: true });

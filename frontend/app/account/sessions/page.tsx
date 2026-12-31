@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { AccountSessionsClient } from '@/components/account/AccountSessionsClient';
+import { StudioPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { AccountSessionsClient } from '../../../src/components/account/AccountSessionsClient';
 import '../account.css';
 import '../../ops/ops-shell.css';
 
@@ -14,12 +13,8 @@ export const metadata: Metadata = {
 
 export default function AccountSessionsPage() {
   return (
-    <div className="acct-shell">
-      <StudioHeader tone="blush" current="account" />
-      <main id="main" style={{ flex: 1 }}>
-        <AccountSessionsClient />
-      </main>
-      <StudioFooter />
-    </div>
+    <StudioPageFrame preset="account">
+      <AccountSessionsClient />
+    </StudioPageFrame>
   );
 }

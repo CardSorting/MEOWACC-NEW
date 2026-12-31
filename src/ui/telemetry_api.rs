@@ -32,7 +32,6 @@ use crate::domain::{
     RANKINGS_OVERVIEW_SCHEMA_V1, RANKINGS_PROVIDERS_SCHEMA_V1, RANKINGS_SCHEDULE_SCHEMA_V1,
     RANKINGS_TELEMETRY_SCHEMA_V1, TELEMETRY_SCHEMA_V2,
 };
-use crate::infrastructure::{resolve_heav3ns_workspaces_dir, sync_heav3ns_receipts_from_dir};
 use crate::plumbing::constant_time_eq;
 use crate::ui::auth_cookies::extract_session_cookie;
 use crate::ui::http_helpers::map_error;
@@ -867,18 +866,18 @@ async fn rankings_sync_heav3ns_handler(
     if let Err(resp) = require_operator_if_configured(&headers) {
         return resp;
     }
-    let Some(ws_dir) = resolve_heav3ns_workspaces_dir() else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({
-                "error": "heav3ns_workspaces_not_found",
-                "message": "Set MEOWACC_HEAV3NS_WORKSPACES_DIR or run on a host with ~/.heav3ns/workspaces"
-            })),
-        )
-            .into_response();
-    };
-    let report = match sync_heav3ns_receipts_from_dir(&ws_dir, service.telemetry()) {
-        Ok(r) => r,
+    let report = match service.sync_heav3ns_receipts() {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({
+                    "error": "heav3ns_workspaces_not_found",
+                    "message": "Set MEOWACC_HEAV3NS_WORKSPACES_DIR or run on a host with ~/.heav3ns/workspaces"
+                })),
+            )
+                .into_response();
+        }
         Err(e) => return map_error(e),
     };
     let published = match service

@@ -29,10 +29,10 @@ export type RankingsRouteKey =
   | 'compare'
   | 'desk';
 
-export type DataProvenance = 'live_scheduled' | 'live_streaming' | 'awaiting_telemetry';
-export type FreshnessStatus = 'fresh' | 'stale' | 'pending_first_publish';
+type DataProvenance = 'live_scheduled' | 'live_streaming' | 'awaiting_telemetry';
+type FreshnessStatus = 'fresh' | 'stale' | 'pending_first_publish';
 
-export interface CuratedPublicationRecord {
+interface CuratedPublicationRecord {
   revision: number;
   published_at_ms: number;
   next_refresh_at_ms: number;
@@ -46,7 +46,7 @@ export interface CuratedPublicationRecord {
   snapshot_sha256: string;
 }
 
-export interface Heav3nsSyncDiagnostics {
+interface Heav3nsSyncDiagnostics {
   last_sync_at_ms: number;
   sync_duration_ms: number;
   incremental_mode: boolean;
@@ -64,7 +64,7 @@ export interface Heav3nsSyncDiagnostics {
   cursor_checkpoint_persisted?: boolean;
 }
 
-export interface FleetTokenBreakdown {
+interface FleetTokenBreakdown {
   total_tokens: number;
   fresh_prompt_tokens: number;
   cached_prompt_tokens: number;
@@ -98,7 +98,7 @@ export interface CuratedScheduleMetadata {
   sync_diagnostics?: Heav3nsSyncDiagnostics | null;
 }
 
-export interface FleetPulseMetrics {
+interface FleetPulseMetrics {
   total_turns: number;
   completed_turns: number;
   verified_ship_rate: number;
@@ -128,7 +128,7 @@ export interface RankingsRouteCounts {
   publication_revisions: number;
 }
 
-export interface PedagogicalTakeHome {
+interface PedagogicalTakeHome {
   id: string;
   pillar: string;
   headline: string;
@@ -164,7 +164,7 @@ export interface ProviderShareEntry {
   tier?: string;
 }
 
-export interface DeploymentSplitMetrics {
+interface DeploymentSplitMetrics {
   cloud_metered_turns: number;
   local_zero_cost_turns: number;
   subscription_turns: number;
@@ -177,7 +177,7 @@ export interface DeploymentSplitMetrics {
   subscription_token_share: number;
 }
 
-export interface CategoryShareEntry {
+interface CategoryShareEntry {
   category: string;
   label: string;
   turns: number;
@@ -187,7 +187,7 @@ export interface CategoryShareEntry {
   top_model: string | null;
 }
 
-export interface TrendingSpotlight {
+interface TrendingSpotlight {
   top_mover: ModelTrendSummary | null;
   fastest_verified_model: string | null;
   fastest_verified_p50_ms: number | null;
@@ -218,7 +218,7 @@ export interface CuratedOverviewResponse {
   take_homes: PedagogicalTakeHome[];
 }
 
-export interface AppliedModelFilters {
+interface AppliedModelFilters {
   sort_by: RankingLens;
   window: RankingWindow;
   provider: string | null;
@@ -243,7 +243,7 @@ export interface CuratedModelsResponse {
   rankings: ModelRankingEntry[];
 }
 
-export interface FleetEconomicsSummary {
+interface FleetEconomicsSummary {
   total_turns: number;
   metered_turns: number;
   local_no_bill_turns: number;
@@ -258,7 +258,7 @@ export interface FleetEconomicsSummary {
   spend_traps_count: number;
 }
 
-export interface RoutingPresetSpec {
+interface RoutingPresetSpec {
   id: string;
   label: string;
   local_offload_pct: number;
@@ -276,7 +276,7 @@ export interface CuratedEconomicsResponse {
   models: ModelRunEconomics[];
 }
 
-export interface ToolRollupEntry {
+interface ToolRollupEntry {
   name: string;
   calls: number;
   successes: number;
@@ -287,7 +287,7 @@ export interface ToolRollupEntry {
   max_duration_ms: number;
 }
 
-export interface TelemetryExecutionWaterfall {
+interface TelemetryExecutionWaterfall {
   total_turns: number;
   completed_turns: number;
   cancelled_turns: number;
@@ -300,7 +300,7 @@ export interface TelemetryExecutionWaterfall {
   cas_latency: LatencyPercentiles;
 }
 
-export interface TelemetryDagMechanics {
+interface TelemetryDagMechanics {
   total_tools_run: number;
   total_parallel_tool_rounds: number;
   avg_max_parallel_tools: number;
@@ -309,13 +309,13 @@ export interface TelemetryDagMechanics {
   tool_matrix: ToolRollupEntry[];
 }
 
-export interface PostureDistribution {
+interface PostureDistribution {
   ask: number;
   accept_edits: number;
   auto: number;
 }
 
-export interface TelemetryErgonomicsSnapshot {
+interface TelemetryErgonomicsSnapshot {
   roundtrip_cache_hit_rate: number;
   total_subprocesses_avoided: number;
   total_stale_file_saves: number;
@@ -327,7 +327,7 @@ export interface TelemetryErgonomicsSnapshot {
   posture_breakdown: PostureDistribution;
 }
 
-export interface TelemetrySafetySnapshot {
+interface TelemetrySafetySnapshot {
   total_verified_files_changed: number;
   total_verified_lines_changed: number;
   sandboxed_command_rate: number;
@@ -362,7 +362,7 @@ export interface CuratedDriftResponse {
   publication_history: CuratedPublicationRecord[];
 }
 
-export interface WeightPersonaSpec {
+interface WeightPersonaSpec {
   id: string;
   label: string;
   summary: string;
@@ -374,7 +374,7 @@ export interface WeightPersonaSpec {
   is_token_mill: boolean;
 }
 
-export interface PrivacyGuaranteeSpec {
+interface PrivacyGuaranteeSpec {
   id: string;
   title: string;
   detail: string;
@@ -398,7 +398,7 @@ export interface CuratedScheduleResponse {
   history: CuratedPublicationRecord[];
 }
 
-export interface CuratedDatasetModeInfo {
+interface CuratedDatasetModeInfo {
   mode: 'live' | 'awaiting' | 'lab-preview';
   label: string;
   detail: string;

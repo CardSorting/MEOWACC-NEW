@@ -8,9 +8,9 @@ import type {
   EvidenceOrigin,
   PillarBand,
   RatingOutlook,
-} from '@/creditwatch/types';
+} from '../../creditwatch/types';
 
-export function ratingToneClass(code: CreditRatingCode): string {
+function ratingToneClass(code: CreditRatingCode): string {
   switch (code) {
     case 'AAA':
       return 'cw-rating--prime';

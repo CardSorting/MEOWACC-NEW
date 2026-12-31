@@ -2,9 +2,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { ProviderShareEntry } from '@/rankings/curatedTypes';
-import { rankingProviderFactory } from '@/rankings/factory';
-import type { RankingProviderTier } from '@/rankings/providers/types';
+import type { ProviderShareEntry } from '../../rankings/curatedTypes';
+import { rankingProviderFactory } from '../../rankings/factory';
+import type { RankingProviderTier } from '../../rankings/providers/types';
 
 interface ProviderFactoryDirectoryProps {
   observedProviders: ProviderShareEntry[];

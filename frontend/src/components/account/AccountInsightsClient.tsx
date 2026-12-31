@@ -11,10 +11,10 @@ import {
   formatTimestampShort,
   formatTokensPlain,
   formatUsdPlain,
-} from '@/account/insightsTypes';
-import { useAccountInsights } from '@/account/useAccountInsights';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { McpQuickConnect } from '@/components/mcp/McpQuickConnect';
+} from '../../account/insightsTypes';
+import { useAccountInsights } from '../../account/useAccountInsights';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { McpQuickConnect } from '../mcp/McpQuickConnect';
 import { AccountShell } from './AccountShell';
 import { ContributionHeatmap } from './ContributionHeatmap';
 import {

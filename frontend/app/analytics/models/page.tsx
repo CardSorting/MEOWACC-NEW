@@ -1,9 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { RankingsModelsClient } from '@/components/rankings/RankingsModelsClient';
-import { AnalyticsAuthGate } from '@/components/rankings/AnalyticsAuthGate';
+import { AnalyticsPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { RankingsModelsClient } from '../../../src/components/rankings/RankingsModelsClient';
 import '../../rankings/rankings.css';
 import '../../rankings/rankings-shell.css';
 
@@ -16,12 +14,8 @@ export const metadata: Metadata = {
 
 export default function AnalyticsModelsPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="analytics" />
-      <AnalyticsAuthGate section="models">
-        <RankingsModelsClient />
-      </AnalyticsAuthGate>
-      <StudioFooter />
-    </>
+    <AnalyticsPageFrame section="models">
+      <RankingsModelsClient />
+    </AnalyticsPageFrame>
   );
 }

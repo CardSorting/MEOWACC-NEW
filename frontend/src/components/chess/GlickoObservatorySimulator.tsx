@@ -3,14 +3,14 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CHESS_LEAGUE_TIERS } from '@/chess/schemas/arena';
+import { CHESS_LEAGUE_TIERS } from '../../chess/schemas/arena';
 import {
   resolveLeagueTier,
   simApplyInactivityDecay,
   simPreviewStakes,
   simUpdateGlicko2,
   type SimGlicko2State,
-} from '@/chess/schemas/glicko2Sim';
+} from '../../chess/schemas/glicko2Sim';
 import { CrownEmblem, ShieldCheckIcon } from './ChessEmblems';
 
 interface SimHistoryPoint {

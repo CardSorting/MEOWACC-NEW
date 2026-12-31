@@ -11,7 +11,7 @@ pub mod roo_code;
 
 use std::sync::Arc;
 
-use crate::domain::telemetry::harnesses::IRankingHarnessAdapter;
+use crate::domain::telemetry::harnesses::types::IRankingHarnessAdapter;
 
 pub fn adapters() -> Vec<Arc<dyn IRankingHarnessAdapter>> {
     let mut out: Vec<Arc<dyn IRankingHarnessAdapter>> = vec![

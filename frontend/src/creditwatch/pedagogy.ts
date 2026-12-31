@@ -14,7 +14,7 @@ import type {
   ProviderRegistryEntry,
 } from './types';
 
-export interface CreditSpectrumRung {
+interface CreditSpectrumRung {
   code: Exclude<CreditRatingCode, 'NR'>;
   zone: 'investment' | 'speculative' | 'high_risk';
   shortLabel: string;
@@ -22,7 +22,7 @@ export interface CreditSpectrumRung {
 
 export type GradeVisualTierId = 'prime' | 'solid' | 'speculative' | 'high_risk' | 'nr';
 
-export interface GradeCharacterVisual {
+interface GradeCharacterVisual {
   id: GradeVisualTierId;
   grades: string;
   title: string;
@@ -80,7 +80,7 @@ export const GRADE_CHARACTER_TIERS: GradeCharacterVisual[] = [
   },
 ];
 
-export interface CompactStandingSummary {
+interface CompactStandingSummary {
   rating: CreditRatingCode;
   classification: string;
   verdictBadge: string;
@@ -223,14 +223,14 @@ const ORDERED_GRADES: Array<Exclude<CreditRatingCode, 'NR'>> = CREDIT_SPECTRUM_R
   (r) => r.code,
 );
 
-export interface RatingJourneyStep {
+interface RatingJourneyStep {
   label: string;
   badge: string;
   tone: 'neutral' | 'positive' | 'warn' | 'danger';
   caption: string;
 }
 
-export interface LayDimensionCard {
+interface LayDimensionCard {
   pillar: PillarId;
   question: string;
   formalName: string;
@@ -243,7 +243,7 @@ export interface LayDimensionCard {
   evidenceRows: Array<{ label: string; value: string; note: string }>;
 }
 
-export interface ConsumerDecisionGuide {
+interface ConsumerDecisionGuide {
   verdictBadge: string;
   verdictTone: 'good' | 'steady' | 'caution' | 'risk' | 'unassessed';
   verdictSummary: string;
@@ -260,7 +260,7 @@ export interface ConsumerDecisionGuide {
   downgradePlain: string;
 }
 
-export function plainGradeForBand(band: PillarBand): {
+function plainGradeForBand(band: PillarBand): {
   label: string;
   tone: 'good' | 'steady' | 'caution' | 'risk' | 'unassessed';
 } {
@@ -433,7 +433,7 @@ function shortPillarNoun(pillar: PillarId): string {
   }
 }
 
-export function plainMeaningForRating(rating: CreditRatingCode): string {
+function plainMeaningForRating(rating: CreditRatingCode): string {
   switch (rating) {
     case 'AAA':
       return 'Gold standard — consistently fast, reliable, and predictable.';

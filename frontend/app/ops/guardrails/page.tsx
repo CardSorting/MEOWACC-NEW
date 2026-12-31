@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { OpsGuardrailsClient } from '@/components/ops/OpsGuardrailsClient';
+import { StudioPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { OpsGuardrailsClient } from '../../../src/components/ops/OpsGuardrailsClient';
 import '../ops.css';
 import '../ops-shell.css';
 
@@ -14,10 +13,8 @@ export const metadata: Metadata = {
 
 export default function OpsGuardrailsPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="ops" />
+    <StudioPageFrame current="ops">
       <OpsGuardrailsClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { SettingsPageClient } from '@/components/settings/SettingsPageClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { SettingsPageClient } from '../../src/components/settings/SettingsPageClient';
 import './settings.css';
 import '../ops/ops-shell.css';
 
@@ -14,12 +13,8 @@ export const metadata: Metadata = {
 
 export default function SettingsPage() {
   return (
-    <div className="set-shell">
-      <StudioHeader tone="blush" current="settings" />
-      <main id="main" style={{ flex: 1 }}>
-        <SettingsPageClient />
-      </main>
-      <StudioFooter />
-    </div>
+    <StudioPageFrame current="settings" shellClassName="set-shell" flexMain>
+      <SettingsPageClient />
+    </StudioPageFrame>
   );
 }

@@ -1,6 +1,6 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { ChessCharactersClient } from '@/components/chess/ChessCharactersClient';
+import { ChessCharactersClient } from '../../../src/components/chess/ChessCharactersClient';
 
 export const metadata: Metadata = {
   title: 'Order of Six — Nekomimi Chess Strategists | MEOW/ACC',

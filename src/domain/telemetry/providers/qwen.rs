@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Alibaba Qwen & Model Studio provider family (6 modules matching HEAV3NS-MICRO 1:1).
 
-use crate::domain::telemetry::providers::{
+use crate::domain::telemetry::providers::types::{
     IRankingProviderAdapter, RankingModelDescriptor, RankingProviderTier, RankingWireProtocol,
 };
 use crate::domain::telemetry::types::BillingKind;

@@ -4,11 +4,11 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
-import type { RankingsRouteKey } from '@/rankings/curatedTypes';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { sanitizeAuthReturnTo } from '../auth/GoogleSignInButton';
+import type { RankingsRouteKey } from '../../rankings/curatedTypes';
 
-export const ANALYTICS_ROUTE_META: Record<
+const ANALYTICS_ROUTE_META: Record<
   RankingsRouteKey,
   { label: string; path: string }
 > = {
@@ -42,7 +42,7 @@ export const ANALYTICS_ROUTE_META: Record<
   },
 };
 
-export function isAnalyticsReturnPath(returnTo: string): boolean {
+function isAnalyticsReturnPath(returnTo: string): boolean {
   const pathOnly = returnTo.split(/[?#]/, 1)[0] ?? returnTo;
   return pathOnly === '/analytics' || pathOnly.startsWith('/analytics/');
 }

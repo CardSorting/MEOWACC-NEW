@@ -1,12 +1,11 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { ModelAssetDetailClient } from '@/components/rankings/ModelAssetDetailClient';
+import { StudioPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { ModelAssetDetailClient } from '../../../src/components/rankings/ModelAssetDetailClient';
 import {
   findCatalogModelBySlug,
   listCanonicalCatalogModels,
-} from '@/rankings/marketCatalog';
+} from '../../../src/rankings/marketCatalog';
 import '../../rankings/rankings.css';
 import '../../rankings/rankings-shell.css';
 import '../../rankings/tokenomics-market.css';
@@ -38,10 +37,8 @@ export default async function ModelAssetDetailPage({
   const { slug } = await params;
   const info = findCatalogModelBySlug(slug);
   return (
-    <>
-      <StudioHeader tone="blush" current="rankings" />
+    <StudioPageFrame current="rankings">
       <ModelAssetDetailClient slug={slug} catalogFallback={info} />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

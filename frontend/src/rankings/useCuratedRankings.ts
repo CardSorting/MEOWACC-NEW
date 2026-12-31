@@ -34,11 +34,9 @@ import type {
   CuratedEconomicsResponse,
   CuratedModelsResponse,
   CuratedOverviewResponse,
-  CuratedScheduleMetadata,
   CuratedScheduleResponse,
   CuratedTelemetryResponse,
   MarketShareSnapshot,
-  RankingsRouteCounts,
   TurnKindFilter,
 } from './curatedTypes';
 
@@ -48,7 +46,7 @@ const DESK_KEY_STORAGE_KEY = 'meowacc.terminal.deskKey.v1';
 const PREVIEW_TIER_STORAGE_KEY = 'meowacc.rankings.previewTier.v1';
 
 /** Normalize server-redacted PublicTape ranking rows so UI tables and charts stay 100% null-safe. */
-export function normalizeCuratedRankingRow(
+function normalizeCuratedRankingRow(
   raw: Partial<ModelRankingEntry> & { pro_fields_redacted?: boolean },
 ): ModelRankingEntry {
   const lat = raw.turn_latency ?? {
@@ -157,7 +155,7 @@ export function normalizeCuratedRankingRow(
   };
 }
 
-export function buildEmptyMarketShare(): MarketShareSnapshot {
+function buildEmptyMarketShare(): MarketShareSnapshot {
   return {
     providers: [],
     deployment_split: {
@@ -186,7 +184,7 @@ export function buildEmptyMarketShare(): MarketShareSnapshot {
 }
 
 /** Shared cross-route terminal preferences (desk key, tier preview, watchlist, portfolios, HEAV3NS-MICRO sync). */
-export function useRankingsTerminalState() {
+function useRankingsTerminalState() {
   const [deskKey, setDeskKeyState] = useState<string>('');
   const [previewTier, setPreviewTierState] = useState<DataTier>('public_tape');
   const [watchlist, setWatchlist] = useState<string[]>(['claude-sonnet-5.5', 'gpt-6.3-astra']);
@@ -1283,4 +1281,3 @@ export function useCuratedSchedule() {
   };
 }
 
-export type { CuratedScheduleMetadata, RankingsRouteCounts };

@@ -1,8 +1,8 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
+import { StudioHeader } from '../../src/components/studio/StudioHeader';
+import { StudioFooter } from '../../src/components/studio/StudioFooter';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy (v2026.12) — MEOW/ACC',

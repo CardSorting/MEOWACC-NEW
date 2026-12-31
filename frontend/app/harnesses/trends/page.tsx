@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { HarnessTrendViewClient } from '@/components/rankings/HarnessTrendViewClient';
+import { StudioPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { HarnessTrendViewClient } from '../../../src/components/rankings/HarnessTrendViewClient';
 import '../../rankings/rankings.css';
 import '../../rankings/tokenomics-market.css';
 import '../../rankings/harness-trends.css';
@@ -16,10 +15,8 @@ export const metadata: Metadata = {
 
 export default function HarnessTrendsHubPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="harnesses" />
-      <HarnessTrendViewClient mode="hub" trendSlug="frontier" />
-      <StudioFooter />
-    </>
+    <StudioPageFrame current="harnesses">
+      <HarnessTrendViewClient />
+    </StudioPageFrame>
   );
 }

@@ -3,12 +3,12 @@
 
 import { startTransition, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
+import { Icon } from '../Icon';
 import {
   useMarketData,
   useMarketSignals,
   type MarketSignalRecord,
-} from '@/rankings/useMarketData';
+} from '../../rankings/useMarketData';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 

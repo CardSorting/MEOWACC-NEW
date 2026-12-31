@@ -6,13 +6,13 @@ import {
   DEFAULT_ACCOUNT_SETTINGS,
   type AccountSettings,
   type WorkspaceSummary,
-} from '@/auth/types';
+} from '../auth/types';
 import {
   AUTH_SESSION_EVENT,
   fetchAuthSessionSnapshot,
   notifyAuthSessionChanged,
   readCachedAccountSettings,
-} from '@/auth/useAuthSession';
+} from '../auth/useAuthSession';
 import {
   DEMO_WORKSPACES,
   synthesizeDemoStatement,
@@ -27,7 +27,7 @@ import {
   type TeamSeat,
 } from './types';
 
-export interface OpsFeedback {
+interface OpsFeedback {
   tone: 'ok' | 'warn' | 'info';
   message: string;
 }

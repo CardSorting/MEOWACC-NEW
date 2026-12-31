@@ -3,10 +3,10 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CHESS_POOLS, type ChessArenaOverviewPayload } from '@/chess/schemas/arena';
-import { CHESS_CHARACTER_ROSTER } from '@/chess/schemas/characters';
-import { MATCHMAKING_WINDOW_STEPS } from '@/chess/schemas/rules';
-import { buildReplayFrames, SHOWCASE_OPERA_MOVES } from '@/chess/schemas/replayBoard';
+import { CHESS_POOLS, type ChessArenaOverviewPayload } from '../../chess/schemas/arena';
+import { CHESS_CHARACTER_ROSTER } from '../../chess/schemas/characters';
+import { MATCHMAKING_WINDOW_STEPS } from '../../chess/schemas/rules';
+import { buildReplayFrames, SHOWCASE_OPERA_MOVES } from '../../chess/schemas/replayBoard';
 import { AstralStarIcon, CrownEmblem, PoolTempoIcon, ShieldCheckIcon } from './ChessEmblems';
 
 type FlowStepIndex = 0 | 1 | 2 | 3;

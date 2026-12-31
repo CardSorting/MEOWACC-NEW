@@ -4,11 +4,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { SeatRole } from '@/auth/types';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { OnboardingLivePreview } from '@/components/onboarding/OnboardingLivePreview';
-import { McpQuickConnect } from '@/components/mcp/McpQuickConnect';
-import { sanitizeAuthReturnTo } from '@/components/auth/GoogleSignInButton';
+import type { SeatRole } from '../../auth/types';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { OnboardingLivePreview } from './OnboardingLivePreview';
+import { McpQuickConnect } from '../mcp/McpQuickConnect';
+import { sanitizeAuthReturnTo } from '../auth/GoogleSignInButton';
 import {
   clearOnboardingDraft,
   completeOnboarding,
@@ -17,8 +17,8 @@ import {
   loadOnboardingDraft,
   ONBOARDING_ROUTES,
   saveOnboardingDraft,
-} from '@/onboarding/routing';
-import type { OnboardingStatusResponse, WorkspaceArchetypePreset } from '@/onboarding/types';
+} from '../../onboarding/routing';
+import type { OnboardingStatusResponse, WorkspaceArchetypePreset } from '../../onboarding/types';
 
 export function OnboardingClient() {
   const router = useRouter();

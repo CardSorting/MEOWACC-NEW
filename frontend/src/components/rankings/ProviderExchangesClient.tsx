@@ -3,14 +3,14 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useMarketData } from '@/rankings/useMarketData';
-import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
-import { CreditRatingBadge } from '@/components/creditwatch/CreditWatchBadges';
+import { Icon } from '../Icon';
+import { useMarketData } from '../../rankings/useMarketData';
+import { useCreditWatchData } from '../../creditwatch/useCreditWatchData';
+import { CreditRatingBadge } from '../creditwatch/CreditWatchBadges';
 import {
   formatCompactTokens,
   formatLatencyMs,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import {

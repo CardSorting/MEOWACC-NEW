@@ -8,7 +8,7 @@ use std::time::Duration as StdDuration;
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
-use crate::core::StudioService;
+use crate::core::studio_service::StudioService;
 use crate::domain::{
     all_valid_token_scopes, list_workspace_archetypes, permissions_for_role, AccountSettings,
     AccountTier, AuthPrincipal, AuthSessionResponse, ChangePasswordRequest,

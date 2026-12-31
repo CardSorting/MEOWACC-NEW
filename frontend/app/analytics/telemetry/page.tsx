@@ -1,9 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { RankingsTelemetryClient } from '@/components/rankings/RankingsTelemetryClient';
-import { AnalyticsAuthGate } from '@/components/rankings/AnalyticsAuthGate';
+import { AnalyticsPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { RankingsTelemetryClient } from '../../../src/components/rankings/RankingsTelemetryClient';
 import '../../rankings/rankings.css';
 import '../../rankings/rankings-shell.css';
 
@@ -16,12 +14,8 @@ export const metadata: Metadata = {
 
 export default function AnalyticsTelemetryPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="analytics" />
-      <AnalyticsAuthGate section="telemetry">
-        <RankingsTelemetryClient />
-      </AnalyticsAuthGate>
-      <StudioFooter />
-    </>
+    <AnalyticsPageFrame section="telemetry">
+      <RankingsTelemetryClient />
+    </AnalyticsPageFrame>
   );
 }

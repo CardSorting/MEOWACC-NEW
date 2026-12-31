@@ -17,8 +17,8 @@ import type {
   RunPeriodicReviewPayload,
   SubmitExternalEvidencePayload,
   SurveillanceTrigger,
-} from '@/creditwatch/types';
-import { ratingRank } from '@/creditwatch/fallbackEngine';
+} from '../../creditwatch/types';
+import { ratingRank } from '../../creditwatch/fallbackEngine';
 import {
   AuthorityBadge,
   CreditRatingBadge,

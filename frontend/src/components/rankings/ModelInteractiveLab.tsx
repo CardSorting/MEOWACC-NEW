@@ -3,8 +3,8 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { CanonicalModelAsset } from '@/rankings/marketTypes';
-import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+import type { CanonicalModelAsset } from '../../rankings/marketTypes';
+import { formatCompactTokens, formatLatencyMs } from '../../rankings/tokenomics';
 
 interface RadarAxis {
   id: string;

@@ -1,8 +1,8 @@
 // [LAYER: UI]
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { buildFaqJsonLd } from '@/chess/schemas/faq';
-import { ChessSanctuaryClient } from '@/components/chess/ChessSanctuaryClient';
+import { buildFaqJsonLd } from '../../src/chess/schemas/faq';
+import { ChessSanctuaryClient } from '../../src/components/chess/ChessSanctuaryClient';
 
 export const metadata: Metadata = {
   title: 'FIDE × IDE — The Nocturne Parlor | MEOW/ACC Chess Federation',

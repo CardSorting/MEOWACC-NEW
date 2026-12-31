@@ -4,14 +4,14 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Icon } from '@/components/Icon';
-import { useCuratedOverview } from '@/rankings/useCuratedRankings';
+import { Icon } from '../Icon';
+import { useCuratedOverview } from '../../rankings/useCuratedRankings';
 import { RankingsShell } from './RankingsShell';
 import { WaterfallRace } from './WaterfallRace';
 import { MarketShareBoard } from './MarketShareBoard';
 import { formatTokenCount } from './TokenCompositionBar';
 
-const LEGACY_HASH_ROUTES: Record<string, string> = {
+const HASH_VIEW_ROUTES: Record<string, string> = {
   '#economics': '/analytics/economics',
   '#ledger': '/analytics/models',
   '#chronicle': '/analytics/drift',
@@ -29,7 +29,7 @@ export function RankingsPageClient() {
   // Preserve backward compatibility for legacy bookmarks like https://meowacc.com/rankings#economics
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const target = LEGACY_HASH_ROUTES[window.location.hash.toLowerCase()];
+    const target = HASH_VIEW_ROUTES[window.location.hash.toLowerCase()];
     if (target) {
       router.replace(target);
     }

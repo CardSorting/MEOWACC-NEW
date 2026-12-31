@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! OpenAI Direct API (`openai`) and OpenAI Codex Subscription (`openai-codex`) provider modules.
 
-use crate::domain::telemetry::providers::{
+use crate::domain::telemetry::providers::types::{
     IRankingProviderAdapter, RankingModelDescriptor, RankingProviderTier, RankingWireProtocol,
 };
 use crate::domain::telemetry::types::BillingKind;

@@ -10,8 +10,9 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { loadCuratedJsonbShard } from '@/rankings/heav3nsShards';
-import { useMarketData } from '@/rankings/useMarketData';
+import { loadCuratedJsonbShard } from '../rankings/heav3nsShards';
+import { subscribeListenerSet, writeBrowserJsonStorage } from '../lib/uiFormatters';
+import { useMarketData } from '../rankings/useMarketData';
 import type {
   CommitteeActionPayload,
   CreditPublication,
@@ -82,12 +83,8 @@ function setCwState(updater: (prev: CreditWatchStoreState) => CreditWatchStoreSt
   emitCw();
 }
 
-function subscribeCw(listener: () => void): () => void {
-  cwListeners.add(listener);
-  return () => {
-    cwListeners.delete(listener);
-  };
-}
+const subscribeCw = (listener: () => void): (() => void) =>
+  subscribeListenerSet(cwListeners, listener);
 
 function getClientCwSnapshot(): CreditWatchStoreState {
   return cwState;
@@ -282,14 +279,8 @@ function readLocalOverlay(): LocalCreditWatchOverlay {
   }
 }
 
-function writeLocalOverlay(overlay: LocalCreditWatchOverlay): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(LOCAL_OVERLAY_KEY, JSON.stringify(overlay));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
+const writeLocalOverlay = (overlay: LocalCreditWatchOverlay): void =>
+  writeBrowserJsonStorage('session', LOCAL_OVERLAY_KEY, overlay);
 
 export function useCreditWatchData() {
   const { data: marketData } = useMarketData('all');

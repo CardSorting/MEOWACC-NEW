@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::domain::telemetry::privacy::is_placeholder_provider_or_model;
 use crate::domain::telemetry::providers::anthropic::{
     AnthropicRankingProvider, ClaudeSubscriptionRankingProvider,
 };
@@ -29,10 +28,11 @@ use crate::domain::telemetry::providers::openai::{
     OpenAiCodexRankingProvider, OpenAiRankingProvider,
 };
 use crate::domain::telemetry::providers::qwen::QwenRankingProvider;
-use crate::domain::telemetry::providers::xai::XaiRankingProvider;
-use crate::domain::telemetry::providers::{
+use crate::domain::telemetry::providers::types::is_placeholder_provider_or_model;
+use crate::domain::telemetry::providers::types::{
     IRankingProviderAdapter, RankingProviderDescriptor, RankingProviderTier, ResolvedRankingModel,
 };
+use crate::domain::telemetry::providers::xai::XaiRankingProvider;
 
 fn normalize_lookup_key(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -179,7 +179,7 @@ impl RankingProviderFactory {
         let effective_display_name = if is_known_provider {
             adapter.display_name().to_string()
         } else {
-            crate::domain::telemetry::providers::humanize_model_slug(&effective_provider_id)
+            crate::domain::telemetry::providers::types::humanize_model_slug(&effective_provider_id)
         };
         let effective_monogram = if is_known_provider {
             adapter.monogram().to_string()

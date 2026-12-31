@@ -1,4 +1,4 @@
-// [LAYER: INFRASTRUCTURE]
+// [LAYER: UI]
 // Abort-safe, schema-validated client for the live `/api/chess/v1/*` edge endpoints.
 
 import {

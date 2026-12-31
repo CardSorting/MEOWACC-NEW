@@ -2,7 +2,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CreditPublication, CreditWatchOverviewResponse } from '@/creditwatch/types';
+import type { CreditPublication, CreditWatchOverviewResponse } from '../../creditwatch/types';
 import type { CreditWatchTab } from './CreditWatchTerminalClient';
 import { CreditRatingBadge, CreditWatchPill, OutlookBadge } from './CreditWatchBadges';
 

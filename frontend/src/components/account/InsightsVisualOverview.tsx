@@ -10,7 +10,7 @@ import {
   formatDurationPlain,
   formatTokensPlain,
   formatUsdPlain,
-} from '@/account/insightsTypes';
+} from '../../account/insightsTypes';
 
 export interface StageGroupFilter {
   id: string;
@@ -18,14 +18,14 @@ export interface StageGroupFilter {
   stages: string[];
 }
 
-export interface PipelineStopDefinition {
+interface PipelineStopDefinition {
   id: string;
   label: string;
   shortDesc: string;
   stages: string[];
 }
 
-export const PIPELINE_STOPS: PipelineStopDefinition[] = [
+const PIPELINE_STOPS: PipelineStopDefinition[] = [
   {
     id: 'setup_context',
     label: 'Setup & Context',

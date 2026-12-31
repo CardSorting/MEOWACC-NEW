@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::core::telemetry::kernel::TelemetryKernel;
-use crate::core::telemetry::market::sparkline_tone;
+use crate::core::telemetry::market::helpers::sparkline_tone;
 use crate::domain::{
     CanonicalModelAsset, CategoryTopAsset, EfficiencyQuadrant, MarketCategorySummary,
     ProviderExchangeEntry, RankingProviderTier, RankingWindow,

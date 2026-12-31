@@ -7,7 +7,7 @@ import {
   CHESS_FAQ_CATEGORIES,
   CHESS_FAQ_ITEMS,
   type ChessFaqCategoryId,
-} from '@/chess/schemas/faq';
+} from '../../chess/schemas/faq';
 import { AstralStarIcon } from './ChessEmblems';
 
 export function ChessFaqSection() {

@@ -1,3 +1,4 @@
+// [LAYER: UI]
 import type { SVGProps } from 'react';
 
 type IconName =

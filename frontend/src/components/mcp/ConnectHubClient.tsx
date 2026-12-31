@@ -3,10 +3,10 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { formatTokensPlain } from '@/account/insightsTypes';
-import { AccountShell } from '@/components/account/AccountShell';
-import { McpQuickConnect } from '@/components/mcp/McpQuickConnect';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { formatTokensPlain } from '../../account/insightsTypes';
+import { AccountShell } from '../account/AccountShell';
+import { McpQuickConnect } from './McpQuickConnect';
 
 interface LiveInsightsSummary {
   total_sessions: number;

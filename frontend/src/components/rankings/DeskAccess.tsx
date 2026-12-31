@@ -3,8 +3,8 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import type { DataTier, DeskFeedback, SavedOrgPortfolio } from '@/rankings/types';
+import { Icon } from '../Icon';
+import type { DataTier, DeskFeedback, SavedOrgPortfolio } from '../../rankings/types';
 
 interface DeskAccessProps {
   tier: DataTier;

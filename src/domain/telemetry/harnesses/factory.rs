@@ -8,10 +8,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
+use crate::domain::telemetry::harnesses::types::{
+    IRankingHarnessAdapter, RankingHarnessDescriptor, ResolvedHarness,
+};
 use crate::domain::telemetry::harnesses::{
     ai_ides, cli_agents, cloud_custom, ide_extensions, native,
-    provider_classifier::{classify_provider_and_model, ProviderClassificationSignals},
-    IRankingHarnessAdapter, RankingHarnessDescriptor, ResolvedHarness,
 };
 
 const FORBIDDEN_PLACEHOLDER_HARNESSES: &[&str] = &[
@@ -188,24 +189,6 @@ impl RankingHarnessFactory {
             .or_else(|| self.adapters.get("custom-mcp"))
             .expect("custom-mcp harness must always be registered")
             .clone()
-    }
-
-    /// Infers the most accurate upstream inference provider slug when an external MCP
-    /// harness omits `provider` or supplies a generic placeholder like `"auto"`/`"default"`.
-    pub fn infer_provider_for_harness_and_model(
-        &self,
-        raw_harness: &str,
-        raw_provider: Option<&str>,
-        raw_model: &str,
-    ) -> String {
-        classify_provider_and_model(&ProviderClassificationSignals {
-            harness_id: raw_harness,
-            explicit_provider: raw_provider,
-            api_host: None,
-            provider_header_hint: None,
-            raw_model,
-        })
-        .provider_id
     }
 
     /// Resolves complete display & provider-strategy metadata for any built-in or custom harness.

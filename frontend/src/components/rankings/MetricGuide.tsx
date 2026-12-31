@@ -2,7 +2,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { ModelRankingEntry } from '@/rankings/types';
+import type { ModelRankingEntry } from '../../rankings/types';
 
 type PersonaKey = 'flow' | 'strict_ci' | 'local_first' | 'token_mill';
 

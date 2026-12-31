@@ -52,7 +52,7 @@ export type MetricUnitKind =
   | 'rate'
   | 'multiplier';
 
-export interface HarnessMetricSpec {
+interface HarnessMetricSpec {
   key: HarnessMetricKey;
   unit: MetricUnitKind;
   better: OptimalityDirection;
@@ -65,7 +65,7 @@ export interface HarnessMetricSpec {
   zeroIsLocalFree?: boolean;
 }
 
-export interface HarnessTrendSpec {
+interface HarnessTrendSpec {
   slug: HarnessTrendSlug;
   defaultY: HarnessMetricKey;
   defaultX: HarnessMetricKey;
@@ -335,7 +335,7 @@ export function isHarnessMetricKey(raw: string): raw is HarnessMetricKey {
   return Object.prototype.hasOwnProperty.call(HARNESS_METRICS, raw);
 }
 
-export interface HarnessChartDatum {
+interface HarnessChartDatum {
   id: string;
   harnessId: string;
   label: string;
@@ -552,7 +552,7 @@ function clampFinite(v: number, min: number, max: number): number | null {
   return Math.min(max, Math.max(min, v));
 }
 
-export interface ParetoCandidate {
+interface ParetoCandidate {
   id: string;
   x: number;
   y: number;
@@ -596,7 +596,7 @@ export function computeParetoFrontier(
   return frontier.map((p) => p.id);
 }
 
-export interface AxisScaleDomain {
+interface AxisScaleDomain {
   scale: AxisScaleMode;
   min: number;
   max: number;
@@ -735,7 +735,7 @@ function computeLinearTicks(min: number, max: number, targetCount: number): numb
   return ticks.length >= 2 ? ticks : [Number(min.toPrecision(4)), Number(max.toPrecision(4))];
 }
 
-export interface LabelPlacementInput {
+interface LabelPlacementInput {
   id: string;
   text: string;
   x: number;
@@ -744,7 +744,7 @@ export interface LabelPlacementInput {
   priority: number;
 }
 
-export interface LabelPlacementResult {
+interface LabelPlacementResult {
   id: string;
   text: string;
   x: number;

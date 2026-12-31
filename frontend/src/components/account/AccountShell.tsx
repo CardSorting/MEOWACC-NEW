@@ -2,10 +2,10 @@
 'use client';
 
 import Link from 'next/link';
-import type { AuthSessionState } from '@/auth/types';
-import { CommandPalette } from '@/components/ops/CommandPalette';
+import type { AuthSessionState } from '../../auth/types';
+import { CommandPalette } from '../ops/CommandPalette';
 
-export type AccountSection =
+type AccountSection =
   | 'workspaces'
   | 'insights'
   | 'connect'

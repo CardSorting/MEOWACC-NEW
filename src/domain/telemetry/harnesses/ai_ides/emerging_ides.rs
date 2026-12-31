@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Emerging open-source AI IDE adapters: Void Editor and PearAI.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

@@ -1,4 +1,4 @@
-// [LAYER: DOMAIN]
+// [LAYER: UI]
 // Pure, zero-dependency UCI board replayer for interactive Match Archive & Sanctuary previews.
 // Supports normal moves, captures, castling, en passant, and pawn promotions.
 
@@ -6,7 +6,7 @@ export type PieceSpriteCode =
   | 'wK' | 'wQ' | 'wR' | 'wB' | 'wN' | 'wP'
   | 'bK' | 'bQ' | 'bR' | 'bB' | 'bN' | 'bP';
 
-export interface ReplayBoardFrame {
+interface ReplayBoardFrame {
   readonly ply: number;
   readonly squares: ReadonlyArray<PieceSpriteCode | null>;
   readonly lastFrom: number | null;
@@ -14,7 +14,7 @@ export interface ReplayBoardFrame {
   readonly san: string | null;
 }
 
-export const INITIAL_BOARD_SQUARES: ReadonlyArray<PieceSpriteCode | null> = [
+const INITIAL_BOARD_SQUARES: ReadonlyArray<PieceSpriteCode | null> = [
   'bR', 'bN', 'bB', 'bQ', 'bK', 'bB', 'bN', 'bR',
   'bP', 'bP', 'bP', 'bP', 'bP', 'bP', 'bP', 'bP',
   null, null, null, null, null, null, null, null,

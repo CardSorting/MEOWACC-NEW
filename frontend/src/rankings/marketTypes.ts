@@ -28,7 +28,7 @@ export interface MarketChartPoint {
   p50_ms: number;
 }
 
-export interface CategoryTopAsset {
+interface CategoryTopAsset {
   slug: string;
   display_name: string;
   ticker: string;
@@ -57,7 +57,7 @@ export interface MarketCategorySummary {
   sparkline_tone: 'up' | 'down' | 'flat' | string;
 }
 
-export interface MarketVelocitySentiment {
+interface MarketVelocitySentiment {
   score: number;
   label:
     | 'Peak Velocity'
@@ -73,7 +73,7 @@ export interface MarketVelocitySentiment {
   hygiene_component: number;
 }
 
-export interface MarketSeasonIndex {
+interface MarketSeasonIndex {
   score: number;
   label: string;
   local_share_pct: number;
@@ -83,7 +83,7 @@ export interface MarketSeasonIndex {
   evaluated_models_count: number;
 }
 
-export interface MarketDominanceSlice {
+interface MarketDominanceSlice {
   provider: string;
   display_name: string;
   monogram: string;
@@ -93,7 +93,7 @@ export interface MarketDominanceSlice {
   turns: number;
 }
 
-export interface MarketGlobalPulse {
+interface MarketGlobalPulse {
   observed_models: number;
   observed_venues: number;
   observed_providers: number;
@@ -135,7 +135,7 @@ export interface MarketGlobalPulse {
   spend_traps_count: number;
 }
 
-export interface VenueArbitrageSummary {
+interface VenueArbitrageSummary {
   venue_count: number;
   cheapest_provider: string | null;
   cheapest_ship_cost_usd: number | null;
@@ -336,7 +336,7 @@ export interface ProviderExchangeEntry {
   catalog_model_ids: string[];
 }
 
-export interface HarnessTopModel {
+interface HarnessTopModel {
   slug: string;
   display_name: string;
   ticker: string;
@@ -347,7 +347,7 @@ export interface HarnessTopModel {
   turns: number;
 }
 
-export interface HarnessProviderShare {
+interface HarnessProviderShare {
   provider: string;
   provider_display_name: string;
   provider_monogram: string;
@@ -365,7 +365,7 @@ export interface HarnessProviderShare {
   attribution?: HarnessLatencyAttribution;
 }
 
-export interface HarnessContextBucketSummary {
+interface HarnessContextBucketSummary {
   bucket: string;
   label: string;
   turns: number;
@@ -379,7 +379,7 @@ export interface HarnessContextBucketSummary {
   qat_verified_ships_per_active_hour: number;
 }
 
-export interface HarnessLatencyAttribution {
+interface HarnessLatencyAttribution {
   measured_waterfall_turns: number;
   partial_split_turns: number;
   e2e_only_turns: number;
@@ -434,7 +434,7 @@ export interface HarnessLatencyAttribution {
   context_buckets?: HarnessContextBucketSummary[];
 }
 
-export interface HarnessProviderModelPair {
+interface HarnessProviderModelPair {
   key: string;
   provider: string;
   provider_display_name: string;
@@ -523,7 +523,7 @@ export interface MarketHarnessSummary {
   attribution?: HarnessLatencyAttribution;
 }
 
-export interface HarnessTrendTelemetrySources {
+interface HarnessTrendTelemetrySources {
   total_turns: number;
   native_glxb_turns: number;
   mcp_turns: number;
@@ -534,7 +534,7 @@ export interface HarnessTrendTelemetrySources {
   local_free_harnesses: number;
 }
 
-export interface HarnessTrendSummary {
+interface HarnessTrendSummary {
   slug: string;
   default_y: string;
   default_x: string;

@@ -1,11 +1,10 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { ConnectHubClient } from '@/components/mcp/ConnectHubClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { ConnectHubClient } from '../../src/components/mcp/ConnectHubClient';
 import '../account/account.css';
 import '../ops/ops-shell.css';
-import '@/components/mcp/mcp-connect.css';
+import '../../src/components/mcp/mcp-connect.css';
 import './connect.css';
 
 export const metadata: Metadata = {
@@ -17,12 +16,8 @@ export const metadata: Metadata = {
 
 export default function ConnectPage() {
   return (
-    <div className="acct-shell">
-      <StudioHeader tone="blush" current="connect" />
-      <main id="main" style={{ flex: 1 }}>
-        <ConnectHubClient />
-      </main>
-      <StudioFooter />
-    </div>
+    <StudioPageFrame preset="connect">
+      <ConnectHubClient />
+    </StudioPageFrame>
   );
 }

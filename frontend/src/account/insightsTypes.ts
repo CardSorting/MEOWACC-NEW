@@ -2,13 +2,15 @@
 //! Types, plain-English formatters, and honest opt-in sample preview generator
 //! for the personalized account insights dashboard (`meowacc.account.insights/v1`).
 
-export type SessionLifecycleStatus = 'active' | 'completed' | 'crashed' | 'aborted' | 'timed_out';
+import { formatCompactTokenCount } from '../lib/uiFormatters';
+
+type SessionLifecycleStatus = 'active' | 'completed' | 'crashed' | 'aborted' | 'timed_out';
 export type ErrorResolutionStatus = 'needs_attention' | 'acknowledged' | 'resolved';
-export type ErrorSeverity = 'critical' | 'high' | 'medium' | 'low';
-export type InsightsHealthGrade = 'thriving' | 'steady' | 'needs_attention' | 'getting_started';
+type ErrorSeverity = 'critical' | 'high' | 'medium' | 'low';
+type InsightsHealthGrade = 'thriving' | 'steady' | 'needs_attention' | 'getting_started';
 export type HeatmapMetricLens = 'activity' | 'tokens' | 'time' | 'errors';
 
-export interface PlainEnglishInsight {
+interface PlainEnglishInsight {
   id: string;
   tone: 'positive' | 'info' | 'warning' | 'action' | string;
   headline: string;
@@ -123,7 +125,7 @@ export interface EnrichedErrorCodeDiagnostic {
   resolved_at_ms: number | null;
 }
 
-export interface SessionTimelineEntry {
+interface SessionTimelineEntry {
   session_id: string;
   harness: string;
   primary_provider: string;
@@ -156,7 +158,7 @@ export interface SessionTimelineEntry {
   plain_verdict: string;
 }
 
-export interface PersonalModelUsage {
+interface PersonalModelUsage {
   provider: string;
   model: string;
   sessions: number;
@@ -170,7 +172,7 @@ export interface PersonalModelUsage {
   token_share_pct: number;
 }
 
-export interface PersonalHarnessUsage {
+interface PersonalHarnessUsage {
   harness: string;
   sessions: number;
   turns: number;
@@ -222,11 +224,7 @@ export function formatDurationPlain(ms: number): string {
 }
 
 export function formatTokensPlain(tokens: number): string {
-  if (!Number.isFinite(tokens) || tokens <= 0) return '0';
-  if (tokens >= 1_000_000_000) return `${(tokens / 1_000_000_000).toFixed(2)}B`;
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}K`;
-  return Math.round(tokens).toLocaleString();
+  return formatCompactTokenCount(tokens);
 }
 
 export function formatUsdPlain(usd: number): string {

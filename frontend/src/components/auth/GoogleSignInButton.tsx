@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react';
 
-export interface GoogleOAuthConfig {
+interface GoogleOAuthConfig {
   configured: boolean;
 }
 
@@ -40,7 +40,7 @@ export function sanitizeAuthReturnTo(raw: string | null | undefined, fallback = 
   return allowed ? candidate : fallback;
 }
 
-export function buildGoogleOAuthStartUrl(params: {
+function buildGoogleOAuthStartUrl(params: {
   mode?: 'login' | 'signup';
   returnTo?: string;
 }): string {
@@ -74,7 +74,7 @@ export function humanizeGoogleOAuthError(code: string): string {
   }
 }
 
-export function useGoogleOAuthConfig(): GoogleOAuthConfig {
+function useGoogleOAuthConfig(): GoogleOAuthConfig {
   const [configured, setConfigured] = useState(false);
 
   useEffect(() => {

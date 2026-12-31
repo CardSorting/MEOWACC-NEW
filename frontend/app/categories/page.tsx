@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { CategoriesClient } from '@/components/rankings/CategoriesClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { CategoriesClient } from '../../src/components/rankings/CategoriesClient';
 import '../rankings/rankings-shell.css';
 import '../rankings/tokenomics-market.css';
 
@@ -15,10 +14,8 @@ export const metadata: Metadata = {
 
 export default function CategoriesPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="rankings" />
+    <StudioPageFrame current="rankings">
       <CategoriesClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

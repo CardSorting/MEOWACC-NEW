@@ -3,11 +3,11 @@
 
 import { startTransition, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useMarketData } from '@/rankings/useMarketData';
-import type { RankingWindow } from '@/rankings/types';
-import { rankingHarnessFactory } from '@/rankings/harnesses';
-import { rankingProviderFactory } from '@/rankings/factory';
-import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+import { useMarketData } from '../../rankings/useMarketData';
+import type { RankingWindow } from '../../rankings/types';
+import { rankingHarnessFactory } from '../../rankings/harnesses';
+import { rankingProviderFactory } from '../../rankings/factory';
+import { formatCompactTokens, formatLatencyMs } from '../../rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { InteractiveMarketChart } from './InteractiveMarketChart';

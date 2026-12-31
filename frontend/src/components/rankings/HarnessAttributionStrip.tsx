@@ -3,9 +3,9 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import type { MarketHarnessSummary } from '@/rankings/marketTypes';
-import { rankingHarnessFactory } from '@/rankings/harnesses';
-import { formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+import type { MarketHarnessSummary } from '../../rankings/marketTypes';
+import { rankingHarnessFactory } from '../../rankings/harnesses';
+import { formatCompactTokens, formatLatencyMs } from '../../rankings/tokenomics';
 
 interface HarnessSliceRow {
   harnessId: string;

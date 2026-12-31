@@ -3,11 +3,11 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import type { ConfidenceTier, RankingLens, RankingWindow } from '@/rankings/types';
-import type { TurnKindFilter } from '@/rankings/curatedTypes';
-import { rankingProviderFactory } from '@/rankings/factory';
-import type { RankingProviderTier } from '@/rankings/providers/types';
-import { useCuratedModels } from '@/rankings/useCuratedRankings';
+import type { ConfidenceTier, RankingLens, RankingWindow } from '../../rankings/types';
+import type { TurnKindFilter } from '../../rankings/curatedTypes';
+import { rankingProviderFactory } from '../../rankings/factory';
+import type { RankingProviderTier } from '../../rankings/providers/types';
+import { useCuratedModels } from '../../rankings/useCuratedRankings';
 import { RankingsShell } from './RankingsShell';
 import { MarketShareBoard } from './MarketShareBoard';
 import { ProviderFactoryDirectory } from './ProviderFactoryDirectory';

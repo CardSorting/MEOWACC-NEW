@@ -3,10 +3,11 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { MarketSnapshotResponse } from '@/rankings/marketTypes';
-import { formatCompactTokens, formatLatencyMs, formatUsdPrice } from '@/rankings/tokenomics';
-import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
-import { GRADE_CHARACTER_TIERS, type GradeVisualTierId } from '@/creditwatch/pedagogy';
+import { InlineGlyph } from '../InlineGlyph';
+import type { MarketSnapshotResponse } from '../../rankings/marketTypes';
+import { formatCompactTokens, formatLatencyMs, formatUsdPrice } from '../../rankings/tokenomics';
+import { useCreditWatchData } from '../../creditwatch/useCreditWatchData';
+import { GRADE_CHARACTER_TIERS, type GradeVisualTierId } from '../../creditwatch/pedagogy';
 
 type PlaybookRoleId = 'solo' | 'lead' | 'finops';
 type SpotlightTabId = 'tokenomics' | 'creditwatch' | 'arbitrage' | 'mcp';
@@ -236,32 +237,8 @@ const HARNESS_BADGES = [
   'OpenCode',
 ];
 
-function CheckSvg() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M3.2 8.4 6.5 11.7 13 4.8"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CrossSvg() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M4 4l8 8m0-8-8 8"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
+const CheckSvg = () => <InlineGlyph kind="check" />;
+const CrossSvg = () => <InlineGlyph kind="cross" />;
 
 function ChevronSvg({ open }: { open: boolean }) {
   return (

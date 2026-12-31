@@ -1,13 +1,13 @@
-// [LAYER: DOMAIN]
+// [LAYER: UI]
 // Pure, zero-dependency FIDE chess rules & interactive pedagogy engine for the
 // Nocturne Parlor Interactive Chessboard Lab. Handles legal moves, pins/checks,
 // castling, en passant, promotion, checkmate, stalemate, and SAN notation.
 
 import type { PieceSpriteCode } from './replayBoard';
 
-export type SideColor = 'w' | 'b';
+type SideColor = 'w' | 'b';
 
-export interface CastlingRights {
+interface CastlingRights {
   readonly wK: boolean;
   readonly wQ: boolean;
   readonly bK: boolean;
@@ -26,7 +26,7 @@ export interface InteractiveBoardState {
   readonly moveLog: ReadonlyArray<string>;
 }
 
-export interface LegalMove {
+interface LegalMove {
   readonly from: number;
   readonly to: number;
   readonly isCapture: boolean;
@@ -35,7 +35,7 @@ export interface LegalMove {
   readonly promotion: 'Q' | null;
 }
 
-export interface ChessLessonSpec {
+interface ChessLessonSpec {
   readonly id: string;
   readonly number: string;
   readonly title: string;
@@ -86,7 +86,7 @@ function pieceType(code: PieceSpriteCode | null): string | null {
   return code ? code[1] : null;
 }
 
-export function isSquareAttacked(
+function isSquareAttacked(
   squares: ReadonlyArray<PieceSpriteCode | null>,
   target: number,
   byColor: SideColor
@@ -165,7 +165,7 @@ export function isSquareAttacked(
   return false;
 }
 
-export function findKingSquare(
+function findKingSquare(
   squares: ReadonlyArray<PieceSpriteCode | null>,
   color: SideColor
 ): number | null {
@@ -174,7 +174,7 @@ export function findKingSquare(
   return idx >= 0 ? idx : null;
 }
 
-export function isKingInCheck(
+function isKingInCheck(
   squares: ReadonlyArray<PieceSpriteCode | null>,
   color: SideColor
 ): boolean {
@@ -403,7 +403,7 @@ export function generateLegalMovesFrom(
   return pseudo.filter((mv) => !isKingInCheck(applyRawMove(state.squares, mv), color));
 }
 
-export function generateAllLegalMoves(state: InteractiveBoardState): LegalMove[] {
+function generateAllLegalMoves(state: InteractiveBoardState): LegalMove[] {
   const all: LegalMove[] = [];
   for (let i = 0; i < 64; i++) {
     const p = state.squares[i];

@@ -1,21 +1,19 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { HarnessTrendViewClient } from '@/components/rankings/HarnessTrendViewClient';
 import {
-  HARNESS_TREND_SLUGS,
+  HarnessTrendViewClient,
+  StudioPageFrame,
+  buildTrendPageMetadata,
+  buildTrendStaticParams,
   isHarnessTrendSlug,
-  type HarnessTrendSlug,
-} from '@/rankings/paretoEngine';
-import { getTrendsDict } from '@/rankings/trendsI18n';
+} from '../trendRouteDeps';
 import '../../../rankings/rankings.css';
 import '../../../rankings/tokenomics-market.css';
 import '../../../rankings/harness-trends.css';
 
-export function generateStaticParams(): Array<{ trend: HarnessTrendSlug }> {
-  return HARNESS_TREND_SLUGS.map((trend) => ({ trend }));
+export function generateStaticParams() {
+  return buildTrendStaticParams();
 }
 
 export async function generateMetadata({
@@ -24,15 +22,7 @@ export async function generateMetadata({
   params: Promise<{ trend: string }>;
 }): Promise<Metadata> {
   const { trend } = await params;
-  if (!isHarnessTrendSlug(trend)) {
-    return { title: 'Harness Trend Not Found — MEOW/ACC' };
-  }
-  const copy = getTrendsDict('en').trends[trend];
-  return {
-    title: `${copy.title} — Harness Trends | MEOW/ACC`,
-    description: copy.pedagogyLead,
-    alternates: { canonical: `/harnesses/trends/${trend}` },
-  };
+  return buildTrendPageMetadata(trend);
 }
 
 export default async function HarnessTrendDetailPage({
@@ -45,10 +35,8 @@ export default async function HarnessTrendDetailPage({
     notFound();
   }
   return (
-    <>
-      <StudioHeader tone="blush" current="harnesses" />
+    <StudioPageFrame current="harnesses">
       <HarnessTrendViewClient mode="detail" trendSlug={trend} />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

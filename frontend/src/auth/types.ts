@@ -25,7 +25,7 @@ export interface AccountSettings {
   weekly_drift_digest: boolean;
 }
 
-export interface UserAccount {
+interface UserAccount {
   account_id: string;
   email: string;
   display_name: string;
@@ -186,7 +186,7 @@ export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
 
 export const SETTINGS_STORAGE_KEY = 'meowacc.account.settings.v1';
 
-export const DEMO_AUTH_STATE: {
+const DEMO_AUTH_STATE: {
   session: AuthSessionState;
   sessions: SessionSummary[];
   tokens: ScopedTokenSummary[];

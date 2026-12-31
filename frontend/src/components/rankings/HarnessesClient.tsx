@@ -3,17 +3,17 @@
 
 import { Fragment, startTransition, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { McpQuickConnect } from '@/components/mcp/McpQuickConnect';
-import { useMarketData } from '@/rankings/useMarketData';
-import type { RankingWindow } from '@/rankings/types';
-import type { MarketHarnessSummary } from '@/rankings/marketTypes';
+import { McpQuickConnect } from '../mcp/McpQuickConnect';
+import { useMarketData } from '../../rankings/useMarketData';
+import type { RankingWindow } from '../../rankings/types';
+import type { MarketHarnessSummary } from '../../rankings/marketTypes';
 import {
   classifyHarnessClientPreview,
   rankingHarnessFactory,
-} from '@/rankings/harnesses';
-import { rankingProviderFactory } from '@/rankings/factory';
-import { canonicalModelSlugClient } from '@/rankings/marketTypes';
-import { deriveModelTicker, formatCompactTokens, formatLatencyMs } from '@/rankings/tokenomics';
+} from '../../rankings/harnesses';
+import { rankingProviderFactory } from '../../rankings/factory';
+import { canonicalModelSlugClient } from '../../rankings/marketTypes';
+import { deriveModelTicker, formatCompactTokens, formatLatencyMs } from '../../rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import {
@@ -25,7 +25,7 @@ import { HarnessTrendsDirectory } from './HarnessTrendNav';
 import {
   resolveBrowserTrendsLocale,
   type TrendsLocale,
-} from '@/rankings/trendsI18n';
+} from '../../rankings/trendsI18n';
 
 type HarnessFilterMode =
   | 'all'

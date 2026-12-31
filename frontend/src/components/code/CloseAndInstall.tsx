@@ -2,14 +2,14 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Icon } from '@/components/Icon';
+import { Icon } from '../Icon';
 import {
   ARCH_LABEL,
   type Arch,
   GATEKEEPER_COMMAND,
   formatReleaseDate,
   releasePageUrl,
-} from '@/releases/heav3ns-code/release';
+} from '../../releases/heav3ns-code/release';
 import { useReleaseContext } from './ReleaseContext';
 import { useInViewOnce } from './motion';
 

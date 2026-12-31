@@ -3,7 +3,7 @@ import Link from 'next/link';
 import {
   CHESS_CHARACTER_ROSTER,
   type ChessCharacterDossier,
-} from '@/chess/schemas/characters';
+} from '../../chess/schemas/characters';
 import { RarityStars } from './ChessEmblems';
 import { ChessWorldShell } from './ChessWorldShell';
 

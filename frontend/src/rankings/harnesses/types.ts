@@ -1,5 +1,5 @@
 // [LAYER: UI]
-export type HarnessCategorySlug =
+type HarnessCategorySlug =
   | 'native_runtime'
   | 'cli_agent'
   | 'ai_ide'
@@ -7,12 +7,12 @@ export type HarnessCategorySlug =
   | 'cloud_agent'
   | 'custom_mcp';
 
-export type HarnessSyncTransport =
+type HarnessSyncTransport =
   | 'Native GLXB v3'
   | 'MCP Streamable HTTP'
   | 'MCP Stdio Bridge';
 
-export type HarnessProviderStrategy =
+type HarnessProviderStrategy =
   | 'multi_provider_router'
   | 'lab_first_byok'
   | 'byok_and_local'

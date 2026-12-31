@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { HeatmapClient } from '@/components/rankings/HeatmapClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { HeatmapClient } from '../../src/components/rankings/HeatmapClient';
 import '../rankings/rankings-shell.css';
 import '../rankings/tokenomics-market.css';
 
@@ -15,10 +14,8 @@ export const metadata: Metadata = {
 
 export default function HeatmapPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="rankings" />
+    <StudioPageFrame current="rankings">
       <HeatmapClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

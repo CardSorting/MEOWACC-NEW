@@ -12,10 +12,32 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::telemetry::harnesses::factory::global_ranking_harness_factory;
+use crate::domain::telemetry::harnesses::factory::{
+    global_ranking_harness_factory, RankingHarnessFactory,
+};
 use crate::domain::telemetry::market::canonical_model_slug;
-use crate::domain::telemetry::providers::global_ranking_provider_factory;
+use crate::domain::telemetry::providers::factory::global_ranking_provider_factory;
 use crate::domain::telemetry::types::BillingKind;
+
+impl RankingHarnessFactory {
+    /// Infers the most accurate upstream inference provider slug when an external MCP
+    /// harness omits `provider` or supplies a generic placeholder like `"auto"`/`"default"`.
+    pub fn infer_provider_for_harness_and_model(
+        &self,
+        raw_harness: &str,
+        raw_provider: Option<&str>,
+        raw_model: &str,
+    ) -> String {
+        classify_provider_and_model(&ProviderClassificationSignals {
+            harness_id: raw_harness,
+            explicit_provider: raw_provider,
+            api_host: None,
+            provider_header_hint: None,
+            raw_model,
+        })
+        .provider_id
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

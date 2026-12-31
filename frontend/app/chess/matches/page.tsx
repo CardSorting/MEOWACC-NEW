@@ -1,7 +1,7 @@
 // [LAYER: UI]
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { ChessMatchesClient } from '@/components/chess/ChessMatchesClient';
+import { ChessSuspenseFrame } from '../../../src/components/studio/StudioPageFrame';
+import { ChessMatchesClient } from '../../../src/components/chess/ChessMatchesClient';
 
 export const metadata: Metadata = {
   title: 'Match Archive & PGN Ledger — MEOW/ACC Chess',
@@ -12,8 +12,8 @@ export const metadata: Metadata = {
 
 export default function ChessMatchesPage() {
   return (
-    <Suspense fallback={<div className="cw-realm" />}>
+    <ChessSuspenseFrame>
       <ChessMatchesClient />
-    </Suspense>
+    </ChessSuspenseFrame>
   );
 }

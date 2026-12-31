@@ -43,7 +43,7 @@ export interface OrgAuditEntry {
   created_at: string;
 }
 
-export interface ProviderSpendLine {
+interface ProviderSpendLine {
   provider: string;
   billing_mode: 'metered' | 'local_no_bill' | 'subscription' | 'unknown' | string;
   gl_classification: string;
@@ -56,7 +56,7 @@ export interface ProviderSpendLine {
   cached_tokens: number;
 }
 
-export interface DepartmentChargeback {
+interface DepartmentChargeback {
   department: string;
   cost_center_code: string;
   seat_count: number;
@@ -84,14 +84,14 @@ export interface SeatUtilizationEntry {
   reclamation_recommended: boolean;
 }
 
-export interface OpsGuardrailAlert {
+interface OpsGuardrailAlert {
   kind: string;
   severity: 'warn' | 'info' | string;
   headline: string;
   action: string;
 }
 
-export interface AccountingGuarantees {
+interface AccountingGuarantees {
   ledger_balanced: boolean;
   provider_sum_delta_usd: number;
   seat_sum_delta_usd: number;
@@ -151,7 +151,7 @@ export interface QuarterlyOpsStatement {
   statement_sha256: string;
 }
 
-export interface QuarterTrendPoint {
+interface QuarterTrendPoint {
   period: 'Q1' | 'Q2' | 'Q3' | 'Q4';
   shipRate: number;
   costPerShipped: number;
@@ -159,7 +159,7 @@ export interface QuarterTrendPoint {
   meteredUsd: number;
 }
 
-export interface DemoWorkspaceSeed {
+interface DemoWorkspaceSeed {
   id: AccountTier;
   label: string;
   org: OrgAccount;

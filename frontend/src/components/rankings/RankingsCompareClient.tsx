@@ -2,7 +2,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCuratedCompare } from '@/rankings/useCuratedRankings';
+import { useCuratedCompare } from '../../rankings/useCuratedRankings';
 import { RankingsShell } from './RankingsShell';
 import { WorkdayComparator } from './WorkdayComparator';
 import { MetricGuide } from './MetricGuide';

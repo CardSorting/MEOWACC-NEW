@@ -4,7 +4,14 @@
 // persists and hydrates sealed GLXB telemetry shards across ephemeral container restarts.
 // Strictly isolated from browsers/CORS and gated by constant-time `MEOWACC_INTERNAL_SECRET`.
 
-export interface InternalR2ObjectBody {
+import {
+  constantTimeEqualSecret,
+  extractBearerToken,
+  isPlaceholderSecret,
+  scopedJsonResponse,
+} from "./worker_bridge_auth.ts";
+
+interface InternalR2ObjectBody {
   readonly key?: string;
   readonly size?: number;
   arrayBuffer(): Promise<ArrayBuffer>;
@@ -24,7 +31,7 @@ export interface InternalR2BucketLike {
   }): Promise<{ objects?: Array<{ key: string; size?: number }> }>;
 }
 
-export interface InternalR2BridgeEnv {
+interface InternalR2BridgeEnv {
   ARTIFACTS?: InternalR2BucketLike;
   MEOWACC_INTERNAL_SECRET?: string;
 }
@@ -42,49 +49,7 @@ const PRIVATE_R2_HEADERS: Record<string, string> = {
 };
 
 function r2Json(payload: unknown, status: number): Response {
-  return Response.json(payload, {
-    status,
-    headers: { ...PRIVATE_R2_HEADERS },
-  });
-}
-
-async function sha256Bytes(data: Uint8Array): Promise<Uint8Array> {
-  const copy = new Uint8Array(data.byteLength);
-  copy.set(data);
-  const digest = await crypto.subtle.digest("SHA-256", copy);
-  return new Uint8Array(digest);
-}
-
-async function constantTimeEqualSecret(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const [da, db] = await Promise.all([
-    sha256Bytes(enc.encode(a)),
-    sha256Bytes(enc.encode(b)),
-  ]);
-  let diff = da.length ^ db.length;
-  for (let i = 0; i < da.length; i += 1) {
-    diff |= da[i] ^ db[i];
-  }
-  return diff === 0;
-}
-
-function isPlaceholderSecret(secret: string): boolean {
-  const lower = secret.toLowerCase();
-  return (
-    lower.includes("changeme") ||
-    lower.includes("replace") ||
-    lower.includes("placeholder") ||
-    lower.includes("example")
-  );
-}
-
-function extractBearerToken(request: Request): string | null {
-  const auth = request.headers.get("authorization");
-  if (!auth) return null;
-  const trimmed = auth.trim();
-  if (!trimmed.toLowerCase().startsWith("bearer ")) return null;
-  const token = trimmed.slice(7).trim();
-  return token.length > 0 ? token : null;
+  return scopedJsonResponse(payload, status, PRIVATE_R2_HEADERS);
 }
 
 function decodeAndValidateKey(rawSuffix: string): string | null {

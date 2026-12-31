@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Block Goose open-source developer agent adapter.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

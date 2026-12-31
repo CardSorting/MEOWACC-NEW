@@ -1,7 +1,7 @@
 // [LAYER: UI]
 /** The MEOW/ACC catalog. Each release owns its presentation layer and colour field. */
 
-export interface CatalogEntry {
+interface CatalogEntry {
   catalog: string; // MEOW/ACC catalog number
   slug: string;
   name: string;

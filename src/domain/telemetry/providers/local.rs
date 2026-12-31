@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Local & self-hosted provider modules (`ollama`, `litellm`, and fallback `custom`).
 
-use crate::domain::telemetry::providers::{
+use crate::domain::telemetry::providers::types::{
     IRankingProviderAdapter, RankingModelDescriptor, RankingProviderTier, RankingWireProtocol,
 };
 use crate::domain::telemetry::types::BillingKind;

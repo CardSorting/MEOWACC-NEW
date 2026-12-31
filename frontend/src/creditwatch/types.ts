@@ -4,7 +4,7 @@
  * (`meowacc.creditwatch/v1`, methodology `CW-METH-2026.1`).
  */
 
-import type { RankingProviderTier } from '@/rankings/providers/types';
+import type { RankingProviderTier } from '../rankings/providers/types';
 
 export type CreditRatingCode =
   | 'AAA'
@@ -25,7 +25,7 @@ export type RatingOutlook = 'positive' | 'stable' | 'negative' | 'not_meaningful
 
 export type CreditWatchDirection = 'none' | 'positive' | 'negative' | 'developing';
 
-export type CreditWatchCaseStatus = 'active' | 'resolved';
+type CreditWatchCaseStatus = 'active' | 'resolved';
 
 export type EvidenceOrigin =
   | 'observed_telemetry'
@@ -66,7 +66,7 @@ export type RatingActionType =
 
 export type DecisionAuthority = 'algorithmic_surveillance' | 'rating_committee';
 
-export type PublicationKind =
+type PublicationKind =
   | 'credit_opinion'
   | 'rating_action_report'
   | 'credit_watch_bulletin'
@@ -205,7 +205,7 @@ export interface CreditPublication {
   document_sha256: string;
 }
 
-export interface ProviderTransportForensics {
+interface ProviderTransportForensics {
   rate_limit_hits: number;
   server_error_hits: number;
   timeout_hits: number;
@@ -360,7 +360,7 @@ export interface ComparativeCreditReport {
   methodology_paragraphs: PublicationParagraph[];
 }
 
-export interface RatingScaleDefinition {
+interface RatingScaleDefinition {
   code: CreditRatingCode;
   classification: string;
   grade_category: string;
@@ -368,7 +368,7 @@ export interface RatingScaleDefinition {
   definition: string;
 }
 
-export interface MethodologyPillarSpec {
+interface MethodologyPillarSpec {
   pillar: PillarId;
   numeral: string;
   title: string;
@@ -392,7 +392,7 @@ export interface MethodologySpec {
   separation_of_concepts: AnalyticalSeparationNote;
 }
 
-export interface CreditTransitionSummary {
+interface CreditTransitionSummary {
   total_assignments: number;
   total_affirmations: number;
   total_upgrades: number;
@@ -404,7 +404,7 @@ export interface CreditTransitionSummary {
   net_drift_notches: number;
 }
 
-export interface AgencyDistributionStats {
+interface AgencyDistributionStats {
   total_providers: number;
   rated_providers: number;
   investment_grade_count: number;

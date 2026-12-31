@@ -3,8 +3,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { CanonicalModelAsset, ProviderExchangeEntry } from '@/rankings/marketTypes';
-import { rankingHarnessFactory } from '@/rankings/harnesses';
+import type { CanonicalModelAsset, ProviderExchangeEntry } from '../../rankings/marketTypes';
+import { rankingHarnessFactory } from '../../rankings/harnesses';
 import { SearchIcon } from './TokenomicsPrimitives';
 
 interface OmniboxItem {

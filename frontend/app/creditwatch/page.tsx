@@ -1,9 +1,9 @@
 // [LAYER: UI]
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { CreditWatchTerminalClient } from '@/components/creditwatch/CreditWatchTerminalClient';
+import { StudioHeader } from '../../src/components/studio/StudioHeader';
+import { StudioFooter } from '../../src/components/studio/StudioFooter';
+import { CreditWatchTerminalClient } from '../../src/components/creditwatch/CreditWatchTerminalClient';
 import '../rankings/rankings.css';
 import '../rankings/tokenomics-market.css';
 import './creditwatch.css';

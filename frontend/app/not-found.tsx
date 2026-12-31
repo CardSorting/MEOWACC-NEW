@@ -1,7 +1,8 @@
+// [LAYER: UI]
 import Link from 'next/link';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { MeowMark } from '@/components/studio/MeowMark';
+import { StudioHeader } from '../src/components/studio/StudioHeader';
+import { StudioFooter } from '../src/components/studio/StudioFooter';
+import { MeowMark } from '../src/components/studio/MeowMark';
 
 export default function NotFound() {
   return (

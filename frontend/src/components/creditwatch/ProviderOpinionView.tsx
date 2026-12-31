@@ -3,11 +3,12 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { InlineGlyph } from '../InlineGlyph';
 import type {
   CreditPublication,
   ProviderCreditProfileResponse,
   ResolveExternalEvidencePayload,
-} from '@/creditwatch/types';
+} from '../../creditwatch/types';
 import {
   CREDIT_SPECTRUM_RUNGS,
   GRADE_CHARACTER_TIERS,
@@ -15,7 +16,7 @@ import {
   buildLayDimensions,
   buildRatingJourney,
   gradeCharacterForRating,
-} from '@/creditwatch/pedagogy';
+} from '../../creditwatch/pedagogy';
 import {
   AuthorityBadge,
   CreditRatingBadge,
@@ -26,33 +27,8 @@ import {
   formatUtcTimestamp,
 } from './CreditWatchBadges';
 
-function ArrowRightIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M3 8h10m0 0-3.5-3.5M13 8l-3.5 3.5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M3.2 8.4 6.5 11.7 13 4.8"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+const ArrowRightIcon = () => <InlineGlyph kind="arrow-right" />;
+const CheckIcon = () => <InlineGlyph kind="check" />;
 
 function AlertIcon() {
   return (

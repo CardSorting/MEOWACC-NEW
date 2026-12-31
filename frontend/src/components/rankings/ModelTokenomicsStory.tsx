@@ -3,12 +3,12 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { CanonicalModelAsset } from '@/rankings/marketTypes';
+import type { CanonicalModelAsset } from '../../rankings/marketTypes';
 import {
   formatCompactTokens,
   formatLatencyMs,
   formatUsdPrice,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
 
 function humanizeBottleneck(kind: string): { label: string; tip: string } {
   switch (kind) {

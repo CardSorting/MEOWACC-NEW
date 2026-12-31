@@ -2,13 +2,14 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import {
-  CHESS_CHARACTER_SLUGS,
-  getCharacterBySlug,
-} from '@/chess/schemas/characters';
-import { ChessCharacterDossierView } from '@/components/chess/ChessCharacterDossierView';
+  ChessCharacterDossierView,
+  buildCharacterPageMetadata,
+  buildCharacterStaticParams,
+  resolveCharacterBySlug,
+} from '../characterRouteDeps';
 
 export function generateStaticParams() {
-  return CHESS_CHARACTER_SLUGS.map((slug) => ({ slug }));
+  return buildCharacterStaticParams();
 }
 
 export async function generateMetadata({
@@ -17,15 +18,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const character = getCharacterBySlug(slug);
-  if (!character) {
-    return { title: 'Strategist Not Found — MEOW/ACC Chess' };
-  }
-  return {
-    title: `${character.name} (${character.pieceAffinity}) — ${character.styleTitle} | MEOW/ACC Chess`,
-    description: `${character.personalitySummary} Tier ${character.engineSpec.tierNumber} Atelier Strategist with depth-${character.engineSpec.searchDepth} search (${character.engineSpec.maxNodes / 1000}k nodes).`,
-    alternates: { canonical: `/chess/characters/${character.id}` },
-  };
+  return buildCharacterPageMetadata(slug);
 }
 
 export default async function ChessCharacterDetailPage({
@@ -34,7 +27,7 @@ export default async function ChessCharacterDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const character = getCharacterBySlug(slug);
+  const character = resolveCharacterBySlug(slug);
   if (!character) {
     notFound();
   }

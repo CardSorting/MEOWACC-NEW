@@ -3,22 +3,22 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useMarketData } from '@/rankings/useMarketData';
-import { useCreditWatchData } from '@/creditwatch/useCreditWatchData';
+import { Icon } from '../Icon';
+import { useMarketData } from '../../rankings/useMarketData';
+import { useCreditWatchData } from '../../creditwatch/useCreditWatchData';
 import {
   CREDIT_SPECTRUM_RUNGS,
   buildCompactStandingSummary,
   gradeCharacterForRating,
-} from '@/creditwatch/pedagogy';
-import { CreditRatingBadge } from '@/components/creditwatch/CreditWatchBadges';
-import { rankingProviderFactory } from '@/rankings/factory';
-import { canonicalModelSlugClient } from '@/rankings/marketTypes';
+} from '../../creditwatch/pedagogy';
+import { CreditRatingBadge } from '../creditwatch/CreditWatchBadges';
+import { rankingProviderFactory } from '../../rankings/factory';
+import { canonicalModelSlugClient } from '../../rankings/marketTypes';
 import {
   formatCompactTokens,
   formatLatencyMs,
   formatUsdPrice,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
 import { InteractiveMarketChart } from './InteractiveMarketChart';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';

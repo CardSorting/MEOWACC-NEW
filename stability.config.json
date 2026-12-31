@@ -1,0 +1,156 @@
+{
+  "version": "1.0.0",
+  "theme": "zenith",
+  "scanAgentConfig": true,
+  "layers": {
+    "domain": {
+      "optimalLogicDensity": 0.15,
+      "maxIOEntropy": 0.0,
+      "maxComplexity": 5000,
+      "paths": [
+        "src/domain"
+      ]
+    },
+    "core": {
+      "optimalLogicDensity": 0.05,
+      "maxIOEntropy": 0.0,
+      "maxComplexity": 3000,
+      "paths": [
+        "src/core"
+      ]
+    },
+    "infrastructure": {
+      "optimalLogicDensity": 0.05,
+      "maxIOEntropy": 1.0,
+      "maxComplexity": 10000,
+      "paths": [
+        "src/infrastructure",
+        "cloudflare/src",
+        "bin",
+        "scripts"
+      ]
+    },
+    "plumbing": {
+      "optimalLogicDensity": 0.0,
+      "maxIOEntropy": 0.0,
+      "maxComplexity": 500,
+      "paths": [
+        "src/plumbing"
+      ]
+    },
+    "ui": {
+      "optimalLogicDensity": 0.0,
+      "maxIOEntropy": 1.0,
+      "maxComplexity": 15000,
+      "paths": [
+        "src/ui",
+        "frontend",
+        "tests",
+        "cloudflare/tests"
+      ]
+    }
+  },
+  "global": {
+    "maxPathDepth": 7,
+    "maxRelativeImportDepth": 3,
+    "integrityAlertThreshold": 0.7,
+    "fileSizeTiers": {
+      "fatModuleWarning": 800,
+      "tier1Max": 1000,
+      "tier2Max": 1500,
+      "hardSimplicityCap": 2500
+    }
+  },
+  "compositionRoots": [
+    "src/main.rs",
+    "src/lib.rs",
+    "src/api.rs",
+    "cloudflare/src/worker.ts",
+    "bin/verify-prod.mjs",
+    "scripts/meowacc-mcp-bridge.mjs",
+    "frontend/next.config.mjs",
+    "frontend/app/account/insights/page.tsx",
+    "frontend/app/account/page.tsx",
+    "frontend/app/account/sessions/page.tsx",
+    "frontend/app/account/tokens/page.tsx",
+    "frontend/app/analytics/compare/page.tsx",
+    "frontend/app/analytics/desk/page.tsx",
+    "frontend/app/analytics/drift/page.tsx",
+    "frontend/app/analytics/economics/page.tsx",
+    "frontend/app/analytics/models/page.tsx",
+    "frontend/app/analytics/page.tsx",
+    "frontend/app/analytics/telemetry/page.tsx",
+    "frontend/app/auth/device/page.tsx",
+    "frontend/app/auth/mcp/page.tsx",
+    "frontend/app/auth/page.tsx",
+    "frontend/app/categories/page.tsx",
+    "frontend/app/charts/page.tsx",
+    "frontend/app/chess/characters/[slug]/page.tsx",
+    "frontend/app/chess/characters/page.tsx",
+    "frontend/app/chess/codex/page.tsx",
+    "frontend/app/chess/layout.tsx",
+    "frontend/app/chess/leaderboard/page.tsx",
+    "frontend/app/chess/matches/page.tsx",
+    "frontend/app/chess/page.tsx",
+    "frontend/app/code/page.tsx",
+    "frontend/app/compare/page.tsx",
+    "frontend/app/connect/page.tsx",
+    "frontend/app/converter/page.tsx",
+    "frontend/app/creditwatch/page.tsx",
+    "frontend/app/harnesses/[id]/page.tsx",
+    "frontend/app/harnesses/page.tsx",
+    "frontend/app/harnesses/trends/[trend]/page.tsx",
+    "frontend/app/harnesses/trends/page.tsx",
+    "frontend/app/heatmap/page.tsx",
+    "frontend/app/layout.tsx",
+    "frontend/app/meow10/page.tsx",
+    "frontend/app/methodology/page.tsx",
+    "frontend/app/models/[slug]/page.tsx",
+    "frontend/app/movers/page.tsx",
+    "frontend/app/new/page.tsx",
+    "frontend/app/not-found.tsx",
+    "frontend/app/onboarding/page.tsx",
+    "frontend/app/onboarding/workspace/page.tsx",
+    "frontend/app/ops/audit/page.tsx",
+    "frontend/app/ops/budgets/page.tsx",
+    "frontend/app/ops/guardrails/page.tsx",
+    "frontend/app/ops/page.tsx",
+    "frontend/app/ops/roi/page.tsx",
+    "frontend/app/ops/seats/page.tsx",
+    "frontend/app/ops/statements/page.tsx",
+    "frontend/app/page.tsx",
+    "frontend/app/privacy/page.tsx",
+    "frontend/app/protocols/page.tsx",
+    "frontend/app/providers/[id]/page.tsx",
+    "frontend/app/providers/page.tsx",
+    "frontend/app/rankings/compare/page.tsx",
+    "frontend/app/rankings/desk/page.tsx",
+    "frontend/app/rankings/drift/page.tsx",
+    "frontend/app/rankings/economics/page.tsx",
+    "frontend/app/rankings/models/page.tsx",
+    "frontend/app/rankings/page.tsx",
+    "frontend/app/rankings/telemetry/page.tsx",
+    "frontend/app/releases/page.tsx",
+    "frontend/app/robots.ts",
+    "frontend/app/screener/page.tsx",
+    "frontend/app/settings/page.tsx",
+    "frontend/app/signals/page.tsx",
+    "frontend/app/sitemap.ts",
+    "frontend/app/snapshots/page.tsx",
+    "frontend/app/watchlist/page.tsx",
+    "frontend/app/widgets/page.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    ".git",
+    "frontend/.next",
+    "frontend/out",
+    "frontend/node_modules",
+    "cloudflare/node_modules"
+  ]
+}

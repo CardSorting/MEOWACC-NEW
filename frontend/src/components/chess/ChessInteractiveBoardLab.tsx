@@ -9,7 +9,7 @@ import {
   generateLegalMovesFrom,
   indexToSq,
   type InteractiveBoardState,
-} from '@/chess/schemas/interactiveChess';
+} from '../../chess/schemas/interactiveChess';
 import { AstralStarIcon, ShieldCheckIcon } from './ChessEmblems';
 
 type AudiencePath = 'new-to-chess' | 'chess-player' | 'first-timer';

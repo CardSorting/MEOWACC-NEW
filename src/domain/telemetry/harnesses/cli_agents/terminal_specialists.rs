@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Emerging specialist CLI coding harnesses: Factory Droid, Warp AI, Qwen Code, Mistral Vibe.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

@@ -482,3 +482,32 @@ pub trait IUpstreamReleaseClient: Send + Sync {
 pub trait IRateLimitCoordinator: Send + Sync {
     fn check_rate_limit(&self, key: &str) -> RateLimitDecision;
 }
+
+/// Summary report returned after scanning local `HEAV3NS-MICRO` receipt workspaces.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Heav3nsSyncReport {
+    pub workspaces_dir: String,
+    pub incremental_mode: bool,
+    pub sync_duration_ms: u64,
+    pub receipt_files_scanned: usize,
+    pub files_unchanged_skipped: usize,
+    pub receipts_parsed: usize,
+    pub spool_events_ingested: usize,
+    pub glxb_shards_verified: usize,
+    pub corrupt_shards_skipped: usize,
+    pub canonical_dedup_coalesced: usize,
+    pub cursor_checkpoint_persisted: bool,
+    pub skipped_placeholders: usize,
+    pub skipped_test_artifacts: usize,
+    pub accepted: usize,
+    pub deduplicated: usize,
+    pub enriched: usize,
+    pub rejected_privacy: usize,
+    pub rejected_invalid: usize,
+    pub sealed_shards: usize,
+}
+
+/// Formal contract for syncing local `HEAV3NS-MICRO` workspaces into the telemetry kernel.
+pub trait IHeav3nsReceiptSyncer: Send + Sync {
+    fn sync_default_workspaces(&self) -> Result<Option<Heav3nsSyncReport>, StudioError>;
+}

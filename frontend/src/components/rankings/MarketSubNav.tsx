@@ -3,9 +3,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { prefetchMarketRoute } from '@/rankings/useMarketData';
+import { prefetchMarketRoute } from '../../rankings/useMarketData';
 
-export type MarketSubNavSection =
+type MarketSubNavSection =
   | 'models'
   | 'providers'
   | 'creditwatch'

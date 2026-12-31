@@ -1,8 +1,8 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { TokenomicsMarketClient } from '@/components/rankings/TokenomicsMarketClient';
+import { StudioHeader } from '../src/components/studio/StudioHeader';
+import { StudioFooter } from '../src/components/studio/StudioFooter';
+import { TokenomicsMarketClient } from '../src/components/rankings/TokenomicsMarketClient';
 import './rankings/rankings.css';
 import './rankings/rankings-shell.css';
 import './rankings/tokenomics-market.css';

@@ -4,12 +4,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { DataTier } from '@/rankings/types';
+import type { DataTier } from '../../rankings/types';
 import type {
   CuratedScheduleMetadata,
   RankingsRouteCounts,
   RankingsRouteKey,
-} from '@/rankings/curatedTypes';
+} from '../../rankings/curatedTypes';
 
 interface RankingsShellProps {
   current: RankingsRouteKey;

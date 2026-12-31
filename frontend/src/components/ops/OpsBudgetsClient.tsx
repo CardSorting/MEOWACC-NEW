@@ -3,7 +3,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useOrgOps } from '@/ops/useOrgOps';
+import { useOrgOps } from '../../ops/useOrgOps';
 import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';
 

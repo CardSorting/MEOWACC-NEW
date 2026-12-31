@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Anthropic Claude provider module (`anthropic`).
 
-use crate::domain::telemetry::providers::{
+use crate::domain::telemetry::providers::types::{
     IRankingProviderAdapter, RankingModelDescriptor, RankingProviderTier, RankingWireProtocol,
 };
 use crate::domain::telemetry::types::BillingKind;

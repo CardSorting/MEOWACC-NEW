@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { DeviceApproveClient } from '@/components/auth/DeviceApproveClient';
+import { StudioPageFrame } from '../../../src/components/studio/StudioPageFrame';
+import { DeviceApproveClient } from '../../../src/components/auth/DeviceApproveClient';
 import '../auth.css';
 
 export const metadata: Metadata = {
@@ -13,12 +12,8 @@ export const metadata: Metadata = {
 
 export default function AuthDevicePage() {
   return (
-    <div className="auth-shell">
-      <StudioHeader tone="blush" current="auth" />
-      <main id="main" className="auth-main">
-        <DeviceApproveClient />
-      </main>
-      <StudioFooter />
-    </div>
+    <StudioPageFrame preset="auth">
+      <DeviceApproveClient />
+    </StudioPageFrame>
   );
 }

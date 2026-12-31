@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
-use crate::core::StudioService;
+use crate::core::studio_service::StudioService;
 use crate::domain::{
     AccountingGuarantees, AccountingPeriod, BatchReclaimResponse, BillingKind, CreateOrgRequest,
     CreateSeatRequest, CreatedOrgResponse, DepartmentChargeback, OpsGuardrailAlert, OrgAccount,

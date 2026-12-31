@@ -5,7 +5,7 @@
 // Serves cold-boot-critical schedule & GLXB v2 shard catalog reads directly from Cloudflare D1
 // with weak ETag conditional 304 support and fail-open fallback to the Rust container.
 
-export interface D1PreparedStatementLike {
+interface D1PreparedStatementLike {
   bind(...values: unknown[]): D1PreparedStatementLike;
   first<T = unknown>(): Promise<T | null>;
   all<T = unknown>(): Promise<{ results?: T[] }>;
@@ -66,7 +66,7 @@ interface GlxbShardRow {
   max_timestamp_ms?: number | null;
 }
 
-export function edgeEtagMatches(ifNoneMatch: string | null, etag: string): boolean {
+function edgeEtagMatches(ifNoneMatch: string | null, etag: string): boolean {
   if (!ifNoneMatch) return false;
   const clean = etag.replace(/^W\//i, "").trim();
   for (const part of ifNoneMatch.split(",")) {

@@ -1,9 +1,9 @@
 // [LAYER: UI]
-import type { AccountTier, SeatRole } from '@/auth/types';
+import type { AccountTier, SeatRole } from '../auth/types';
 
-export type OnboardingStage = 'account' | 'workspace' | 'complete';
+type OnboardingStage = 'account' | 'workspace' | 'complete';
 
-export interface NativeClientPermissions {
+interface NativeClientPermissions {
   tier: AccountTier;
   tier_label: string;
   seat_limit: number;

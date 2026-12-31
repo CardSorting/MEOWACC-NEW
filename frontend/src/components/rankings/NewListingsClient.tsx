@@ -3,24 +3,20 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useMarketData } from '@/rankings/useMarketData';
-import { listCanonicalCatalogModels } from '@/rankings/marketCatalog';
+import { Icon } from '../Icon';
+import { useMarketData } from '../../rankings/useMarketData';
+import { listCanonicalCatalogModels } from '../../rankings/marketCatalog';
 import {
   formatCompactTokens,
   formatLatencyMs,
   formatUsdPrice,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
+import { formatUtcTimestampShort } from '../../lib/uiFormatters';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { MiniSparkline } from './TokenomicsPrimitives';
 
-function fmtRelativeTs(ms: number | null | undefined): string {
-  if (!ms) return '—';
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
-}
+const fmtRelativeTs = (ms: number | null | undefined): string => formatUtcTimestampShort(ms, false);
 
 export function NewListingsClient() {
   const { data, hasLiveData } = useMarketData('all');

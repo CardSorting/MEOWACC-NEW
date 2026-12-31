@@ -1,17 +1,17 @@
-// [LAYER: DOMAIN]
+// [LAYER: UI]
 // Canonical `meowacc.chess.faq/v1` FAQ schema for the Nocturne Parlor (FIDE x IDE).
 // Powers both the interactive searchable FAQ accordion and static FAQPage JSON-LD metadata.
 
-export const CHESS_FAQ_SCHEMA = 'meowacc.chess.faq/v1' as const;
+const CHESS_FAQ_SCHEMA = 'meowacc.chess.faq/v1' as const;
 
 export type ChessFaqCategoryId = 'all' | 'premise' | 'gameplay' | 'ratings' | 'companions';
 
-export interface ChessFaqCategorySpec {
+interface ChessFaqCategorySpec {
   readonly id: ChessFaqCategoryId;
   readonly label: string;
 }
 
-export interface ChessFaqItem {
+interface ChessFaqItem {
   readonly id: string;
   readonly category: Exclude<ChessFaqCategoryId, 'all'>;
   readonly question: string;

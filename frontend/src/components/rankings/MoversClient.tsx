@@ -3,15 +3,15 @@
 
 import { startTransition, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
-import { useMarketData } from '@/rankings/useMarketData';
-import type { CanonicalModelAsset } from '@/rankings/marketTypes';
-import type { RankingWindow } from '@/rankings/types';
+import { Icon } from '../Icon';
+import { useMarketData } from '../../rankings/useMarketData';
+import type { CanonicalModelAsset } from '../../rankings/marketTypes';
+import type { RankingWindow } from '../../rankings/types';
 import {
   formatCompactTokens,
   formatLatencyMs,
   formatUsdPrice,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { MiniSparkline, TrendTriangle } from './TokenomicsPrimitives';

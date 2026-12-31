@@ -14,7 +14,7 @@ export type RankingWireProtocol =
   | 'local_open_ai'
   | 'custom_open_ai';
 
-export interface RankingProviderAccent {
+interface RankingProviderAccent {
   /** Primary brand hex used in Market Share bars, charts, and pills. */
   colorHex: string;
   /** Subtle dark-plate surface tint for monogram badges. */

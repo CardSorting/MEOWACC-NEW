@@ -4,19 +4,19 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { AccountTier } from '@/auth/types';
-import { useAuthSession } from '@/auth/useAuthSession';
+import { AccountTier } from '../../auth/types';
+import { useAuthSession } from '../../auth/useAuthSession';
 import {
   GoogleSignInButton,
   humanizeGoogleOAuthError,
   sanitizeAuthReturnTo,
-} from '@/components/auth/GoogleSignInButton';
+} from './GoogleSignInButton';
 import {
   extractSignupAttribution,
   ONBOARDING_ROUTES,
   saveOnboardingDraft,
-} from '@/onboarding/routing';
-import { resolveAnalyticsRouteMeta } from '@/components/rankings/AnalyticsAuthGate';
+} from '../../onboarding/routing';
+import { resolveAnalyticsRouteMeta } from '../rankings/AnalyticsAuthGate';
 
 type AuthMode = 'login' | 'signup';
 

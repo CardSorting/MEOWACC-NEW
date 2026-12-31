@@ -1,3 +1,4 @@
+// [LAYER: UI]
 /**
  * HEAV3NS-CODE release facts.
  * Fallback values mirror https://releases.heav3ns.com/latest.json (v16.4.9, build 1649).
@@ -6,7 +7,7 @@
 
 export type Arch = 'arm64' | 'x86_64';
 
-export interface ReleaseAsset {
+interface ReleaseAsset {
   filename: string;
   url: string;
   sha256: string | null;
@@ -30,7 +31,7 @@ export interface ReleaseInfo {
 const RELEASES_REPO = 'https://github.com/CardSorting/HEAV3NS-CODE-Releases';
 const RELEASES_CDN = 'https://releases.heav3ns.com';
 export const LIVE_MANIFEST_URL = '/api/releases/heav3ns-code/latest.json';
-export const UPSTREAM_MANIFEST_URL = `${RELEASES_CDN}/latest.json`;
+const UPSTREAM_MANIFEST_URL = `${RELEASES_CDN}/latest.json`;
 export const GATEKEEPER_COMMAND = 'spctl --assess --type execute --verbose=2 /Applications/HEAV3NS-CODE.app';
 
 export const ARCH_LABEL: Record<Arch, string> = {

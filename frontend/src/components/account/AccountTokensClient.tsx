@@ -3,16 +3,12 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { IssuedScopedTokenResponse, TOKEN_SCOPE_CATALOG } from '@/auth/types';
-import { useAuthSession } from '@/auth/useAuthSession';
+import { IssuedScopedTokenResponse, TOKEN_SCOPE_CATALOG } from '../../auth/types';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { formatShortIsoDate } from '../../lib/uiFormatters';
 import { AccountShell } from './AccountShell';
 
-function fmtShortDate(iso: string | null): string {
-  if (!iso) return 'No expiry';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toISOString().slice(0, 10);
-}
+const fmtShortDate = (iso: string | null): string => formatShortIsoDate(iso);
 
 export function AccountTokensClient() {
   const auth = useAuthSession({ autoFetchSecurityLists: true });

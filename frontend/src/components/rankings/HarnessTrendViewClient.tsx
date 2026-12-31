@@ -2,16 +2,16 @@
 'use client';
 
 import { startTransition, useEffect, useMemo, useState } from 'react';
-import { useMarketData } from '@/rankings/useMarketData';
-import type { RankingWindow } from '@/rankings/types';
-import type { MarketHarnessTrendsResponse } from '@/rankings/marketTypes';
-import type { HarnessTrendSlug } from '@/rankings/paretoEngine';
+import { useMarketData } from '../../rankings/useMarketData';
+import type { RankingWindow } from '../../rankings/types';
+import type { MarketHarnessTrendsResponse } from '../../rankings/marketTypes';
+import type { HarnessTrendSlug } from '../../rankings/paretoEngine';
 import {
   getTrendsDict,
   resolveBrowserTrendsLocale,
   type TrendsLocale,
-} from '@/rankings/trendsI18n';
-import { formatCompactTokens } from '@/rankings/tokenomics';
+} from '../../rankings/trendsI18n';
+import { formatCompactTokens } from '../../rankings/tokenomics';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { HarnessParetoChart } from './HarnessParetoChart';
@@ -25,11 +25,11 @@ const WINDOWS: Array<{ id: RankingWindow; label: string }> = [
 ];
 
 export function HarnessTrendViewClient({
-  mode,
-  trendSlug,
+  mode = 'hub',
+  trendSlug = 'frontier',
 }: {
-  mode: 'hub' | 'detail';
-  trendSlug: HarnessTrendSlug;
+  mode?: 'hub' | 'detail';
+  trendSlug?: HarnessTrendSlug;
 }) {
   const [windowFilter, setWindowFilter] = useState<RankingWindow>('all');
   const [locale, setLocale] = useState<TrendsLocale>('en');

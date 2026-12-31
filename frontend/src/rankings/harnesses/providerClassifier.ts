@@ -5,7 +5,7 @@
  * wire formats, vendor prefixes, model families, and harness-native defaults.
  */
 
-export type ProviderClassificationSource =
+type ProviderClassificationSource =
   | 'explicit_provider'
   | 'api_host_endpoint'
   | 'model_wire_format'
@@ -23,7 +23,7 @@ export interface ProviderClassificationPreview {
 
 const GENERIC_PROVIDERS = new Set(['', 'auto', 'default', 'unknown', 'none', 'provider', 'custom']);
 
-export function sanitizeApiHostClient(raw: string): string {
+function sanitizeApiHostClient(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 256) return '';
   const withoutScheme = trimmed.includes('://') ? trimmed.split('://').slice(1).join('://') : trimmed;

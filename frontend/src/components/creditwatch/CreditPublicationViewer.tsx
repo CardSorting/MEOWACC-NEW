@@ -2,7 +2,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { CreditPublication } from '@/creditwatch/types';
+import type { CreditPublication } from '../../creditwatch/types';
 import {
   AuthorityBadge,
   CreditRatingBadge,
@@ -12,19 +12,15 @@ import {
   formatUtcTimestamp,
 } from './CreditWatchBadges';
 
+const PUBLICATION_KIND_LABELS: Record<string, string> = {
+  rating_action_report: 'RATING ACTION REPORT',
+  credit_watch_bulletin: 'CREDITWATCH BULLETIN',
+  periodic_credit_review: 'PERIODIC CREDIT REVIEW',
+  comparative_credit_analysis: 'COMPARATIVE CREDIT ANALYSIS',
+};
+
 function publicationKindLabel(kind: CreditPublication['kind']): string {
-  switch (kind) {
-    case 'rating_action_report':
-      return 'RATING ACTION REPORT';
-    case 'credit_watch_bulletin':
-      return 'CREDITWATCH BULLETIN';
-    case 'periodic_credit_review':
-      return 'PERIODIC CREDIT REVIEW';
-    case 'comparative_credit_analysis':
-      return 'COMPARATIVE CREDIT ANALYSIS';
-    default:
-      return 'PROVIDER CREDIT OPINION';
-  }
+  return PUBLICATION_KIND_LABELS[kind] ?? 'PROVIDER CREDIT OPINION';
 }
 
 export function CreditPublicationViewer({

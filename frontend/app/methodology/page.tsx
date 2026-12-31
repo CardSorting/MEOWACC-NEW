@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { MethodologyClient } from '@/components/rankings/MethodologyClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { MethodologyClient } from '../../src/components/rankings/MethodologyClient';
 import '../rankings/rankings-shell.css';
 import '../rankings/tokenomics-market.css';
 
@@ -15,10 +14,8 @@ export const metadata: Metadata = {
 
 export default function MethodologyPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="rankings" />
+    <StudioPageFrame current="rankings">
       <MethodologyClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

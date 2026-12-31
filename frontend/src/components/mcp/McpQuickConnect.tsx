@@ -3,8 +3,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { rankingHarnessFactory } from '@/rankings/harnesses';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { rankingHarnessFactory } from '../../rankings/harnesses';
 
 const MCP_ENDPOINT = 'https://meowacc.com/mcp';
 

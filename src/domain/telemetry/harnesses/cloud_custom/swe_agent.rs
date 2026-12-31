@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Princeton SWE-agent autonomous repository-repair harness adapter.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

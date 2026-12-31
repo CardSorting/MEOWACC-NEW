@@ -2,7 +2,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCuratedSchedule } from '@/rankings/useCuratedRankings';
+import { useCuratedSchedule } from '../../rankings/useCuratedRankings';
 import { RankingsShell } from './RankingsShell';
 import { DeskAccess } from './DeskAccess';
 

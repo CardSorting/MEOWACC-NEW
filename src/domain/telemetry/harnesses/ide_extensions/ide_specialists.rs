@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Specialist IDE extensions: Gemini Code Assist and Tabnine Agent.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

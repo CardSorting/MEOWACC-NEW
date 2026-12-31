@@ -2,11 +2,9 @@
 //! Streamlined 2-stage workspace onboarding state machine (`Account -> Workspace -> Complete`),
 //! draft sessionStorage persistence, and onboarding API client (no subscription paywall step).
 
-import type { AuthSessionState } from '@/auth/types';
 import type {
   CompleteOnboardingPayload,
   OnboardingDraft,
-  OnboardingStage,
   OnboardingStatusResponse,
   SignupAttribution,
   WorkspaceArchetypePreset,
@@ -60,46 +58,6 @@ export const DEFAULT_ARCHETYPES: WorkspaceArchetypePreset[] = [
     default_department: 'Platform Engineering',
   },
 ];
-
-export function hasActiveTierSubscription(
-  session?: Pick<AuthSessionState, 'authenticated'> | null,
-): boolean {
-  return Boolean(session?.authenticated);
-}
-
-export function resolveOnboardingStage(
-  session?: Pick<AuthSessionState, 'authenticated' | 'onboarding_completed'> | null,
-): OnboardingStage {
-  if (!session?.authenticated) return 'account';
-  if (session.onboarding_completed === false) return 'workspace';
-  return 'complete';
-}
-
-export function resolveOnboardingRouteForStage(stage: OnboardingStage): string {
-  switch (stage) {
-    case 'account':
-      return ONBOARDING_ROUTES.authSignup;
-    case 'workspace':
-      return ONBOARDING_ROUTES.workspace;
-    case 'complete':
-      return ONBOARDING_ROUTES.consoleHome;
-  }
-}
-
-export function sanitizeReturnTo(raw?: string | null, fallback = '/ops'): string {
-  const trimmed = raw?.trim() ?? '';
-  if (
-    !trimmed ||
-    !trimmed.startsWith('/') ||
-    trimmed.startsWith('//') ||
-    trimmed.startsWith('/\\') ||
-    trimmed.includes('://') ||
-    trimmed.startsWith('/auth')
-  ) {
-    return fallback;
-  }
-  return trimmed;
-}
 
 export function extractSignupAttribution(
   params: Pick<URLSearchParams, 'get'>,

@@ -9,9 +9,9 @@ import {
   formatTerminationLabel,
   type ChessArenaOverviewPayload,
   type ChessPoolId,
-} from '@/chess/schemas/arena';
-import { buildReplayFrames, SHOWCASE_OPERA_MOVES } from '@/chess/schemas/replayBoard';
-import { fetchArenaOverview, fetchMatchPgn } from '@/chess/api/arenaClient';
+} from '../../chess/schemas/arena';
+import { buildReplayFrames, SHOWCASE_OPERA_MOVES } from '../../chess/schemas/replayBoard';
+import { fetchArenaOverview, fetchMatchPgn } from '../../chess/api/arenaClient';
 import { ChessWorldShell } from './ChessWorldShell';
 
 export function ChessMatchesClient() {

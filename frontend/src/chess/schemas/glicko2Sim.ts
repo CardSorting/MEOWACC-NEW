@@ -1,20 +1,20 @@
-// [LAYER: DOMAIN]
+// [LAYER: UI]
 // Exact TypeScript implementation of MEOW/ACC's canonical Mark Glickman Glicko-2 rating engine
 // (1:1 parity with `src/domain/chess/glicko2.rs`). Pure domain math, zero I/O.
 // Used exclusively for the clearly labeled client-side Illustrative Glicko-2 Observatory Simulator.
 
 import type { ChessLeagueTierSpec } from './arena';
 
-export const GLICKO2_SCALE = 173.7178;
-export const GLICKO2_BASE = 1500.0;
-export const GLICKO2_TAU = 0.5;
-export const GLICKO2_TOLERANCE = 1e-6;
-export const GLICKO2_MIN_RD = 30.0;
-export const GLICKO2_MAX_RD = 350.0;
-export const GLICKO2_MIN_VOL = 0.01;
-export const GLICKO2_MAX_VOL = 0.2;
-export const GLICKO2_RATING_FLOOR = 100.0;
-export const GLICKO2_RATING_CEILING = 3500.0;
+const GLICKO2_SCALE = 173.7178;
+const GLICKO2_BASE = 1500.0;
+const GLICKO2_TAU = 0.5;
+const GLICKO2_TOLERANCE = 1e-6;
+const GLICKO2_MIN_RD = 30.0;
+const GLICKO2_MAX_RD = 350.0;
+const GLICKO2_MIN_VOL = 0.01;
+const GLICKO2_MAX_VOL = 0.2;
+const GLICKO2_RATING_FLOOR = 100.0;
+const GLICKO2_RATING_CEILING = 3500.0;
 
 export interface SimGlicko2State {
   readonly rating: number;
@@ -22,14 +22,14 @@ export interface SimGlicko2State {
   readonly volatility: number;
 }
 
-export interface SimGlicko2Result {
+interface SimGlicko2Result {
   readonly opponentRating: number;
   readonly opponentRd: number;
   /** 1.0 = win, 0.5 = draw, 0.0 = loss */
   readonly score: number;
 }
 
-export interface SimStakesPreview {
+interface SimStakesPreview {
   readonly winDelta: number;
   readonly drawDelta: number;
   readonly lossDelta: number;

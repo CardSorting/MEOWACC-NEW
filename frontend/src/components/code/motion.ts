@@ -1,3 +1,4 @@
+// [LAYER: UI]
 'use client';
 
 import { type RefObject, useEffect, useState } from 'react';

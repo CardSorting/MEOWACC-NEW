@@ -4,18 +4,18 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMarketData } from '@/rankings/useMarketData';
+import { useMarketData } from '../../rankings/useMarketData';
 import {
   useMarketAlerts,
   type AlertRuleKind,
-} from '@/rankings/useMarketAlerts';
-import type { StaticCatalogModelInfo } from '@/rankings/marketCatalog';
+} from '../../rankings/useMarketAlerts';
+import type { StaticCatalogModelInfo } from '../../rankings/marketCatalog';
 import {
   deriveModelTicker,
   formatCompactTokens,
   formatLatencyMs,
   formatUsdPrice,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
 import { TokenCompositionBar } from './TokenCompositionBar';
 import { InteractiveMarketChart } from './InteractiveMarketChart';
 import { DualAxisCapVolumeChart } from './MarketChartsPrimitives';

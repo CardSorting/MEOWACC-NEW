@@ -1,3 +1,4 @@
+// [LAYER: UI]
 /** MEOW/ACC mark: a rounded tile wearing cat ears, with the studio slash. */
 export function MeowMark({ size = 34, title, inverse = false }: { size?: number; title?: string; inverse?: boolean }) {
   const tile = inverse ? '#ffffff' : 'var(--pink-500, #ff2d8d)';

@@ -2,9 +2,9 @@
 //! Categorized landing-page FAQ with scannable takeaway chips and Schema.org FAQPage JSON-LD
 //! following GALXAI's landing-page conversion & AEO strategy.
 
-export type HomeFaqCategory = 'getting-started' | 'pricing' | 'finops' | 'desktop';
+type HomeFaqCategory = 'getting-started' | 'pricing' | 'finops' | 'desktop';
 
-export interface HomeFaqItem {
+interface HomeFaqItem {
   id: string;
   category: HomeFaqCategory;
   takeaways: readonly string[];
@@ -12,7 +12,7 @@ export interface HomeFaqItem {
   a: string;
 }
 
-export const HOME_FAQ_CATEGORIES: ReadonlyArray<{
+const HOME_FAQ_CATEGORIES: ReadonlyArray<{
   id: 'all' | HomeFaqCategory;
   label: string;
 }> = [
@@ -23,7 +23,7 @@ export const HOME_FAQ_CATEGORIES: ReadonlyArray<{
   { id: 'all', label: 'All questions' },
 ];
 
-export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
+const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
   {
     id: 'faq-01',
     category: 'getting-started',

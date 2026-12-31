@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Fast acceleration & multi-model router hubs (`openrouter`, `groq`, `cerebras`, `together`, `fireworks`).
 
-use crate::domain::telemetry::providers::{
+use crate::domain::telemetry::providers::types::{
     IRankingProviderAdapter, RankingModelDescriptor, RankingProviderTier, RankingWireProtocol,
 };
 use crate::domain::telemetry::types::BillingKind;

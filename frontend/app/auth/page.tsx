@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { AuthPageClient } from '@/components/auth/AuthPageClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { AuthPageClient } from '../../src/components/auth/AuthPageClient';
 import './auth.css';
 
 export const metadata: Metadata = {
@@ -13,12 +12,8 @@ export const metadata: Metadata = {
 
 export default function AuthPage() {
   return (
-    <div className="auth-shell">
-      <StudioHeader tone="blush" current="auth" />
-      <main id="main" className="auth-main">
-        <AuthPageClient />
-      </main>
-      <StudioFooter />
-    </div>
+    <StudioPageFrame preset="auth">
+      <AuthPageClient />
+    </StudioPageFrame>
   );
 }

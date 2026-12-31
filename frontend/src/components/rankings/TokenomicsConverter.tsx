@@ -2,12 +2,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { CanonicalModelAsset } from '@/rankings/marketTypes';
+import type { CanonicalModelAsset } from '../../rankings/marketTypes';
 import {
   formatCompactTokens,
   formatLatencyMs,
   formatUsdPrice,
-} from '@/rankings/tokenomics';
+} from '../../rankings/tokenomics';
 
 type ConverterBasis = 'turns' | 'ships' | 'engineers';
 

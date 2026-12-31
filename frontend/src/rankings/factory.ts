@@ -1,5 +1,6 @@
 // [LAYER: UI]
 import type { ProviderShareEntry } from './curatedTypes';
+import { lookupWithFallback } from '../lib/uiFormatters';
 import {
   AnthropicRankingModule,
   CerebrasRankingModule,
@@ -84,7 +85,7 @@ function humanizeSlug(slug: string): string {
  * single canonical registry for every provider and model displayed in MEOW/ACC Rankings —
  * deterministic brand colors, monograms, tier grouping, alias normalization, and rich search.
  */
-export class RankingProviderFactory {
+class RankingProviderFactory {
   private readonly modules = new Map<string, RankingProviderModule>();
   private readonly aliases = new Map<string, string>();
   private readonly order: string[] = [];
@@ -130,8 +131,7 @@ export class RankingProviderFactory {
   }
 
   get(providerId: string): RankingProviderModule {
-    const normalized = this.normalizeProviderId(providerId);
-    return this.modules.get(normalized) ?? this.modules.get('custom')!;
+    return lookupWithFallback(this.modules, this.normalizeProviderId(providerId), 'custom');
   }
 
   getGuide(providerId: string): RankingProviderGuide {

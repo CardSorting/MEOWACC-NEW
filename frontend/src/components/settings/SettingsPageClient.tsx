@@ -9,9 +9,9 @@ import {
   DEFAULT_ACCOUNT_SETTINGS,
   DefaultDashboard,
   RankingsLens,
-} from '@/auth/types';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { AccountShell } from '@/components/account/AccountShell';
+} from '../../auth/types';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { AccountShell } from '../account/AccountShell';
 
 export function SettingsPageClient() {
   const auth = useAuthSession();

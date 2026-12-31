@@ -2,7 +2,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useOrgOps } from '@/ops/useOrgOps';
+import { useOrgOps } from '../../ops/useOrgOps';
 import { InvestmentProof } from './InvestmentProof';
 import { OpsAuthGate } from './OpsAuthGate';
 import { OpsShell } from './OpsShell';

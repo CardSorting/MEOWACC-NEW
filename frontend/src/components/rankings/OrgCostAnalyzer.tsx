@@ -3,13 +3,13 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '@/components/Icon';
+import { Icon } from '../Icon';
 import type {
   DataTier,
   ModelRunEconomics,
   OrgEconomicsResponse,
   SavedOrgPortfolio,
-} from '@/rankings/types';
+} from '../../rankings/types';
 
 type AnalyzerTab = 'frontier' | 'simulator';
 

@@ -1,8 +1,7 @@
 // [LAYER: UI]
 import type { Metadata } from 'next';
-import { StudioHeader } from '@/components/studio/StudioHeader';
-import { StudioFooter } from '@/components/studio/StudioFooter';
-import { GlobalChartsClient } from '@/components/rankings/GlobalChartsClient';
+import { StudioPageFrame } from '../../src/components/studio/StudioPageFrame';
+import { GlobalChartsClient } from '../../src/components/rankings/GlobalChartsClient';
 import '../rankings/rankings-shell.css';
 import '../rankings/tokenomics-market.css';
 
@@ -15,10 +14,8 @@ export const metadata: Metadata = {
 
 export default function GlobalChartsPage() {
   return (
-    <>
-      <StudioHeader tone="blush" current="rankings" />
+    <StudioPageFrame current="rankings">
       <GlobalChartsClient />
-      <StudioFooter />
-    </>
+    </StudioPageFrame>
   );
 }

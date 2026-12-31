@@ -3,8 +3,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 export function DeviceApproveClient() {
   const auth = useAuthSession();

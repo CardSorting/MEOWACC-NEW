@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { RankingWindow, ReplayFeedback } from './types';
+import { subscribeListenerSet } from '../lib/uiFormatters';
 import {
   invalidateShardedCache,
   loadCuratedJsonbShard,
@@ -40,7 +41,7 @@ export interface MarketSignalRecord {
   metric_label: string;
 }
 
-export interface PublicationAuditRecord {
+interface PublicationAuditRecord {
   revision: number;
   published_at_ms: number;
   next_refresh_at_ms: number;
@@ -54,7 +55,7 @@ export interface PublicationAuditRecord {
   snapshot_sha256: string;
 }
 
-export interface GlxbShardAuditRecord {
+interface GlxbShardAuditRecord {
   revision: number;
   route: string;
   shard_id: number;
@@ -67,7 +68,7 @@ export interface GlxbShardAuditRecord {
   sha256: string;
 }
 
-export interface MarketSnapshotsAuditPayload {
+interface MarketSnapshotsAuditPayload {
   publications: PublicationAuditRecord[];
   glxb_shards: GlxbShardAuditRecord[];
   persistence?: {
@@ -346,7 +347,7 @@ function clearColdBootRetry(): void {
   coldRetryAttempt = 0;
 }
 
-export async function fetchMarketWindow(
+async function fetchMarketWindow(
   windowFilter: RankingWindow = 'all',
   opts?: { force?: boolean },
 ): Promise<void> {
@@ -464,7 +465,7 @@ export async function fetchMarketWindow(
   return promise;
 }
 
-export async function fetchMarketSignals(force = false): Promise<void> {
+async function fetchMarketSignals(force = false): Promise<void> {
   if (typeof window === 'undefined') return;
   if (!force && state.signals && Date.now() - state.signalsFetchedAt < REVALIDATE_TTL_MS) return;
   if (inFlightSignals) return inFlightSignals;
@@ -494,7 +495,7 @@ export async function fetchMarketSignals(force = false): Promise<void> {
   return inFlightSignals;
 }
 
-export async function fetchMarketSnapshotsAudit(force = false): Promise<void> {
+async function fetchMarketSnapshotsAudit(force = false): Promise<void> {
   if (typeof window === 'undefined') return;
   if (
     !force &&
@@ -599,12 +600,8 @@ function retainSharedSse(): () => void {
   };
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+const subscribe = (listener: () => void): (() => void) =>
+  subscribeListenerSet(listeners, listener);
 
 function getClientSnapshot(): StoreState {
   return state;

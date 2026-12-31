@@ -3,8 +3,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useAuthSession } from '@/auth/useAuthSession';
-import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+import { useAuthSession } from '../../auth/useAuthSession';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface PendingOAuthRequestInfo {
   request_id: string;

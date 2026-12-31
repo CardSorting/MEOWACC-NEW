@@ -3,8 +3,8 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { AccountTier } from '@/auth/types';
-import { useAuthSession } from '@/auth/useAuthSession';
+import { AccountTier } from '../../auth/types';
+import { useAuthSession } from '../../auth/useAuthSession';
 import { AccountShell } from './AccountShell';
 
 function initialsFor(name: string): string {

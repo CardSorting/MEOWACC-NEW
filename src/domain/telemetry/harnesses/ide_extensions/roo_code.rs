@@ -1,7 +1,7 @@
 // [LAYER: DOMAIN]
 //! Roo Code multi-mode VS Code extension harness adapter.
 
-use crate::domain::telemetry::harnesses::{
+use crate::domain::telemetry::harnesses::types::{
     HarnessCategory, HarnessProviderStrategy, HarnessStaticSpec, HarnessSyncTransport,
     StaticHarnessAdapter,
 };

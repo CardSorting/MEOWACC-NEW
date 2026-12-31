@@ -1,3 +1,4 @@
+// [LAYER: UI]
 /** Pure static export. No server, no database. */
 const nextConfig = {
   output: 'export',

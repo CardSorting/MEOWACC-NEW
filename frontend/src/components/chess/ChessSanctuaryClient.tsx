@@ -11,9 +11,9 @@ import {
   getLeagueColor,
   type ChessArenaOverviewPayload,
   type ChessLeaderboardEntry,
-} from '@/chess/schemas/arena';
-import { CHESS_CHARACTER_ROSTER, type ChessCharacterId } from '@/chess/schemas/characters';
-import { fetchArenaOverview, fetchMatchPgn, fetchPoolLeaderboard } from '@/chess/api/arenaClient';
+} from '../../chess/schemas/arena';
+import { CHESS_CHARACTER_ROSTER, type ChessCharacterId } from '../../chess/schemas/characters';
+import { fetchArenaOverview, fetchMatchPgn, fetchPoolLeaderboard } from '../../chess/api/arenaClient';
 import { PoolTempoIcon, RarityStars } from './ChessEmblems';
 import { ChessFaqSection } from './ChessFaqSection';
 import { ChessGameFlowStage } from './ChessGameFlowStage';
