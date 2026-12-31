@@ -93,7 +93,7 @@ export function OpsGuardrailsClient() {
           {isSolo && !finopsEnabled ? (
             <div className="ops-solo-banner" role="region" aria-label="Solo optional observability">
               <div className="ops-solo-banner__copy">
-                <strong>FinOps spend alerts are optional &amp; paused on Solo Maker</strong>
+                <strong>FinOps spend alerts are optional &amp; paused</strong>
                 <p>
                   All FinOps features are non-blocking observability. Enable Personal FinOps in
                   Budgets whenever you want estimated monthly spend alerts.

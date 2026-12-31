@@ -81,12 +81,12 @@ export function DeviceApproveClient() {
       <div className="auth-editorial">
         <div className="auth-editorial__head">
           <h1>
-            Link your <span className="auth-nowrap">MCP Harness</span> or desktop app to your plan.
+            Link your <span className="auth-nowrap">IDE, CLI, or MCP Harness</span> to MEOW/ACC.
           </h1>
           <p className="auth-editorial__lead">
-            Authorizing this device binds a least-privilege, tier-attached seat token to your
-            MEOW/ACC workspace for MEOWACC, CLI agents, and Streamable HTTP <code>/mcp</code>{' '}
-            telemetry sync.
+            Authorizing this device binds a least-privilege, seat-scoped Open Access token to your
+            MEOW/ACC workspace for MEOWACC Native, MEOWACC-VS, CLI agents, and Streamable HTTP{' '}
+            <code>/mcp</code> telemetry sync.
           </p>
         </div>
 
@@ -106,8 +106,8 @@ export function DeviceApproveClient() {
             <div>
               <div className="auth-highlight__title">Terms of Service (v2026.12)</div>
               <p className="auth-highlight__copy">
-                Seat limits, advisory spend observability, and device revocation follow your
-                selected Solo, Studio, or Enterprise plan.
+                Open Access workspace capabilities, advisory spend observability, and instant device
+                revocation apply across every seat.
               </p>
             </div>
           </li>
@@ -119,7 +119,7 @@ export function DeviceApproveClient() {
             <div>
               <div className="auth-highlight__title">Privacy Policy (v2026.12)</div>
               <p className="auth-highlight__copy">
-                Zero source code, zero prompts, and zero raw file paths leave your Mac.
+                Zero source code, zero prompts, and zero raw file paths leave your machine.
               </p>
             </div>
           </li>
@@ -147,13 +147,13 @@ export function DeviceApproveClient() {
         {approvedInfo ? (
           <div className="auth-banner auth-banner--success" role="status">
             <p>
-              <strong>Mac authorized.</strong> Linked seat <code>{approvedInfo.seat_handle}</code>{' '}
-              on <strong>{approvedInfo.org_name}</strong> ({approvedInfo.plan_tier.toUpperCase()}).
-              You can return to MEOWACC now.
+              <strong>Device authorized.</strong> Linked seat <code>{approvedInfo.seat_handle}</code>{' '}
+              on <strong>{approvedInfo.org_name}</strong> (Open Access). You can return to MEOWACC
+              or VS Code now.
             </p>
             <div className="auth-banner__actions">
-              <Link href="/ops" className="auth-btn-secondary">
-                Open Intelligence Ops
+              <Link href="/account/insights" className="auth-btn-secondary">
+                Open Usage &amp; Insights
               </Link>
               <Link href="/account" className="auth-btn-secondary">
                 Manage Workspaces
@@ -208,7 +208,7 @@ export function DeviceApproveClient() {
             </div>
 
             <div className="auth-field">
-              <label htmlFor="dev-org">Team &amp; plan workspace</label>
+              <label htmlFor="dev-org">Workspace</label>
               <select
                 id="dev-org"
                 className="auth-input"
@@ -217,7 +217,7 @@ export function DeviceApproveClient() {
               >
                 {auth.session.workspaces.map((ws) => (
                   <option key={ws.org_id} value={ws.org_id}>
-                    {ws.name} ({ws.tier.toUpperCase()} · {ws.cost_center_code})
+                    {ws.name} (Open Access · {ws.cost_center_code})
                   </option>
                 ))}
               </select>
@@ -263,7 +263,7 @@ export function DeviceApproveClient() {
               aria-busy={busy}
             >
               {busy && <span className="auth-spinner" aria-hidden="true" />}
-              <span>{busy ? 'Authorizing Mac…' : 'Authorize Mac & Accept Agreements'}</span>
+              <span>{busy ? 'Authorizing Device…' : 'Authorize Device & Accept Agreements'}</span>
             </button>
           </form>
         )}

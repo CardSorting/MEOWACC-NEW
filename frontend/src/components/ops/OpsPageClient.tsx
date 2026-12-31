@@ -82,7 +82,7 @@ export function OpsPageClient() {
         {isSolo && !finopsEnabled && (
           <div className="ops-solo-banner" role="region" aria-label="Optional Solo FinOps notice">
             <div className="ops-solo-banner__copy">
-              <strong>FinOps is optional on Solo Maker ($0/mo)</strong>
+              <strong>FinOps is optional on personal workspaces</strong>
               <p>
                 No GL codes or spend targets are required to code, sync MCP harnesses, or view your
                 Usage &amp; Insights. Enable Personal FinOps anytime for non-blocking monthly spend
@@ -269,24 +269,20 @@ export function OpsPageClient() {
               <div className="ops-triage-row">
                 <div className="ops-triage-row__top">
                   <span className="ops-triage-row__title">
-                    {isSolo
-                      ? 'Solo owner seat (1/1)'
-                      : nonOwnerIdleSeats > 0
-                        ? `${nonOwnerIdleSeats} idle seat${nonOwnerIdleSeats === 1 ? '' : 's'} reclaimable`
-                        : 'Zero ghost seats'}
+                    {nonOwnerIdleSeats > 0
+                      ? `${nonOwnerIdleSeats} idle seat${nonOwnerIdleSeats === 1 ? '' : 's'} reclaimable`
+                      : 'Zero ghost seats'}
                   </span>
                   <span
                     className={`ops-severity ${nonOwnerIdleSeats > 0 ? 'ops-severity--action' : 'ops-severity--ok'}`}
                   >
-                    {isSolo ? 'SOLO' : nonOwnerIdleSeats > 0 ? 'ACTION' : 'PASS'}
+                    {nonOwnerIdleSeats > 0 ? 'ACTION' : 'PASS'}
                   </span>
                 </div>
                 <p className="ops-triage-row__desc">
-                  {isSolo
-                    ? 'Solo Maker includes your personal owner seat with zero idle-seat overhead. Upgrade anytime if you add teammates.'
-                    : nonOwnerIdleSeats > 0
-                      ? `Inactive beyond your ${accountSettings.idle_seat_reclaim_days}-day policy window. Reclaim atomically and log to Audit Trail.`
-                      : `All non-owner seats are active within your ${accountSettings.idle_seat_reclaim_days}-day window.`}
+                  {nonOwnerIdleSeats > 0
+                    ? `Inactive beyond your ${accountSettings.idle_seat_reclaim_days}-day policy window. Reclaim atomically and log to Audit Trail.`
+                    : `All workspace seats are active within your ${accountSettings.idle_seat_reclaim_days}-day window (up to 250 seats included in Open Access).`}
                 </p>
                 <div className="ops-triage-row__actions">
                   {!isSolo && nonOwnerIdleSeats > 0 && (

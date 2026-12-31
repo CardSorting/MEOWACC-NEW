@@ -160,6 +160,7 @@ impl StudioService {
             req.seat_handle.as_deref(),
             &device_label,
             consent,
+            false,
         )?;
 
         {
@@ -271,6 +272,7 @@ impl StudioService {
             None,
             &device_label,
             consent,
+            false,
         )
     }
 
@@ -290,6 +292,7 @@ impl StudioService {
             None,
             "MEOWACC Workspace Switch",
             consent,
+            true,
         )
     }
 
@@ -300,6 +303,7 @@ impl StudioService {
         requested_handle: Option<&str>,
         device_label: &str,
         consent: LegalConsentRecord,
+        preserve_telemetry_opt_in: bool,
     ) -> Result<DeviceBindingManifest, StudioError> {
         let mut user = self.ledger().get_user(account_id)?;
         let target_org_id = requested_org_id
@@ -323,10 +327,13 @@ impl StudioService {
             ));
         }
 
-        // Persist accepted legal consent & force telemetry opt-in enabled on consent acceptance.
+        // Persist accepted legal consent; enable telemetry opt-in on initial consent acceptance,
+        // while preserving an explicit user opt-out across workspace switches.
         user.active_org_id = org.org_id.clone();
         user.legal_consent = Some(consent.clone());
-        user.settings.telemetry_contributor_opt_in = true;
+        if !preserve_telemetry_opt_in {
+            user.settings.telemetry_contributor_opt_in = true;
+        }
         user.last_login_at = Utc::now();
         self.ledger().save_user(user.clone())?;
 

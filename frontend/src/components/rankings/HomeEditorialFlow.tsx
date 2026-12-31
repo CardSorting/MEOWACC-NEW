@@ -209,9 +209,9 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     id: 'flat-pricing',
     category: 'pricing',
-    q: 'How does MEOW/ACC flat team pricing compare to per-seat AI coding tools?',
-    a: 'Solo is $0/mo forever. Small Studio is a flat $39/mo (annual) or $49/mo (monthly) for up to 15 seats with 0% BYOK API markup — roughly $2.60/seat at capacity compared to $585/mo on $39/seat IDEs.',
-    takeaways: ['$0/mo Solo forever', '$39/mo flat for 15 seats', '0% BYOK key markup'],
+    q: 'Are there subscription tiers or per-seat fees on MEOW/ACC?',
+    a: 'No. MEOW/ACC is Open Access — $0 platform fee across MEOWACC Native, MEOWACC-VS, CLI, Agent Swarm, Pro Desk rankings, and up to 250 workspace seats with 0% BYOK API markup.',
+    takeaways: ['Open Access ($0)', 'Up to 250 seats included', '0% BYOK key markup'],
   },
 ];
 
@@ -1181,14 +1181,10 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
 
             <div className="ge-estimator-results">
               <div className="ge-est-kpi">
-                <span>MEOW/ACC Flat Plan</span>
+                <span>MEOW/ACC Open Access</span>
                 <strong className="ge-mono">${meowPlanMonthly}/mo</strong>
                 <small>
-                  {teamSeats <= 1
-                    ? 'Solo ($0 forever)'
-                    : teamSeats <= 15
-                      ? `Small Studio ($${effectivePerSeat.toFixed(2)}/seat)`
-                      : `Enterprise ($${effectivePerSeat.toFixed(2)}/seat)`}
+                  Open Access ($0/seat · up to 250 seats · 0% BYOK markup)
                 </small>
               </div>
               <div className="ge-est-kpi">

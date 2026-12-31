@@ -1000,7 +1000,7 @@ async fn meowacc_vs_transport_enroll_settings_telemetry_and_logout_revocation() 
     let patched_body = body_json(patched).await;
     assert_eq!(patched_body["telemetry_contributor_opt_in"], false);
 
-    // 3. GET /api/auth/client-entitlement reflects updated telemetry_opt_in
+    // 3. GET /api/auth/client-entitlement reflects updated telemetry_opt_in + no-store + Open Access
     let ent_resp = app
         .clone()
         .oneshot(
@@ -1014,17 +1014,58 @@ async fn meowacc_vs_transport_enroll_settings_telemetry_and_logout_revocation() 
         .await
         .unwrap();
     assert_eq!(ent_resp.status(), StatusCode::OK);
+    assert_eq!(
+        ent_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
     let ent = body_json(ent_resp).await;
     assert_eq!(ent["telemetry_opt_in"], false);
+    assert_eq!(ent["native_permissions"]["tier_label"], "Open Access");
+    assert_eq!(ent["native_permissions"]["seat_limit"], 250);
+    assert_eq!(ent["native_permissions"]["studio_projects_enabled"], true);
+    assert_eq!(ent["native_permissions"]["studio_bots_enabled"], true);
+    assert_eq!(ent["native_permissions"]["overlay_enabled"], true);
+
+    // 3b. POST /api/auth/client-switch-workspace preserves explicit telemetry opt-out + returns no-store
+    let switched_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/client-switch-workspace")
+                .header("content-type", "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::from(
+                    json!({ "org_id": binding["org_id"] }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(switched_resp.status(), StatusCode::OK);
+    assert_eq!(
+        switched_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    let switched = body_json(switched_resp).await;
+    assert_eq!(switched["telemetry_opt_in"], false);
+    assert_eq!(switched["native_permissions"]["tier_label"], "Open Access");
 
     // 4. POST /api/telemetry/ingest with MEOWACC-VS headers + SHA-256 wire integrity
+    let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
     let telemetry_body = json!({
         "events": [{
             "schema": "heav3ns.telemetry/v2",
             "eventId": "ev-vscode-001",
             "turnId": "turn-vs-1",
             "frameIndex": 1,
-            "timestampMs": 1_765_500_000_000_u64,
+            "timestampMs": now_ms,
             "provider": "anthropic",
             "model": "claude-sonnet-4",
             "runtimeVersion": "0.1.10",
@@ -1060,6 +1101,23 @@ async fn meowacc_vs_transport_enroll_settings_telemetry_and_logout_revocation() 
         .await
         .unwrap();
     assert_eq!(ingest_resp.status(), StatusCode::OK);
+
+    // 4b. GET /api/account/insights works with MEOWACC-VS device bearer token and shows synced turn
+    let insights_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/account/insights?days=30&scope=personal")
+                .header(header::AUTHORIZATION, format!("Bearer {device_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(insights_resp.status(), StatusCode::OK);
+    let insights = body_json(insights_resp).await;
+    assert_eq!(insights["kpis"]["total_turns"], 1);
 
     // 5. POST /api/auth/logout MUST revoke the meow_tok_* device token server-side
     let logout_resp = app

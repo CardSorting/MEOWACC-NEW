@@ -25,6 +25,7 @@ export const heav3nsCodeHarness = defineHarnessModule({
     'heavens-code',
     'meowacc-code',
     'meowacc-native',
+    'meowacc-vs',
   ],
   matchPriority: 100,
   clientSignatures: [
@@ -32,12 +33,13 @@ export const heav3nsCodeHarness = defineHarnessModule({
     'meowacc-code',
     'meowacc-native',
     'meowacc-runtime',
+    'meowacc-vs',
     'heav3ns',
     'heav3ns-code',
     'heavens-code',
     'heav3ns-micro',
   ],
-  extensionIds: ['meowacc.meowacc', 'meowacc.heav3ns-code'],
+  extensionIds: ['meowacc.meowacc', 'meowacc.meowacc-vs', 'meowacc.heav3ns-code'],
   toolFingerprints: ['cas_snapshot', 'cas_undo', 'pod_swarm', 'dag_dispatch'],
   envMarkers: ['HEAV3NS_HOME', 'HEAV3NS_WORKSPACE_ID', 'HEAV3NS_MICRO'],
   buildSetupSnippet: ({ endpointUrl }) => ({

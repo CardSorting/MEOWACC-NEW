@@ -125,11 +125,10 @@ export function DeskAccess({
             </div>
 
             <div className="takehome-box desk-flywheel">
-              <strong>Give-to-Get &amp; Team Accounts:</strong> Developers running{' '}
-              <strong>MEOWACC</strong> earn <strong>Pro Desk</strong> by
-              contributing anonymized structural turns—or{' '}
-              <Link href="/ops">provision a Solo, Studio, or Enterprise Org account on /ops</Link>{' '}
-              for team seats and signed quarterly OPEX accounting statements.
+              <strong>Open Access &amp; Team Workspaces:</strong> Every authenticated{' '}
+              <strong>MEOW/ACC</strong> account automatically unlocks <strong>Pro Desk</strong>{' '}
+              across MEOWACC Native and MEOWACC-VS — or{' '}
+              <Link href="/ops">manage up to 250 team seats and signed quarterly OPEX packets on /ops</Link>.
             </div>
           </div>
 

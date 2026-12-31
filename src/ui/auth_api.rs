@@ -448,7 +448,12 @@ async fn device_start_handler(
     let base = infer_public_base_url(&headers);
     let google_configured = is_google_oauth_configured();
     match service.auth_device_start(req, &base, google_configured) {
-        Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
+        Ok(resp) => (
+            StatusCode::CREATED,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(resp),
+        )
+            .into_response(),
         Err(e) => map_error(e),
     }
 }
@@ -466,6 +471,7 @@ async fn device_approve_handler(
     match service.auth_device_approve(&principal, req) {
         Ok(binding) => (
             StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
             Json(json!({ "ok": true, "binding": binding })),
         )
             .into_response(),
@@ -478,7 +484,12 @@ async fn device_poll_handler(
     Json(req): Json<DeviceAuthPollRequest>,
 ) -> Response {
     match service.auth_device_poll(req) {
-        Ok(resp) => (StatusCode::OK, Json(resp)).into_response(),
+        Ok(resp) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(resp),
+        )
+            .into_response(),
         Err(e) => map_error(e),
     }
 }
@@ -488,7 +499,12 @@ async fn client_enroll_handler(
     Json(req): Json<ClientEnrollRequest>,
 ) -> Response {
     match service.auth_client_enroll(req) {
-        Ok(binding) => (StatusCode::OK, Json(binding)).into_response(),
+        Ok(binding) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(binding),
+        )
+            .into_response(),
         Err(e) => map_error(e),
     }
 }
@@ -502,7 +518,12 @@ async fn client_entitlement_handler(
         Err(e) => return map_error(e),
     };
     match service.auth_client_entitlement(&principal) {
-        Ok(ent) => (StatusCode::OK, Json(ent)).into_response(),
+        Ok(ent) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(ent),
+        )
+            .into_response(),
         Err(e) => map_error(e),
     }
 }
@@ -518,7 +539,12 @@ async fn client_switch_workspace_handler(
         Err(e) => return map_error(e),
     };
     match service.auth_client_switch_workspace(&principal, &req.org_id) {
-        Ok(binding) => (StatusCode::OK, Json(binding)).into_response(),
+        Ok(binding) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(binding),
+        )
+            .into_response(),
         Err(e) => map_error(e),
     }
 }

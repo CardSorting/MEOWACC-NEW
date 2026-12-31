@@ -149,12 +149,7 @@ interface HeaderUserSummary {
 
 function formatTierLabel(raw?: string | null): string | null {
   if (!raw) return null;
-  const lower = raw.trim().toLowerCase();
-  if (lower === 'solo') return 'Classic';
-  if (lower === 'native') return 'Native';
-  if (lower === 'studio') return 'Studio';
-  if (lower === 'enterprise') return 'Enterprise';
-  return null;
+  return 'Open Access';
 }
 
 function extractHeaderUser(data: Partial<AuthSessionState> | null): HeaderUserSummary | null {
@@ -183,16 +178,12 @@ function extractHeaderUser(data: Partial<AuthSessionState> | null): HeaderUserSu
     tier,
     tierLabel: formatTierLabel(tier),
     finopsEnabled,
-    needsTierActivation: data.tier_subscribed === false,
+    needsTierActivation: false,
   };
 }
 
 function buildContextualAuthHref(mode: 'login' | 'signup', pathname: string | null): string {
   const qs = new URLSearchParams({ mode });
-  if (mode === 'signup') {
-    qs.set('plan', 'solo');
-    qs.set('interval', 'annual');
-  }
   if (pathname && pathname !== '/' && !pathname.startsWith('/auth')) {
     const safeReturn = sanitizeAuthReturnTo(pathname, '');
     if (safeReturn) {
@@ -702,7 +693,7 @@ export function StudioHeader({
                     className="studio-drawer__btn studio-drawer__btn--primary"
                     onClick={() => setMobileOpen(false)}
                   >
-                    Start free ($0/mo)
+                    Start free
                   </Link>
                 </div>
               )}

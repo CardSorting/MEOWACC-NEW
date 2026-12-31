@@ -101,7 +101,7 @@ export function OpsBudgetsClient() {
           </h1>
           <p>
             {isSolo
-              ? 'Completely optional on Solo Maker. Set a personal advisory spend alert or client GL code whenever useful—all FinOps targets are observability-only and never block coding.'
+              ? 'Completely optional on personal workspaces. Set a personal advisory spend alert or client GL code whenever useful—all FinOps targets are observability-only and never block coding.'
               : 'Track estimated daily API burn against advisory period pacing, update GL cost-center labels, and compare unit cost per 1,000 verified lines across departments. Alerts are non-blocking.'}
           </p>
         </div>

@@ -63,14 +63,14 @@ export function OpsShell({
               >
                 {authWorkspaces.map((ws) => (
                   <option key={ws.org_id} value={ws.org_id}>
-                    {ws.name} ({ws.tier.toUpperCase()})
+                    {ws.name}
                   </option>
                 ))}
               </select>
             ) : (
               <span className="ws-context-name">{statement.org_name}</span>
             )}
-            <span className="ws-tier-pill">{statement.tier.toUpperCase()}</span>
+            <span className="ws-tier-pill">OPEN ACCESS</span>
             {isSolo && !finopsEnabled ? (
               <span className="ws-tier-pill ws-tier-pill--soft">FINOPS OPTIONAL</span>
             ) : (
@@ -131,8 +131,8 @@ export function OpsShell({
             Investment Proof
           </Link>
           <Link href="/ops/seats" aria-current={current === 'seats' ? 'page' : undefined}>
-            {isSolo ? 'Seat (1/1)' : 'Team Seats'}
-            {!isSolo && statement.idle_seats > 0 && (
+            Team Seats
+            {statement.idle_seats > 0 && (
               <span className="ws-subnav__badge">{statement.idle_seats} idle</span>
             )}
           </Link>

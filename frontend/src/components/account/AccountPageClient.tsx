@@ -149,12 +149,12 @@ export function AccountPageClient() {
                 </div>
 
                 <div className="acct-badges">
-                  <span className="acct-pill acct-pill--green">PRO DESK ACTIVE</span>
+                  <span className="acct-pill acct-pill--green">OPEN ACCESS · PRO DESK</span>
                   {activeWs && (
                     <span className="acct-pill">
                       {activeFinopsEnabled
-                        ? `${activeWs.cost_center_code} · ${activeWs.tier.toUpperCase()}`
-                        : `${activeWs.tier.toUpperCase()} · FINOPS OPTIONAL`}
+                        ? `${activeWs.cost_center_code} · FINOPS ON`
+                        : 'FINOPS OPTIONAL'}
                     </span>
                   )}
                 </div>
@@ -206,8 +206,8 @@ export function AccountPageClient() {
                 <div>
                   <h2>Workspaces ({auth.session.workspaces.length})</h2>
                   <p className="acct-section__sub">
-                    Switch active accounting contexts across Solo, Small Studio, and Enterprise
-                    units.
+                    Switch active workspaces — every workspace includes Open Access (up to 250 seats
+                    and optional FinOps observability).
                   </p>
                 </div>
                 <button
@@ -256,16 +256,16 @@ export function AccountPageClient() {
                       />
                     </div>
                     <div className="acct-field">
-                      <label htmlFor="ws-tier">Scale</label>
+                      <label htmlFor="ws-tier">Workspace profile</label>
                       <select
                         id="ws-tier"
                         className="acct-select"
                         value={wsTier}
                         onChange={(e) => setWsTier(e.target.value as AccountTier)}
                       >
-                        <option value="solo">Solo (1 seat)</option>
-                        <option value="studio">Studio (15 seats)</option>
-                        <option value="enterprise">Enterprise (250 seats)</option>
+                        <option value="solo">Personal (FinOps optional · 250 seats)</option>
+                        <option value="studio">Team Studio (FinOps on · 250 seats)</option>
+                        <option value="enterprise">Engineering Org (FinOps on · 250 seats)</option>
                       </select>
                     </div>
                     <div className="acct-field">
@@ -306,7 +306,7 @@ export function AccountPageClient() {
               <div className="acct-ledger">
                 <div className="acct-ws-row acct-ws-row--head" aria-hidden="true">
                   <span>Workspace</span>
-                  <span>Tier</span>
+                  <span>Access</span>
                   <span>Cost Center</span>
                   <span>Seat Cap</span>
                   <span>Status</span>
@@ -317,7 +317,7 @@ export function AccountPageClient() {
                       <div className="acct-ws-name">{ws.name}</div>
                       <div className="acct-ws-id">{ws.org_id}</div>
                     </div>
-                    <span className="acct-mono">{ws.tier.toUpperCase()}</span>
+                    <span className="acct-mono">OPEN ACCESS</span>
                     <span className="acct-mono">
                       {ws.finops_enabled === false ? 'Optional (Off)' : ws.cost_center_code}
                     </span>
