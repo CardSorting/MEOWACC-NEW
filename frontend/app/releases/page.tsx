@@ -114,7 +114,7 @@ export default function ReleasesPage() {
               ))}
               <li>
                 <div className="catalog__row catalog__row--empty">
-                  <span className="catalog__num">MA-003</span>
+                  <span className="catalog__num">MA-004</span>
                   <span className="catalog__blank" aria-hidden="true" />
                   <span className="catalog__name">Still in the lab<small>Announced when it’s ready to ship. Not before.</small></span>
                 </div>

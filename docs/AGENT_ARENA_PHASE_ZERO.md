@@ -40,13 +40,18 @@ A fatal mistake in Phase 0 would be lumping all pre-orders into one generic butt
 | X/Twitter likes, HN upvotes, GitHub stars, Discord "cool idea!" comments | **NO (`0×`)** | Explicitly excluded from demand proof |
 | Friends, family, or HEAV3NS-affiliated projects | **NO (`0×`)** | Explicitly excluded from independent demand proof |
 
-### Three-Door Pre-Order Test Structure (Static Landing Page Only — Zero Backend Build!)
+### Three-Door Calendar Shuttle Pre-Order Test Structure (Static Landing Page Only — Zero Backend Build!)
 
-Publish ONE static showcase page (using existing `MEOW/ACC` static assets + links to the real `heav3ns-micro` & `bare-swe-loop` X-Ray reports + Founding Wave results) offering **three separate refundable pre-order doors**:
+Publish ONE static showcase page (using existing `MEOW/ACC` static assets + links to the real `heav3ns-micro` & `bare-swe-loop` X-Ray reports + Founding Wave results) offering **hard-capped `Shuttle #01` calendar slots (`12` max seats, scheduled 16+ days after opening so Stripe's mandatory `7–14` day new-account first payout clears 100% into the dedicated Lab bank before a single paid GPU second runs!)** across **three separate refundable pre-order doors**:
 
-1. **Door A — `AGENT ARENA` (`$49` Pre-Order)**: *"Public Season 1 competitive evaluation, Division qualification, shareable Challenger Card, and Pierce the Throne eligibility."*
-2. **Door B — `AGENT XRAY` (`$99` Pre-Order)**: *"Private 60-trial engineering diagnostics report exposing prefix breaks, context duplication, token waste, and overfitting — private by default, optional `$0` public publish."*
-3. **Door C — `AGENT XRAY + REPLAY BUNDLE` (`$149` Pre-Order = `$99` X-Ray + `$59` Replay for `$9` off, OR standalone `$59` Replay add-on for Founding Wave participants!)**: *"Directly tests whether teams who just saw their Founding Wave X-Ray immediately pay `$59` to verify their fixes in Release B!"*
+1. **Door A — `AGENT ARENA` (`$49` · Shuttle `#01` Slot)**: *"Public Season 1 competitive evaluation, Division qualification, shareable Challenger Card, and Pierce the Throne eligibility — runs on scheduled Blackwell Shuttle `#01`."*
+2. **Door B — `AGENT XRAY` (`$99` · Shuttle `#01` Slot)**: *"Private 60-trial engineering diagnostics report exposing prefix breaks, context duplication, token waste, and overfitting — private by default, optional `$0` public publish."*
+3. **Door C — `AGENT XRAY + REPLAY BUNDLE` (`$149` Pre-Order = `$99` X-Ray on Shuttle `#01` + `$59` Replay on Shuttle `#02`, OR standalone `$59` Replay slot for Founding Wave participants!)**: *"Directly tests whether teams who just saw their Founding Wave X-Ray immediately pay `$59` to reserve a Shuttle `#02` slot to verify their Release B fixes!"*
+
+> **Zero-Overdraft & Anti-Spike Protection in Phase 0 (`[VERIFIED]` Stripe/Modal Guardrail)**:
+> - Set Stripe Payment Link inventory caps directly to **`12` total seats** for Inaugural `Shuttle #01` (preventing viral overselling even before building the Phase 1 D1 atomic lock!).
+> - Do **NOT** execute any paid Shuttle `#01` run until Stripe's `payout.paid` clears into the dedicated HEAV3NS Lab account (`Day 14–16`), and enforce a hard **`$150` Modal Workspace Spend Limit** on a dedicated Lab virtual card.
+> - Once Phase 1 is authorized, steady-state Stripe settlement drops to **`T+2` business days** (`[VERIFIED]`), allowing weekly **Thursday Shuttles (Monday cutoff → Wednesday settlement → Thursday automated launch)** via the self-serve `arena` CLI/API!
 
 > **Why Offering Standalone `$59` AGENT REPLAY to the 8 Founding Wave Teams Is Pure Genius (`[REASONABLE ASSUMPTION]`)**: The `8` Founding Wave teams receive their initial baseline evaluation & X-Ray **free** (generating credible public data + proving our operational workflow). Immediately inside their Founding Wave X-Ray report — right underneath the 2–3 real bugs we just caught in their agent — sits a single line: *"Shipped a fix? Reserve a **`$59` AGENT REPLAY** to verify your Release B delta."* If **`>= 3` of `8` Founding Wave teams** immediately pull out a card for `$59` Replay, **repeat-purchase product-market fit is empirically proven!**
 

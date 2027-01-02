@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build --webpack",
+    "build": "next build --webpack && mkdir -p out/arena && cp ../bin/meow-arena.mjs out/arena/meow-arena.mjs",
     "start": "npx serve out",
     "typecheck": "tsc --noEmit",
     "deploy:cf": "npm run build && wrangler deploy"

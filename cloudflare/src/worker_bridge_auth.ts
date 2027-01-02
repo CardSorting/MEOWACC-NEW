@@ -9,6 +9,14 @@ export async function sha256Bytes(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(digest);
 }
 
+export function bytesToHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
 export async function constantTimeEqualSecret(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
   const [da, db] = await Promise.all([

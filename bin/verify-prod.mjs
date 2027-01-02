@@ -32,6 +32,7 @@ async function main() {
     '/',
     '/providers',
     '/harnesses',
+    '/arena',
     '/connect',
     '/harnesses/trends',
     '/harnesses/trends/frontier',
@@ -408,6 +409,33 @@ async function main() {
   }
   await assertOk('/api/account/insights', { expectStatus: 401 });
   console.log('✓ /api/auth/session (unauthenticated, no-store) & /api/account/insights (401 fail-closed) OK');
+
+  // 6. MA-003 Agent Arena Calendar Shuttle API & Self-Serve CLI asset
+  const arenaOverview = await (await assertOk('/api/arena/v1/overview')).json();
+  if (
+    arenaOverview.schema !== 'meowacc.arena.overview/v1' ||
+    arenaOverview.catalog_id !== 'MA-003' ||
+    !Array.isArray(arenaOverview.shuttles) ||
+    arenaOverview.shuttles.length < 1
+  ) {
+    throw new Error(`/api/arena/v1/overview invalid payload: ${JSON.stringify(arenaOverview).slice(0, 200)}`);
+  }
+  const arenaSlots = await (await assertOk('/api/arena/v1/slots')).json();
+  if (
+    arenaSlots.schema !== 'meowacc.arena.slots/v1' ||
+    !Array.isArray(arenaSlots.shuttles) ||
+    arenaSlots.shuttles.length < 1
+  ) {
+    throw new Error(`/api/arena/v1/slots invalid payload: ${JSON.stringify(arenaSlots).slice(0, 200)}`);
+  }
+  const arenaCliResp = await assertOk('/arena/meow-arena.mjs');
+  const arenaCliText = await arenaCliResp.text();
+  if (!arenaCliText.includes('HEAV3NS AGENT ARENA') || !arenaCliText.includes('preflight_digest')) {
+    throw new Error('/arena/meow-arena.mjs did not return valid self-serve CLI script');
+  }
+  console.log(
+    `✓ MA-003 Agent Arena (/arena, /api/arena/v1/overview, /api/arena/v1/slots [${arenaSlots.shuttles.length} shuttles], /arena/meow-arena.mjs) OK`,
+  );
 
   console.log('ALL STRICT PRODUCTION SMOKE CHECKS PASSED.');
 }

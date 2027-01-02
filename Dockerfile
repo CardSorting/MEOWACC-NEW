@@ -7,6 +7,7 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,id=meowacc-npm-cache,target=/root/.npm \
     npm ci --prefer-offline --no-audit
+COPY bin/meow-arena.mjs /app/bin/meow-arena.mjs
 COPY frontend/ ./
 RUN npm run build
 

@@ -39,4 +39,16 @@ export const CATALOG: CatalogEntry[] = [
     ink: '#ffffff',
     icon: '/releases/meowacc/meowacc-logo.png',
   },
+  {
+    catalog: 'MA-003',
+    slug: 'agent-arena',
+    name: 'AGENT ARENA',
+    line: 'Independent OS-sandboxed coding agent testing lab & competitive arcade. Calendar-only Blackwell shuttles, private X-Ray forensics, Replay diffs & zero-dependency self-serve CLI.',
+    status: 'out-now',
+    platform: 'Web · CLI · REST API',
+    href: '/arena',
+    field: '#f59e0b',
+    ink: '#05060a',
+    icon: '/releases/meowacc/meowacc-logo.png',
+  },
 ];

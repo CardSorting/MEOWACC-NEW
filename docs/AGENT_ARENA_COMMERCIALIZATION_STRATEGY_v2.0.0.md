@@ -180,11 +180,56 @@ To prove whether `<= 5.0 min/order` is genuinely achievable (not wishful thinkin
 
 ### 5.3 Five Non-Negotiable Operational Firewalls (Zero Continuous Founder Availability!)
 
-1. **Asynchronous Batch Queue SLA (`24–48h` Turnaround, NEVER Real-Time)**: Customers are promised results within **24–48 hours** via scheduled batch windows (e.g., `2×/week` at `< 25` orders/mo, `1×/day` at `>= 50` orders/mo). William never carries a pager, never responds on weekends, and can take a 2-week art vacation simply by toggling a **"Next Batch Opens [Date]"** banner on the checkout page!
+1. **Fixed-Capacity Calendar Shuttles + Cash-Cleared Gate (NEVER Uncapped On-Demand!)**: Orders are accepted strictly into **hard-capped Calendar Lab Shuttles** (e.g., `12` slots per weekly Thursday Shuttle; Monday `23:59 UTC` cutoff → Stripe `T+2` settles into the dedicated Lab bank Wednesday → Thursday Shuttle executes automatically). William never carries a pager, never fronts personal money for GPUs, and can take a 3-week art vacation simply by not seeding open calendar shuttles in D1! *(Full architecture in §5.4 below.)*
 2. **Hard "No Custom Debugging" Boundary**: Explicitly stated on the Stripe checkout checkbox: *"If your container fails inside the sandbox due to an agent crash after passing local calibration, you receive full stderr/stdout crash forensics + ONE automated re-submission token. HEAV3NS does not debug customer Dockerfiles or agent source code."*
 3. **Self-Service Infrastructure-Fault Refund Rule**: Any run with `infra_error > 0` triggers an automatic `$0` re-run; if a second run fails due to HEAV3NS infrastructure, the system flags a 1-click full refund — zero email negotiation.
-4. **Hard Runtime & Spend Circuit Breakers**: Every trial kills at `150s`; every submission aborts cleanly at `45 min` GPU wall-clock (`~400K` generated tokens) and still delivers partial X-Ray forensics of where the agent deadlocked — eliminating runaway-bill emergencies.
-5. **Kill-Switch Trigger**: If trailing 30-day average founder handling time exceeds **`10.0 minutes/order`** across `>= 15` orders, **pause new paid intake immediately** and either fix the automation bottleneck or sunset paid intake cleanly.
+4. **Hard Runtime & Spend Circuit Breakers**: Every trial kills at `150s`; every submission aborts cleanly at `45 min` GPU wall-clock (`~400K` generated tokens) and still delivers partial X-Ray forensics of where the agent deadlocked — plus a hard Modal Workspace Spend Limit (`$150` per 12-slot shuttle) linked strictly to a dedicated Lab debit/virtual card.
+5. **Kill-Switch Trigger**: If trailing 30-day average founder handling time exceeds **`10.0 minutes/order`** across `>= 15` orders, **pause new calendar shuttle drops immediately** and either fix the automation bottleneck or sunset paid intake cleanly.
+
+### 5.4 Zero-Overdraft Calendar Shuttle & Self-Serve CLI/API Architecture (`[VERIFIED]` Stripe/Modal + `[REASONABLE ASSUMPTION]`)
+
+A hidden working-capital trap kills indie compute services: if a launch post goes viral and `1,000` users buy `$99` X-Rays overnight (`$99,000` gross), Modal charges `$6,500–$12,500` in GPU usage immediately while Stripe enforces a mandatory **7–14 day first-payout hold** on new US accounts (and may impose a **10–50% rolling reserve** on sudden spikes) (`[VERIFIED]` via `stripe.com`).
+
+To make personal overdrafts **physically impossible** while keeping the customer experience **100% self-serve, prestigious, and zero-touch**, AGENT ARENA operates strictly as a **Calendar-Only Fixed-Capacity Lab Shuttle** (analogous to TSMC Multi-Project Wafer tape-out shuttles or Formula 1 wind-tunnel bookings):
+
+- **Brand Framing (Prestige, Not Scarcity Apology)**: *"HEAV3NS Lab runs fixed-capacity Blackwell Verification Shuttles every Thursday (`12` slots/week) to guarantee isolated hardware parity and zero noisy-neighbor GPU contention."*
+- **Launch vs. Steady-State Settlement Alignment (`[VERIFIED]` Stripe Rules)**:
+  - **Shuttle `#01` (Brand-New Stripe Account, Days `1–16`)**: Capped at `8–12` founding slots; booking closes Day `2`; Stripe's mandatory `7–14` day first payout lands in the dedicated Lab bank by Day `14–15`; **Shuttle `#01` fires automatically on Day `16`**.
+  - **Shuttle `#02+` (Steady State, `T+2` US Settlement)**: Weekly **Thursday Shuttles** with a **Monday `23:59 UTC` cutoff**. Stripe settles `T+2` business days (by Wednesday) → cash is **100% cleared in the Lab bank 24 hours before GPUs wake** → customers wait only **`3–6` days** total!
+- **Dedicated Bank + Virtual Card + Modal Hard Cap**: Stripe payouts deposit exclusively into a dedicated HEAV3NS Lab checking account; Modal bills a dedicated virtual debit card tied ONLY to that account with a hard **Modal Workspace Spend Limit** (`$150` per 12-slot shuttle `[VERIFIED]` Modal feature). Zero link to William's personal accounts.
+- **Self-Serve Lightweight CLI & 4-Endpoint Worker API (Zero Manual Email Intake!)**:
+
+```text
+1. Local Preflight ($0, runs on developer's laptop — zero server load):
+   $ arena check ./Dockerfile
+   ✓ 3/3 calibration tasks passed · Wire parity OK · Signed preflight_token
+
+2. Browse Open Calendar Shuttles (GET /api/arena/slots):
+   $ arena slots
+   SHUTTLE-04 | Thu Jan 21 | Cutoff Mon Jan 18 23:59 UTC | 4/12 slots open | OPEN
+   SHUTTLE-05 | Thu Jan 28 | Cutoff Mon Jan 25 23:59 UTC | 12/12 slots open | OPEN
+
+3. Atomic Slot Lock & Payment (POST /api/arena/reserve — impossible to oversell!):
+   $ arena submit --shuttle SHUTTLE-04 --tier xray --image ghcr.io/org/agent@sha256:9f3c...
+   → Cloudflare D1 executes atomic `UPDATE shuttles SET reserved = reserved + 1 WHERE reserved < capacity`
+     (15-min TTL soft hold; auto-releases if checkout is abandoned)
+   → Returns Stripe Checkout URL bound to (shuttle_id, slot_id, image_sha256, preflight_token)
+
+4. Cash-Cleared Execution State Machine (100% Automated — Zero Clicks From William):
+   [RESERVED] ──(checkout.session.completed)──► [BOOKED_PENDING_SETTLEMENT]
+                                                         │
+        (Stripe `payout.paid` confirms funds cleared in Lab bank
+         AND `settled_lab_balance >= shuttle_max_gpu_cap * 2.0`)
+                                                         ▼
+                                               [CLEARED_FOR_LAUNCH]
+                                                         │
+        (Thursday Cron wakes Modal ONCE for all 12 slots under Modal hard Spend Limit)
+                                                         ▼
+   [REPORT_READY] ◄── R2 signed report + SVG Card + webhook/email + `$ arena pull <run_id>`
+```
+
+- **Zero-Touch Edge-Case Handling**: If an individual transaction faces a bank/card settlement delay past Wednesday's cutoff, the Worker automatically rolls that single slot cleanly into the next week's shuttle (`SHUTTLE-05`) and updates `GET /api/arena/status/<id>` + sends an automated notice — **zero human triage, zero compute overdraft**.
+- **Self-Funded Capacity Scaling**: When `SHUTTLE-04` finishes with `~$700+` settled net profit already sitting in the Lab bank, William optionally increments D1 `capacity` from `12` → `24` slots for future shuttles — scaling strictly out of settled profits, never personal credit.
 
 ---
 

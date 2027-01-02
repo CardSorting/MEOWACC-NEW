@@ -5,6 +5,7 @@
 // blocks raw secret patterns fail-closed, and stores directly in `SOVEREIGN_TELEMETRY_BUCKET`.
 
 import {
+  bytesToHex,
   constantTimeEqualSecret,
   isPlaceholderSecret,
   scopedJsonResponse,
@@ -70,14 +71,6 @@ const PRIVATE_ADMIN_HEADERS: Record<string, string> = {
 
 function adminJson(payload: unknown, status: number): Response {
   return scopedJsonResponse(payload, status, PRIVATE_ADMIN_HEADERS);
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    out += bytes[i].toString(16).padStart(2, "0");
-  }
-  return out;
 }
 
 function validateSovereignObjectKey(rawKey: string): string | null {

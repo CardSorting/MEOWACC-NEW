@@ -21,6 +21,7 @@ export type StudioHeaderCurrent =
   | 'providers'
   | 'creditwatch'
   | 'chess'
+  | 'arena'
   | 'harnesses'
   | 'analytics'
   | 'connect'
@@ -63,7 +64,7 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
     kind: 'group',
     key: 'market',
     label: 'Market',
-    matches: ['rankings', 'providers', 'creditwatch', 'harnesses'],
+    matches: ['rankings', 'providers', 'creditwatch', 'harnesses', 'arena'],
     items: [
       {
         key: 'rankings',
@@ -88,6 +89,12 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
         href: '/harnesses',
         label: 'Harnesses',
         description: 'AI coding harness rankings, Pareto trends & MCP sync',
+      },
+      {
+        key: 'arena',
+        href: '/arena',
+        label: 'Agent Arena',
+        description: 'MA-003 Blackwell calendar shuttles, X-Ray forensics & self-serve CLI',
       },
     ],
   },

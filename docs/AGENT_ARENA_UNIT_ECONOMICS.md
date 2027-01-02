@@ -111,7 +111,44 @@ When we execute standard 60-trial runs at **`C=4` continuous batching** (which `
 > **Pricing & Architecture Verdict (`[VERIFIED]` math)**:
 > 1. **`$99` Agent X-Ray** is bulletproof across both Base (`$71.62` net after labor) and Stress (`$45.25` even at `C=1` & `12m` ops; `$69.00` at `C=4` & `5m` ops).
 > 2. **`$59` Agent Replay** is structurally healthy (`$35.07` Base; `$33.77` Stress `C=4`) because repeat challengers already pass calibration with minimal ops friction.
-> 3. **`$49` Arena Challenge** is **ONLY economically defensible if**: (a) it runs on **`C=4` continuous batching** (note: `Velocity Division` must then use a standardized `C=4` contention envelope OR require a `C=1` serial calibration sub-slice — see [`AGENT_ARENA_EVALUATION_STANDARD.md`](./AGENT_ARENA_EVALUATION_STANDARD.md) §2), AND (b) founder handling stays strictly `<= 5 min`. If `C=1` serial is strictly required for all 60 trials on `$49`, raise Arena Challenge to **`$59`–`$69`** to preserve safety margin!
+> 3. **`$49` Arena Challenge** is **ONLY economically defensible if**: (a) it runs inside a **packed Calendar Shuttle (`12/wake`)** or **`C=4` continuous batching** (note: `Velocity Division` must then use a standardized `C=4` contention envelope OR require a `C=1` serial calibration sub-slice — see [`AGENT_ARENA_EVALUATION_STANDARD.md`](./AGENT_ARENA_EVALUATION_STANDARD.md) §2), AND (b) founder handling stays strictly `<= 5 min`. If unbatched `C=1` serial is strictly required for all 60 trials on `$49`, raise Arena Challenge to **`$59`–`$69`** to preserve safety margin!
+
+### 2.6 Zero-Overdraft Working-Capital Architecture & 12-Slot Calendar Shuttle Economics (`[VERIFIED]` Calculation)
+
+A critical working-capital risk exists whenever compute is billed faster than merchant payouts settle:
+- **Stripe New-Account First Payout (`[VERIFIED]`, `stripe.com`)**: Mandatory **`7–14` calendar days** hold (cannot be waived).
+- **Stripe Steady-State US Payout (`[VERIFIED]`, `stripe.com`)**: **`T+2` business days** after the first payout clears; sudden volume spikes or multi-month delivery promises risk a **`10–50%` rolling reserve**.
+- **Modal Billing & Hard Caps (`[VERIFIED]`, `modal.com`)**: Monthly billing with mid-cycle threshold charges, protected by a configurable **Workspace Spend Limit** that immediately halts execution at a hard dollar ceiling.
+
+Switching from uncapped ad-hoc intake to **Hard-Capped `12`-Slot Weekly Calendar Shuttles (`12` runs packed into ONE single GPU wake)** simultaneously eliminates overdraft risk AND slashes cold-wake GPU overhead by **`91%` (`$2.72 → $0.23/run`, or `$0.24` with 5% retry buffer)**:
+
+#### A. Per-SKU Unit Economics Inside a 12-Slot Calendar Shuttle (`12/wake`, Cash-Cleared Gate)
+
+| Shuttle Mode | Offering | Amort. Wake | GPU Pod | Direct Infra | Total Var Cash | Cash Contrib (`%`) | Founder Labor (`@ $150/h`) | **Net After Labor (`$`)** | **Net After Labor (`%`)** |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Shuttle Base** *(`28s/t`, `C=1`, `4m` ops)* | **Arena (`$49`)** | `$0.24` | `$5.71` | **`$6.11`** | `$10.19` | `$38.81` (`79.2%`) | `$10.00` (`4m`) | **`$28.81`** | **`58.8%`** |
+| **Shuttle Base** *(`28s/t`, `C=1`, `4m` ops)* | **Replay (`$59`)** | `$0.24` | `$5.71` | **`$6.21`** | `$10.95` | `$48.05` (`81.4%`) | `$10.00` (`4m`) | **`$38.05`** | **`64.5%`** |
+| **Shuttle Base** *(`28s/t`, `C=1`, `4m` ops)* | **X-Ray (`$99`)** | `$0.24` | `$5.71` | **`$6.51`** | `$14.40` | `$84.60` (`85.5%`) | `$10.00` (`4m`) | **`$74.60`** | **`75.3%`** |
+| **Shuttle Stress `C=1`** *(`45s/t`, `5m` ops)* | **Arena (`$49`)** | `$0.25` | `$9.89` | **`$10.41`** | `$16.15` | `$32.85` (`67.0%`) | `$12.50` (`5m`) | **`$20.35`** ✅ | **`41.5%`** ✅ |
+| **Shuttle Stress `C=1`** *(`45s/t`, `5m` ops)* | **X-Ray (`$99`)** | `$0.25` | `$9.89` | **`$10.81`** | `$22.01` | `$76.99` (`77.8%`) | `$12.50` (`5m`) | **`$64.49`** ✅ | **`65.1%`** ✅ |
+| **Shuttle Stress `C=4`** *(`45s/t`, `4m` ops)* | **Arena (`$49`)** | `$0.25` | `$3.63` | **`$4.15`** | `$9.89` | `$39.11` (`79.8%`) | `$10.00` (`4m`) | **`$29.11`** ✅ | **`59.4%`** ✅ |
+| **Shuttle Stress `C=4`** *(`45s/t`, `4m` ops)* | **Replay (`$59`)** | `$0.25` | `$3.63` | **`$4.25`** | `$10.98` | `$48.02` (`81.4%`) | `$10.00` (`4m`) | **`$38.02`** ✅ | **`64.4%`** ✅ |
+| **Shuttle Stress `C=4`** *(`45s/t`, `4m` ops)* | **X-Ray (`$99`)** | `$0.25` | `$3.63` | **`$4.55`** | `$15.75` | `$83.25` (`84.1%`) | `$10.00` (`4m`) | **`$73.25`** ✅ | **`74.0%`** ✅ |
+
+#### B. Per-Shuttle Working-Capital Coverage Ledger (`12` Paid Slots: `3` Arena + `5` X-Ray + `4` Replay)
+
+| Cash-Flow Step (Weekly Cadence: Mon Cutoff → Wed Settlement → Thu Launch) | Exact Amount | Working-Capital Coverage | Shuttle Wall Time |
+| :--- | :---: | :---: | :---: |
+| **Gross Ticket Sales (`12` hard-capped slots; Avg ARPU `$73.17`)** | `$878.00` | — | — |
+| **Less Blended Stripe Fees (`3.425% + $0.30/txn`)** | `-$33.67` | — | — |
+| **SETTLED CASH CLEARED IN LAB BANK ACCOUNT (Wednesday, `T+2`)** | **`$844.33`** | **100% cleared BEFORE GPU wake!** | — |
+| Outflow — **Base `C=1` Full Shuttle Infra** (`12/wake`, `28s/t`) | `$75.78` (`$68.56` GPU) | **`11.1×` covered by settled cash** | `6.43 hrs` |
+| Outflow — **Stress `C=1` Full Shuttle Infra** (`12/wake`, `45s/t`) | `$127.31` (`$118.64` GPU) | **`6.6×` covered by settled cash** | `10.62 hrs` |
+| Outflow — **Stress `C=4` Full Shuttle Infra** (`12/wake`, `45s/t`) | `$52.23` (`$43.57` GPU) | **`16.2×` covered by settled cash** | `3.90 hrs` |
+| Outflow — **Absolute Circuit-Breaker Ceiling** *(all 12 agents hit `45m` kill-switch)* | `$94.14` GPU | **`9.0×` covered by settled cash** | `9.27 hrs` |
+| **Recommended Hard Modal Workspace Spend Limit (Dedicated Lab Virtual Card)** | **`$150.00 / shuttle`** | **Leaves `>= $694.33` untouched cash surplus!** | — |
+
+> **Working-Capital Verdict (`[VERIFIED]` math)**: Even if a launch goes viral (`1,000+` visitors), atomic D1 slot capping stops sales cleanly at Slot `12`, Stripe `payout.paid` clears **`$844.33`** into the dedicated Lab bank *before* Thursday's GPU wake, and Modal's `$150.00` hard Spend Limit guarantees William can **never** suffer a compute overdraft or front personal cash.
 
 ---
 

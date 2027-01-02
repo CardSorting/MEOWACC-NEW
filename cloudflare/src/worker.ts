@@ -20,6 +20,11 @@ import {
   handleAdminSovereignTelemetryRequest,
   type SovereignR2BucketLike,
 } from "./worker_sovereign_telemetry.ts";
+import {
+  ARENA_API_PREFIX,
+  handleArenaEdgeRequest,
+  sweepArenaShuttlesOnCron,
+} from "./worker_arena.ts";
 
 export interface Env {
   ASSETS: {
@@ -62,6 +67,9 @@ export interface Env {
   MEOWACC_RANKINGS_CADENCE_SECS?: string;
   MEOWACC_FAST_SYNC_SECS?: string;
   LOCAL_CONTAINER_URL?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  ARENA_STRIPE_API_BASE?: string;
 }
 
 interface KVNamespaceLike {
@@ -476,7 +484,9 @@ export default {
 
     if (
       request.method === "OPTIONS" &&
-      (url.pathname === "/mcp" || url.pathname === "/.well-known/mcp.json")
+      (url.pathname === "/mcp" ||
+        url.pathname === "/.well-known/mcp.json" ||
+        url.pathname.startsWith(`${ARENA_API_PREFIX}/`))
     ) {
       return new Response(null, {
         status: 204,
@@ -484,7 +494,7 @@ export default {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, OPTIONS",
           "access-control-allow-headers":
-            "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, x-meowacc-harness, x-meowacc-provider, x-meowacc-model, x-meowacc-desk-key",
+            "content-type, accept, authorization, idempotency-key, mcp-session-id, mcp-protocol-version, x-meowacc-harness, x-meowacc-provider, x-meowacc-model, x-meowacc-desk-key, x-meowacc-internal-secret, stripe-signature",
           "access-control-max-age": "86400",
           "x-request-id": reqId,
         },
@@ -522,6 +532,11 @@ export default {
         { status: dbOk ? "ok" : "degraded", db: dbOk },
         { status: dbOk ? 200 : 503 }
       );
+    } else if (
+      url.pathname === ARENA_API_PREFIX ||
+      url.pathname.startsWith(`${ARENA_API_PREFIX}/`)
+    ) {
+      resp = await handleArenaEdgeRequest(request, url, env);
     } else if (
       url.pathname === MANIFEST_PATH &&
       (request.method === "GET" || request.method === "HEAD")
@@ -658,6 +673,10 @@ export default {
     ctx?: { waitUntil(promise: Promise<unknown>): void }
   ): Promise<void> {
     const run = (async () => {
+      // Sweep expired MA-003 Agent Arena soft holds, seal past-cutoff shuttles & enforce zero-overdraft launch gate
+      await sweepArenaShuttlesOnCron(env, Date.now()).catch((err) => {
+        console.error("[meowacc:arena-cron] sweep failed:", err);
+      });
       if (!env.MEOWACC_CONTAINER) {
         return;
       }
