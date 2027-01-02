@@ -10,6 +10,7 @@ type MarketSubNavSection =
   | 'providers'
   | 'creditwatch'
   | 'harnesses'
+  | 'arena'
   | 'harness_trends'
   | 'categories'
   | 'protocols'
@@ -36,6 +37,7 @@ const PRIMARY_ITEMS: Array<{
   { id: 'providers', href: '/providers', label: 'Providers' },
   { id: 'creditwatch', href: '/creditwatch', label: 'CreditWatch' },
   { id: 'harnesses', href: '/harnesses', label: 'Harnesses' },
+  { id: 'arena', href: '/arena', label: 'Agent Arena' },
   { id: 'categories', href: '/categories', label: 'Categories' },
   { id: 'protocols', href: '/protocols', label: 'Protocols' },
   { id: 'movers', href: '/movers', label: 'Movers' },

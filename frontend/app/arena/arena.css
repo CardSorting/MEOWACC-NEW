@@ -278,7 +278,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .arena-stage-card__char {
@@ -686,6 +687,456 @@
   font-size: 13px;
   color: var(--arena-muted);
   line-height: 1.48;
+}
+
+/* ── Heightened Gaming Psychology Leaderboard Mechanics ── */
+.lb-objective-bar {
+  margin-top: 26px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lb-gate {
+  background: rgba(11, 13, 20, 0.88);
+  border: 1px solid var(--arena-border-strong);
+  border-radius: 14px;
+  padding: 15px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.lb-gate__badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--arena-field-soft);
+  color: var(--arena-field-bright);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.lb-gate strong {
+  display: block;
+  font-family: var(--font-release);
+  font-size: 15px;
+  color: var(--arena-ink);
+}
+
+.lb-gate span {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--arena-muted);
+}
+
+.boss-raid-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.boss-hp-wrap {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--arena-bg);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.boss-hp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  margin-bottom: 8px;
+}
+
+.boss-hp-head strong {
+  color: var(--arena-field-bright);
+}
+
+.boss-hp-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(247, 250, 255, 0.08);
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%);
+  border-radius: 999px;
+}
+
+.weakpoints-list {
+  margin-top: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.weakpoint-item {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: rgba(255, 69, 58, 0.08);
+  border: 1px solid rgba(255, 69, 58, 0.26);
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--arena-muted);
+}
+
+.weakpoint-item strong {
+  color: var(--arena-ink);
+}
+
+.weakpoint-tag {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 69, 58, 0.22);
+  color: #ff8a80;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bounty-rewards {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bounty-chip {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--arena-surface-2);
+  border: 1px solid var(--arena-border);
+}
+
+.bounty-chip strong {
+  display: block;
+  font-family: var(--font-release);
+  font-size: 14px;
+  color: var(--arena-field-bright);
+}
+
+.bounty-chip span {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--arena-muted);
+  line-height: 1.4;
+}
+
+/* ── Ranked Tournament Ladder ── */
+.ladder-list {
+  display: grid;
+  gap: 14px;
+}
+
+.ladder-row {
+  background: var(--arena-surface);
+  border: 1px solid var(--arena-border-strong);
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: grid;
+  grid-template-columns: auto minmax(180px, 1.1fr) repeat(4, minmax(110px, 0.72fr)) minmax(180px, 1.15fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.ladder-row--boss {
+  border-color: rgba(245, 158, 11, 0.56);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.09) 0%, var(--arena-surface) 38%);
+}
+
+.ladder-row--open {
+  border: 1px dashed rgba(245, 158, 11, 0.52);
+  background: rgba(245, 158, 11, 0.035);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.rank-medal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 46px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.rank-medal--gold {
+  background: var(--arena-field);
+  color: #05060a;
+}
+
+.rank-medal--silver {
+  background: rgba(247, 250, 255, 0.12);
+  color: var(--arena-ink);
+}
+
+.rank-medal--open {
+  background: var(--arena-field-soft);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: var(--arena-field-bright);
+}
+
+.ladder-agent > strong {
+  display: block;
+  font-family: var(--font-release);
+  font-size: 17px;
+  color: var(--arena-ink);
+}
+
+.ladder-agent > span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--arena-muted);
+}
+
+.ladder-agent > span strong {
+  color: var(--arena-ink);
+  font-weight: 700;
+}
+
+.ladder-metric__label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--arena-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ladder-metric__val {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--arena-ink);
+}
+
+.ladder-metric__bar {
+  margin-top: 6px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(247, 250, 255, 0.08);
+  overflow: hidden;
+}
+
+.ladder-metric__fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.ladder-verdict {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--arena-muted);
+}
+
+/* ── 5-Stage Tactical Boss Raid Map ── */
+.raid-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.raid-stage {
+  background: var(--arena-surface);
+  border: 1px solid var(--arena-border);
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.raid-stage--vuln {
+  border-color: rgba(245, 158, 11, 0.50);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, var(--arena-surface) 42%);
+}
+
+.raid-stage__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.raid-stage__code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--arena-dim);
+}
+
+.raid-stage__status {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.raid-stage__status--clear {
+  background: var(--arena-green-soft);
+  color: var(--arena-green);
+}
+
+.raid-stage__status--vuln {
+  background: var(--arena-field-soft);
+  color: var(--arena-field-bright);
+}
+
+.raid-stage h3 {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--arena-ink);
+  word-break: break-word;
+}
+
+.raid-stage__pct {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.raid-stage__stats {
+  display: grid;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--arena-muted);
+}
+
+.raid-stage__note {
+  padding-top: 10px;
+  border-top: 1px solid var(--arena-border);
+  font-size: 12.5px;
+  color: var(--arena-muted);
+  line-height: 1.42;
+}
+
+/* ── Eight Championship Division Crest Cards ── */
+.division-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.division-card {
+  background: var(--arena-surface);
+  border: 1px solid var(--arena-border);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: border-color 160ms ease;
+}
+
+.division-card:hover {
+  border-color: var(--arena-border-strong);
+}
+
+.division-card--grand {
+  border-color: rgba(245, 158, 11, 0.56);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, var(--arena-surface) 48%);
+}
+
+.division-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.division-card__crest {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--arena-surface-2);
+  border: 1px solid var(--arena-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.division-holder {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.division-holder--boss {
+  background: var(--arena-field-soft);
+  color: var(--arena-field-bright);
+}
+
+.division-holder--open {
+  background: var(--arena-green-soft);
+  color: var(--arena-green);
+}
+
+.division-holder--tie {
+  background: var(--arena-cyan-soft);
+  color: var(--arena-cyan);
+}
+
+.division-card h3 {
+  font-family: var(--font-release);
+  font-weight: 800;
+  font-size: 18px;
+  color: var(--arena-ink);
+}
+
+.division-card__title {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--arena-field-bright);
+}
+
+.division-card__metric {
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--arena-muted);
+}
+
+.division-card__gate {
+  padding-top: 10px;
+  border-top: 1px solid var(--arena-border);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--arena-dim);
+  line-height: 1.45;
 }
 
 .arena-page-head {
@@ -1549,11 +2000,25 @@
   color: var(--arena-muted);
 }
 
+@media (max-width: 1120px) {
+  .ladder-row {
+    grid-template-columns: auto minmax(0, 1fr) repeat(2, minmax(110px, 0.7fr));
+  }
+  .raid-stage-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .division-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 980px) {
   .arena-hero__grid,
   .arena-subhero,
   .arena-video-layout,
   .arena-admission-grid,
+  .boss-raid-grid,
+  .lb-objective-bar,
   .pedagogy-stage,
   .doors-grid,
   .shuttle-layout,
@@ -1561,6 +2026,13 @@
   .arena-two-col,
   .arena-next-grid {
     grid-template-columns: 1fr;
+  }
+  .ladder-row,
+  .ladder-row--open {
+    grid-template-columns: 1fr;
+  }
+  .raid-stage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .pedagogy-bars {
     padding-left: 0;
@@ -1589,6 +2061,9 @@
   }
   .arena-facts,
   .boss-plate__stats,
+  .bounty-rewards,
+  .raid-stage-grid,
+  .division-cards-grid,
   .tier-picker,
   .arena-form__row2,
   .arena-flow-grid,

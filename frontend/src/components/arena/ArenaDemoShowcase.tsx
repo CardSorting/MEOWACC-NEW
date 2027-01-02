@@ -24,14 +24,6 @@ export function ArenaDemoShowcase({
               Same model weights (<span className="arena-mono">DeepSeek-V4.1-Flash-1214</span>), same Blackwell hardware, independent wire-level metering. Watch how harness engineering alone swings pass rate, KV reuse, cost, and latency.
             </p>
           </div>
-          <a
-            href="/api/arena/v1/media/launch-demo.mp4"
-            download="MEOWACC_HyperFlare_Capability_Launch_v1.0.0.mp4"
-            className="arena-btn arena-btn--ghost arena-btn--sm"
-          >
-            <Icon name="download" size={14} />
-            <span>Download 1080p MP4 (28 MB)</span>
-          </a>
         </div>
 
         <div className="arena-video-layout">

@@ -48,7 +48,7 @@ type HeaderNavNode =
     }
   | {
       kind: 'link';
-      key: 'chess' | 'download' | 'pricing';
+      key: 'arena' | 'chess' | 'download' | 'pricing';
       href: string;
       label: string;
       description: string;
@@ -56,15 +56,15 @@ type HeaderNavNode =
     };
 
 /**
- * Single consolidated top-level navigation (5 pillars: Market, Studio, Chess, Download, Pricing).
- * Keeps MEOW/ACC Download (/code) one click away while eliminating route duplication with MarketSubNav.
+ * Single consolidated top-level navigation (5 pillars: Market, Studio, Arena, Chess, Download).
+ * Elevates MA-003 Agent Arena & MEOW/ACC Download (/code) to one-click top-level discovery.
  */
 const PRIMARY_NAV: readonly HeaderNavNode[] = [
   {
     kind: 'group',
     key: 'market',
     label: 'Market',
-    matches: ['rankings', 'providers', 'creditwatch', 'harnesses', 'arena'],
+    matches: ['rankings', 'providers', 'creditwatch', 'harnesses'],
     items: [
       {
         key: 'rankings',
@@ -94,7 +94,7 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
         key: 'arena',
         href: '/arena',
         label: 'Agent Arena',
-        description: 'MA-003 Blackwell calendar shuttles, X-Ray forensics & self-serve CLI',
+        description: 'MA-003 Blackwell testing lab, X-Ray forensics & Season 0 boss',
       },
     ],
   },
@@ -123,6 +123,14 @@ const PRIMARY_NAV: readonly HeaderNavNode[] = [
         description: 'Team budgets, guardrails & quarterly statements',
       },
     ],
+  },
+  {
+    kind: 'link',
+    key: 'arena',
+    href: '/arena',
+    label: 'Agent Arena',
+    description: 'MA-003 · Independent Blackwell agent testing lab, X-Ray ($99) & Season 0 Boss',
+    matches: ['arena'],
   },
   {
     kind: 'link',
@@ -328,9 +336,22 @@ export function StudioHeader({
                 <Link
                   key={node.key}
                   href={node.href}
-                  className={`studio-nav__link${node.key === 'chess' ? ' studio-nav__link--chess' : ''}`}
+                  className={`studio-nav__link${node.key === 'chess' ? ' studio-nav__link--chess' : ''}${node.key === 'arena' ? ' studio-nav__link--arena' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
                 >
+                  {node.key === 'arena' && (
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                      style={{ flexShrink: 0 }}
+                    >
+                      <path d="M12 2 17.5 13.5 12 11 6.5 13.5 12 2Z" fill="#d97706" />
+                      <path d="M12 13.5 16 21H8l4-7.5Z" fill="currentColor" opacity="0.82" />
+                    </svg>
+                  )}
                   {node.key === 'chess' && (
                     <svg
                       width="11"
@@ -482,6 +503,9 @@ export function StudioHeader({
                       </Link>
                       <Link href="/account" role="menuitem" className="studio-account__item">
                         Workspaces &amp; identity
+                      </Link>
+                      <Link href="/arena" role="menuitem" className="studio-account__item">
+                        Agent Arena (MA-003)
                       </Link>
                       <Link href="/chess" role="menuitem" className="studio-account__item">
                         Nocturne Chess (FIDE × IDE)
@@ -643,6 +667,12 @@ export function StudioHeader({
             </nav>
 
             <div className="studio-drawer__sub">
+              <Link href="/arena/shuttles" onClick={() => setMobileOpen(false)}>
+                Book Arena Shuttle
+              </Link>
+              <Link href="/arena/leaderboard" onClick={() => setMobileOpen(false)}>
+                Season 0 Leaderboard
+              </Link>
               <Link href="/methodology" onClick={() => setMobileOpen(false)}>
                 Methodology
               </Link>

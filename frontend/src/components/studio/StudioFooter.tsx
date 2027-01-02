@@ -64,6 +64,18 @@ const FOOTER_GROUPS: FooterGroup[] = [
     ],
   },
   {
+    id: 'footer-arena',
+    heading: 'Agent Arena (MA-003)',
+    links: [
+      { label: 'Agent Arena overview', href: '/arena' },
+      { label: 'Book a Blackwell shuttle', href: '/arena/shuttles' },
+      { label: 'Season 0 leaderboard', href: '/arena/leaderboard' },
+      { label: 'Self-serve CLI & status', href: '/arena/cli' },
+      { label: 'How shuttles & grading work', href: '/arena/methodology' },
+      { label: 'Private X-Ray ($99)', href: '/arena/shuttles?tier=xray' },
+    ],
+  },
+  {
     id: 'footer-platform',
     heading: 'Platform & Trust',
     links: [
@@ -88,7 +100,8 @@ export function StudioFooter() {
               <p className="studio-footer__title">MEOW/ACC</p>
               <p className="studio-footer__copy">
                 Zero-PII AI coding model tokenomics, institutional CreditWatch provider
-                surveillance, and verified harness telemetry built for engineering teams.
+                surveillance, and independent air-gapped Agent Arena evaluations built for
+                engineering teams.
               </p>
             </div>
           </div>

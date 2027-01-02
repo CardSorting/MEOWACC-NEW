@@ -19,6 +19,7 @@ import type { RankingWindow } from '../../rankings/types';
 import { MarketOmnibox } from './MarketOmnibox';
 import { MarketSubNav } from './MarketSubNav';
 import { NasdaqFloorTickers } from './NasdaqFloorTickers';
+import { HomeArenaShowcase } from './HomeArenaShowcase';
 import { HomeEditorialFlow } from './HomeEditorialFlow';
 import {
   RefreshIcon,
@@ -649,8 +650,8 @@ export function TokenomicsMarketClient() {
                   {syncing ? 'Syncing…' : 'Sync'}
                 </button>
 
-                <Link href="/providers" className="cmc-action-btn cmc-action-btn--hide-sm">
-                  Providers ({pulse.factory_providers_count})
+                <Link href="/arena" className="cmc-action-btn cmc-action-btn--arena">
+                  Agent Arena <Icon name="arrow-right" />
                 </Link>
 
                 <Link href="/analytics" className="cmc-action-btn cmc-action-btn--pink">
@@ -890,6 +891,9 @@ export function TokenomicsMarketClient() {
 
         {/* 6. Tokenomics Valuation Formula & Hub Navigation */}
         <TokenomicsFormulaBridge />
+
+        {/* 6B. MA-003 Agent Arena Release-World Portal Showcase */}
+        <HomeArenaShowcase />
 
         {/* 7. GALXAI-Inspired Editorial Readiness, Interactive Spotlights, TCO, Plans, FAQ & Final CTA */}
         <HomeEditorialFlow data={data} />

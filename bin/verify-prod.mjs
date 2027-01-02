@@ -438,12 +438,16 @@ async function main() {
     throw new Error('/arena/meow-arena.mjs did not return valid self-serve CLI script');
   }
   for (const art of [
+    '/home/home-arena-ensemble.webp',
+    '/home/home-arena-pedagogy.webp',
     '/arena/kuroha-boss.webp',
     '/arena/haku-xray.webp',
     '/arena/sora-replay.webp',
     '/arena/mikan-shuttle.webp',
     '/arena/yoru-ops.webp',
     '/arena/demo-launch-poster.webp',
+    '/arena/throne-crown.webp',
+    '/arena/nori-divisions.webp',
   ]) {
     const imgResp = await assertOk(art);
     const imgCt = (imgResp.headers.get('content-type') || '').toLowerCase();

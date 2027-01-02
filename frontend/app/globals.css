@@ -149,6 +149,24 @@ html { scrollbar-color: var(--pink-300) var(--blush-100); }
 .studio-nav__link--chess {
   gap: 6px;
 }
+.studio-nav__link--arena {
+  gap: 6px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #78350f;
+  font-weight: 800;
+}
+.studio-nav__link--arena:hover {
+  background: rgba(245, 158, 11, 0.24);
+  color: #451a03;
+}
+.studio-nav__link--arena[aria-current="page"] {
+  background: #05060a;
+  color: #fbbf24;
+}
+.studio-header--pink .studio-nav__link--arena {
+  background: rgba(5, 6, 10, 0.26);
+  color: #fde68a;
+}
 .studio-nav__group {
   position: relative;
 }
@@ -542,8 +560,8 @@ html { scrollbar-color: var(--pink-300) var(--blush-100); }
 .studio-footer__copy a:hover { color: var(--pink-600); }
 .studio-footer__nav {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 28px 24px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 28px 20px;
   align-items: start;
 }
 .studio-footer__col { min-width: 0; }

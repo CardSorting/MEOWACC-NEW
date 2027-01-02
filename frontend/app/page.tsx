@@ -6,6 +6,7 @@ import { TokenomicsMarketClient } from '../src/components/rankings/TokenomicsMar
 import './rankings/rankings.css';
 import './rankings/rankings-shell.css';
 import './rankings/tokenomics-market.css';
+import './rankings/home-arena-showcase.css';
 
 export const metadata: Metadata = {
   title: 'MEOW/ACC — AI Model Tokenomics & Verified Market Cap',

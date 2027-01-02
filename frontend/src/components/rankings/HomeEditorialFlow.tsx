@@ -1312,6 +1312,7 @@ export function HomeEditorialFlow({ data }: { data: MarketSnapshotResponse }) {
           </div>
           <div className="ge-tool-rail__grid">
             {[
+              { href: '/arena', title: 'Agent Arena (MA-003)', sub: 'Blackwell X-Ray & Boss Raid' },
               { href: '/creditwatch', title: 'CreditWatch Agency', sub: 'AAA–D & NR ratings' },
               { href: '/providers', title: '65 Provider Exchanges', sub: 'Labs, routers & local $0' },
               { href: '/converter', title: 'Workload Converter', sub: 'Cost & workday math' },
