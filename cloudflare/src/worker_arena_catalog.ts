@@ -467,3 +467,101 @@ export async function createStripeCheckoutSession(
     return { ok: false, error: `stripe_network_error: ${String(err)}` };
   }
 }
+
+const ARENA_DEMO_VIDEO_R2_KEY = "arena/demos/MEOWACC_HyperFlare_Capability_Launch_v1.0.0.mp4";
+
+function parseSingleByteRange(rawHeader: string, totalSize: number): { start: number; end: number } | "invalid" {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(rawHeader.trim());
+  if (!m || totalSize <= 0) return "invalid";
+  const [, rawStart, rawEnd] = m;
+  if (!rawStart && !rawEnd) return "invalid";
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isFinite(suffix) || suffix <= 0) return "invalid";
+    const len = Math.min(totalSize, suffix);
+    return { start: totalSize - len, end: totalSize - 1 };
+  }
+  const start = Number(rawStart);
+  const end = rawEnd ? Math.min(totalSize - 1, Number(rawEnd)) : totalSize - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalSize || end < start) {
+    return "invalid";
+  }
+  return { start, end };
+}
+
+export async function serveArenaDemoVideoFromR2(request: Request, env: ArenaEnvLike): Promise<Response> {
+  if (!env.ARTIFACTS) {
+    return jsonNoStore({ error: "r2_not_configured" }, 503);
+  }
+  const method = request.method.toUpperCase();
+  const baseHeaders: Record<string, string> = {
+    "content-type": "video/mp4",
+    "accept-ranges": "bytes",
+    "cache-control": "public, max-age=86400",
+    "cross-origin-resource-policy": "same-origin",
+    "x-meowacc-media-source": "cloudflare-r2",
+  };
+
+  if (method === "HEAD") {
+    const meta =
+      typeof env.ARTIFACTS.head === "function"
+        ? await env.ARTIFACTS.head(ARENA_DEMO_VIDEO_R2_KEY)
+        : ((await env.ARTIFACTS.get(ARENA_DEMO_VIDEO_R2_KEY)) as { size?: number; httpEtag?: string; etag?: string } | null);
+    if (!meta || typeof meta.size !== "number") {
+      return jsonNoStore({ error: "demo_video_not_found" }, 404);
+    }
+    const headers = new Headers(baseHeaders);
+    headers.set("content-length", String(meta.size));
+    const etag = meta.httpEtag ?? meta.etag;
+    if (etag) headers.set("etag", etag);
+    return new Response(null, { status: 200, headers });
+  }
+
+  const rangeHeader = request.headers.get("range");
+  if (rangeHeader) {
+    const meta =
+      typeof env.ARTIFACTS.head === "function"
+        ? await env.ARTIFACTS.head(ARENA_DEMO_VIDEO_R2_KEY)
+        : ((await env.ARTIFACTS.get(ARENA_DEMO_VIDEO_R2_KEY)) as { size?: number; httpEtag?: string; etag?: string } | null);
+    if (!meta || typeof meta.size !== "number") {
+      return jsonNoStore({ error: "demo_video_not_found" }, 404);
+    }
+    const parsed = parseSingleByteRange(rangeHeader, meta.size);
+    if (parsed === "invalid") {
+      const headers = new Headers(baseHeaders);
+      headers.set("content-range", `bytes */${meta.size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    const length = parsed.end - parsed.start + 1;
+    const sliced = (await env.ARTIFACTS.get(ARENA_DEMO_VIDEO_R2_KEY, {
+      range: { offset: parsed.start, length },
+    })) as { body?: ReadableStream<Uint8Array> | null; arrayBuffer?: () => Promise<ArrayBuffer>; httpEtag?: string; etag?: string } | null;
+    if (!sliced) {
+      return jsonNoStore({ error: "demo_video_not_found" }, 404);
+    }
+    const headers = new Headers(baseHeaders);
+    headers.set("content-range", `bytes ${parsed.start}-${parsed.end}/${meta.size}`);
+    headers.set("content-length", String(length));
+    const etag = sliced.httpEtag ?? sliced.etag ?? meta.httpEtag ?? meta.etag;
+    if (etag) headers.set("etag", etag);
+    const payload = sliced.body ?? (sliced.arrayBuffer ? await sliced.arrayBuffer() : null);
+    return new Response(payload, { status: 206, headers });
+  }
+
+  const fullObj = (await env.ARTIFACTS.get(ARENA_DEMO_VIDEO_R2_KEY)) as {
+    size?: number;
+    body?: ReadableStream<Uint8Array> | null;
+    arrayBuffer?: () => Promise<ArrayBuffer>;
+    httpEtag?: string;
+    etag?: string;
+  } | null;
+  if (!fullObj) {
+    return jsonNoStore({ error: "demo_video_not_found" }, 404);
+  }
+  const headers = new Headers(baseHeaders);
+  if (typeof fullObj.size === "number") headers.set("content-length", String(fullObj.size));
+  const etag = fullObj.httpEtag ?? fullObj.etag;
+  if (etag) headers.set("etag", etag);
+  const payload = fullObj.body ?? (fullObj.arrayBuffer ? await fullObj.arrayBuffer() : null);
+  return new Response(payload, { status: 200, headers });
+}

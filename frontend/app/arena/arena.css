@@ -475,6 +475,219 @@
   max-width: 58ch;
 }
 
+/* ── R2 Capability Launch Video Showcase ── */
+.arena-video-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.85fr);
+  gap: clamp(24px, 3.5vw, 40px);
+  align-items: start;
+}
+
+.arena-video-frame {
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  background: #070910;
+  box-shadow: 0 28px 64px -28px rgba(0, 0, 0, 0.88);
+}
+
+.arena-video-frame video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #05060a;
+}
+
+.arena-video-meta {
+  padding: 13px 18px;
+  border-top: 1px solid var(--arena-border);
+  background: var(--arena-surface);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12.5px;
+  color: var(--arena-muted);
+}
+
+.arena-video-meta strong {
+  color: var(--arena-ink);
+}
+
+.arena-provenance-card {
+  background: var(--arena-surface);
+  border: 1px solid var(--arena-border-strong);
+  border-radius: 18px;
+  padding: 22px 24px;
+  display: grid;
+  gap: 16px;
+}
+
+.arena-provenance-card h3 {
+  font-family: var(--font-release);
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.arena-provenance-block {
+  padding-top: 12px;
+  border-top: 1px solid var(--arena-border);
+}
+
+.arena-provenance-block__title {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--arena-field-bright);
+  margin-bottom: 6px;
+}
+
+.arena-provenance-block p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--arena-muted);
+}
+
+/* ── Benefits & Detailed Admission Manifest ── */
+.arena-benefits-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.arena-benefit-card {
+  background: var(--arena-surface);
+  border: 1px solid var(--arena-border);
+  border-radius: 16px;
+  padding: 20px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.arena-benefit-card h3 {
+  font-family: var(--font-release);
+  font-weight: 800;
+  font-size: 17px;
+  color: var(--arena-ink);
+}
+
+.arena-benefit-card__metric {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--arena-green);
+}
+
+.arena-benefit-card p {
+  font-size: 14px;
+  line-height: 1.56;
+  color: var(--arena-muted);
+}
+
+.arena-admission-grid {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.arena-admission-box {
+  background: var(--arena-surface);
+  border: 1px solid var(--arena-border-strong);
+  border-radius: 16px;
+  padding: 24px;
+}
+
+.arena-admission-box--honest {
+  border-color: rgba(245, 158, 11, 0.34);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.05) 0%, var(--arena-surface) 45%);
+}
+
+.arena-admission-box h3 {
+  font-family: var(--font-release);
+  font-weight: 800;
+  font-size: 19px;
+  margin-bottom: 6px;
+}
+
+.arena-admission-box__sub {
+  font-size: 14px;
+  color: var(--arena-muted);
+  margin-bottom: 16px;
+  line-height: 1.55;
+}
+
+.arena-check-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 11px;
+}
+
+.arena-check-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.54;
+  color: var(--arena-muted);
+}
+
+.arena-check-list li strong {
+  color: var(--arena-ink);
+}
+
+.arena-check-list__icon {
+  margin-top: 3px;
+  flex-shrink: 0;
+  color: var(--arena-green);
+}
+
+.arena-check-list__icon--warn {
+  color: var(--arena-field-bright);
+}
+
+.tier-manifest {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--arena-bg);
+  border: 1px solid var(--arena-border);
+}
+
+.tier-manifest__title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--arena-ink);
+  margin-bottom: 8px;
+}
+
+.tier-manifest__vis {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--arena-cyan);
+  font-weight: 600;
+}
+
+.tier-manifest ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--arena-muted);
+  line-height: 1.48;
+}
+
 .arena-page-head {
   padding: clamp(44px, 5vw, 68px) 0 clamp(32px, 4vw, 48px);
   background: radial-gradient(ellipse 65% 60% at 15% 0%, rgba(245, 158, 11, 0.09), transparent 70%);
@@ -1339,6 +1552,8 @@
 @media (max-width: 980px) {
   .arena-hero__grid,
   .arena-subhero,
+  .arena-video-layout,
+  .arena-admission-grid,
   .pedagogy-stage,
   .doors-grid,
   .shuttle-layout,
@@ -1354,6 +1569,7 @@
     border-top: 1px solid var(--arena-border);
   }
   .arena-flow-grid,
+  .arena-benefits-grid,
   .pipeline-steps {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1376,6 +1592,7 @@
   .tier-picker,
   .arena-form__row2,
   .arena-flow-grid,
+  .arena-benefits-grid,
   .pipeline-steps {
     grid-template-columns: 1fr;
   }

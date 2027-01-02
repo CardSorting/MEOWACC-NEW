@@ -25,7 +25,11 @@ const FALLBACK_TIERS: ArenaTierInfo[] = [
     default_visibility: 'private',
     trials: 60,
     tagline: 'Private wire-level X-Ray report + optional $0 public Arena publish.',
-    deliverables: [],
+    deliverables: [
+      '60 air-gapped hidden trials (20 tasks x 3 attempts) on 2x Blackwell with 44/44 kernel proofs',
+      'SHA-256 prefix-cache mutation audit, Call-1 vs. 2..N KV split & EvalPlus overfitting trace',
+      'Private P0/P1/P2 remediation brief behind your bearer token + optional $0 public publish',
+    ],
   },
   {
     id: 'replay',
@@ -35,7 +39,11 @@ const FALLBACK_TIERS: ArenaTierInfo[] = [
     default_visibility: 'private',
     trials: 60,
     tagline: 'Release A vs. B regression diff on pinned suite SHA-256.',
-    deliverables: [],
+    deliverables: [
+      '60 paired trials on the exact pinned suite_sha256 of your baseline Release A run',
+      '95% bootstrap confidence intervals, exact McNemar flip matrix & pass^3 stability delta',
+      'Objective Ship / Block verdict separating plumbing overhead from GPU decode latency',
+    ],
   },
   {
     id: 'arena',
@@ -45,7 +53,11 @@ const FALLBACK_TIERS: ArenaTierInfo[] = [
     default_visibility: 'public',
     trials: 60,
     tagline: 'Public seasonal ranking, Division badges & SVG Challenger Card.',
-    deliverables: [],
+    deliverables: [
+      '60 air-gapped hidden trials on identical Season 0 hardware & DeepSeek-V4.1-Flash weights',
+      'Public ranking across all 8 anti-gaming Divisions + signed verifiable SVG Challenger Card',
+      'Eligible for the Pierce the Throne full fee-refund crown if you surpass frozen MA-001',
+    ],
   },
 ];
 
@@ -339,6 +351,23 @@ export function ArenaShuttlesClient() {
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="tier-manifest" aria-live="polite">
+                <div className="tier-manifest__title">
+                  <span>Included in {currentTier.name.split('—')[0].trim()}</span>
+                  <span className="tier-manifest__vis">
+                    {currentTier.default_visibility === 'private' ? 'PRIVATE BY DEFAULT' : 'PUBLIC LEADERBOARD'}
+                  </span>
+                </div>
+                <ul>
+                  {(currentTier.deliverables.length > 0
+                    ? currentTier.deliverables
+                    : FALLBACK_TIERS.find((f) => f.id === currentTier.id)?.deliverables ?? []
+                  ).map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
               </div>
 
               <form className="arena-form" onSubmit={handleReserve}>

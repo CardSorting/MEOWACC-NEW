@@ -443,6 +443,7 @@ async function main() {
     '/arena/sora-replay.webp',
     '/arena/mikan-shuttle.webp',
     '/arena/yoru-ops.webp',
+    '/arena/demo-launch-poster.webp',
   ]) {
     const imgResp = await assertOk(art);
     const imgCt = (imgResp.headers.get('content-type') || '').toLowerCase();
@@ -450,8 +451,17 @@ async function main() {
       throw new Error(`${art}: expected image/webp, got ${imgCt}`);
     }
   }
+  const videoRangeResp = await assertOk('/api/arena/v1/media/launch-demo.mp4', {
+    headers: { Range: 'bytes=0-1023' },
+    expectStatus: 206,
+  });
+  const videoCt = (videoRangeResp.headers.get('content-type') || '').toLowerCase();
+  const videoCr = videoRangeResp.headers.get('content-range') || '';
+  if (!videoCt.includes('video/mp4') || !videoCr.startsWith('bytes 0-1023/')) {
+    throw new Error(`/api/arena/v1/media/launch-demo.mp4 Range check failed: ct=${videoCt} cr=${videoCr}`);
+  }
   console.log(
-    `✓ MA-003 Agent Arena (/arena + 4 sub-routes, 5 mascot WebP plates, /api/arena/v1/overview, /api/arena/v1/slots [${arenaSlots.shuttles.length} shuttles], /arena/meow-arena.mjs) OK`,
+    `✓ MA-003 Agent Arena (/arena + 4 sub-routes, 6 WebP plates, R2 Range 206 demo video [${videoCr}], /api/arena/v1/overview, /api/arena/v1/slots [${arenaSlots.shuttles.length} shuttles], /arena/meow-arena.mjs) OK`,
   );
 
   console.log('ALL STRICT PRODUCTION SMOKE CHECKS PASSED.');

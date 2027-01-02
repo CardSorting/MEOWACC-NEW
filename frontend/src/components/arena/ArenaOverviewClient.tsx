@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '../Icon';
 import { ArenaWorldShell } from './ArenaWorldShell';
+import { ArenaDemoShowcase } from './ArenaDemoShowcase';
 import type { ArenaOverviewPayload, ArenaShuttle } from './arenaTypes';
 
 interface PedagogyCase {
@@ -94,6 +95,67 @@ const JOURNEY_STEPS = [
     cost: 'Private or Public',
     title: 'Pull Your Actionable Report',
     body: 'Download your signed JSON forensics pinpointing KV breaks, latency tax & overfitting — then optionally publish to the leaderboard for $0.',
+  },
+];
+
+const BENEFIT_OUTCOMES = [
+  {
+    title: 'Cut Uncached Token Waste',
+    metric: 'SHA-256 prefix stability + Call-1 vs. 2..N KV split',
+    body: 'See the exact turn where dynamic prompts, unsorted tool schemas, or compaction advisories bust GPU KV cache and multiply prefill bills.',
+  },
+  {
+    title: 'Block Silent Regressions',
+    metric: 'Paired pass^3 + exact McNemar flips',
+    body: 'Verify whether a speed or prompt-trimming refactor kept 3-attempt consistency intact before customers discover broken multi-file tasks.',
+  },
+  {
+    title: 'Expose Smoke-Test Overfitting',
+    metric: 'EvalPlus Visible-Only Illusion Gap (pp)',
+    body: 'Measure how often your agent stops early on green starter checks only to fail hidden property fuzzers and 100K-scale adversarial tests.',
+  },
+  {
+    title: 'Separate Plumbing From GPU',
+    metric: 'Exact agent_s - model_s overhead + startup ms',
+    body: 'Stop blaming inference providers for slow UX when cold runtime startup, shell spawns, or malformed tool calls eat seconds per turn.',
+  },
+];
+
+const TICKET_DELIVERABLES = [
+  {
+    head: '60 air-gapped hidden trials (5 engineering suites)',
+    detail: '20 hidden tasks x 3 counterbalanced attempts on 2x 600W RTX PRO 6000 Blackwell with DeepSeek-V4.1-Flash-1214 and 44/44 preflight kernel proofs.',
+  },
+  {
+    head: 'Signed wire-metered telemetry JSON (zero self-reporting)',
+    detail: 'Every token, cached vs. uncached prefill count, latency millisecond, length cutoff, and HTTP 403 unauthorized fallback captured outside your container.',
+  },
+  {
+    head: 'Exact failure & overfitting taxonomy per trial',
+    detail: 'Every failed run tagged by root cause (visible-only illusion, assertion failure, length cutoff, timeout, or tool error) with crash stderr logs.',
+  },
+  {
+    head: 'Tier-specific engineering artifact behind SHA-256 token',
+    detail: 'X-Ray ($99): P0/P1/P2 private fix brief + $0 optional publish · Replay ($59): Release A->B Ship/Block gate · Arena ($49): 8-Division public ranking & SVG card.',
+  },
+];
+
+const EMPIRICAL_ADMISSIONS = [
+  {
+    head: 'Exact statistical power (no fake #1 drama)',
+    detail: 'At N=60 paired trials, our 80%-power MDE is 8.09 pp. Any pair whose 95% bootstrap CI spans zero or McNemar p >= 0.05 is published explicitly as a tie (=Rank).',
+  },
+  {
+    head: 'Controlled proving ground, not a 195-task general benchmark',
+    detail: 'Scores measure coding-agent harness engineering under fixed model weights & hardware — never extrapolated to unrelated models or general chat benchmarks.',
+  },
+  {
+    head: 'Calendar-only, cash-cleared execution (no instant GPU wake)',
+    detail: 'Your seat runs on the booked shuttle date strictly after Stripe bank payout settles (14d inaugural Shuttle #01 hold; T+2 weekly afterward). Delayed payouts roll to the next shuttle.',
+  },
+  {
+    head: 'Self-serve container contract (zero custom Dockerfile debugging)',
+    detail: 'Run the free $0 local CLI calibration before checkout. Cloud runs include full crash logs + 1 automated retry, never manual founder container support.',
   },
 ];
 
@@ -245,6 +307,77 @@ export function ArenaOverviewClient() {
                 <p>{item.body}</p>
               </article>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <ArenaDemoShowcase variant="overview" />
+
+      <section className="arena-section arena-section--alt" aria-labelledby="admission-title">
+        <div className="arena-container">
+          <div className="arena-section__head">
+            <div>
+              <h2 id="admission-title" className="arena-h2">
+                Clear engineering benefits — and honest boundaries upfront
+              </h2>
+              <p className="arena-sub">
+                No vague benchmark badges and no hidden caveats. Here is exactly what your team gets out of participating, every artifact inside your ticket, and every limitation we admit before you pay.
+              </p>
+            </div>
+            <Link href="/arena/shuttles?tier=xray" className="arena-btn arena-btn--gold arena-btn--sm">
+              <span>Lock Your Seat — From $49</span>
+              <Icon name="arrow-right" size={14} />
+            </Link>
+          </div>
+
+          <div className="arena-benefits-grid">
+            {BENEFIT_OUTCOMES.map((item) => (
+              <article key={item.title} className="arena-benefit-card">
+                <h3>{item.title}</h3>
+                <span className="arena-benefit-card__metric">{item.metric}</span>
+                <p>{item.body}</p>
+              </article>
+            ))}
+          </div>
+
+          <div className="arena-admission-grid">
+            <article className="arena-admission-box">
+              <h3>Inside Every Evaluation Ticket</h3>
+              <p className="arena-admission-box__sub">
+                Whether you book private X-Ray ($99), Replay ($59), or public Arena ($49), every seat includes the same independently metered hardware pipeline:
+              </p>
+              <ul className="arena-check-list">
+                {TICKET_DELIVERABLES.map((row) => (
+                  <li key={row.head}>
+                    <span className="arena-check-list__icon"><Icon name="check" size={16} /></span>
+                    <span>
+                      <strong>{row.head}: </strong>
+                      {row.detail}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article className="arena-admission-box arena-admission-box--honest">
+              <h3>What We Admit Upfront (Zero Surprises)</h3>
+              <p className="arena-admission-box__sub">
+                Credible independent labs state their exact measurement boundaries before taking a single dollar:
+              </p>
+              <ul className="arena-check-list">
+                {EMPIRICAL_ADMISSIONS.map((row) => (
+                  <li key={row.head}>
+                    <span className="arena-check-list__icon arena-check-list__icon--warn">
+                      <Icon name="shield" size={16} />
+                    </span>
+                    <span>
+                      <strong>{row.head}: </strong>
+                      {row.detail}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </article>
           </div>
         </div>
       </section>

@@ -14,11 +14,19 @@ import {
 interface InternalR2ObjectBody {
   readonly key?: string;
   readonly size?: number;
+  readonly etag?: string;
+  readonly httpEtag?: string;
+  readonly httpMetadata?: { contentType?: string };
+  readonly body?: ReadableStream<Uint8Array> | null;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 export interface InternalR2BucketLike {
-  get(key: string): Promise<InternalR2ObjectBody | unknown | null>;
+  get(
+    key: string,
+    options?: { range?: { offset?: number; length?: number; suffix?: number } }
+  ): Promise<InternalR2ObjectBody | unknown | null>;
+  head?(key: string): Promise<{ key?: string; size?: number; etag?: string; httpEtag?: string } | null>;
   put?(
     key: string,
     value: ArrayBuffer | Uint8Array | string,

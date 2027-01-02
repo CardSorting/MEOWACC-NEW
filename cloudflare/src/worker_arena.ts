@@ -24,6 +24,7 @@ import {
   jsonPublic,
   randomHex,
   readBoundedText,
+  serveArenaDemoVideoFromR2,
   sha256Hex,
   verifyStripeWebhookSignature,
   type ArenaEnvLike,
@@ -67,6 +68,10 @@ export async function handleArenaEdgeRequest(
   const method = request.method.toUpperCase();
   const db = env.DB;
   const nowMs = Date.now();
+
+  if (path === "/media/launch-demo.mp4" && (method === "GET" || method === "HEAD")) {
+    return serveArenaDemoVideoFromR2(request, env);
+  }
 
   if (path === "/overview" && (method === "GET" || method === "HEAD")) {
     let shuttles: ReturnType<typeof formatShuttlePublic>[] = [];

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '../Icon';
 import { ArenaWorldShell } from './ArenaWorldShell';
+import { ArenaDemoShowcase } from './ArenaDemoShowcase';
 import type { ArenaDivision, ArenaOverviewPayload, ArenaPublicChallenger } from './arenaTypes';
 
 const DEFAULT_DIVISIONS: ArenaDivision[] = [
@@ -326,6 +327,8 @@ export function ArenaLeaderboardClient() {
           </div>
         </div>
       </section>
+
+      <ArenaDemoShowcase variant="leaderboard" />
 
       <section className="arena-next-strip" aria-label="Next Arena steps">
         <div className="arena-container">

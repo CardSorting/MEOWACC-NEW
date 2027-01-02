@@ -61,14 +61,23 @@ function createSqliteD1() {
 function createMockR2() {
   const store = new Map();
   return {
-    async get(key) {
+    async head(key) {
       const bytes = store.get(key);
       if (!bytes) return null;
+      return { key, size: bytes.byteLength, httpEtag: `"mock-${bytes.byteLength}"` };
+    },
+    async get(key, opts) {
+      const bytes = store.get(key);
+      if (!bytes) return null;
+      const start = opts?.range?.offset ?? 0;
+      const end = opts?.range?.length ? Math.min(bytes.byteLength, start + opts.range.length) : bytes.byteLength;
+      const slice = bytes.subarray(start, end);
       return {
         key,
         size: bytes.byteLength,
+        httpEtag: `"mock-${bytes.byteLength}"`,
         async arrayBuffer() {
-          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          return slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength);
         },
       };
     },
@@ -530,4 +539,40 @@ test("Self-serve CLI bin/meow-arena.mjs check generates deterministic 64-hex pre
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /Local calibration PASSED/);
   assert.match(res.stdout, /preflight_digest:\s+[a-f0-9]{64}/);
+});
+
+test("R2 demo video endpoint supports HEAD, 206 Partial Content byte ranges, and 416 rejection", async () => {
+  const db = createSqliteD1();
+  const r2 = createMockR2();
+  const sampleBytes = new Uint8Array(Array.from({ length: 64 }, (_, i) => i));
+  await r2.put("arena/demos/MEOWACC_HyperFlare_Capability_Launch_v1.0.0.mp4", sampleBytes);
+  const env = makeEnv(db, r2);
+
+  const headResp = await worker.fetch(
+    new Request("https://meowacc.com/api/arena/v1/media/launch-demo.mp4", { method: "HEAD" }),
+    env
+  );
+  assert.equal(headResp.status, 200);
+  assert.equal(headResp.headers.get("content-type"), "video/mp4");
+  assert.equal(headResp.headers.get("accept-ranges"), "bytes");
+  assert.equal(headResp.headers.get("content-length"), "64");
+
+  const rangeResp = await worker.fetch(
+    new Request("https://meowacc.com/api/arena/v1/media/launch-demo.mp4", {
+      headers: { range: "bytes=0-15" },
+    }),
+    env
+  );
+  assert.equal(rangeResp.status, 206);
+  assert.equal(rangeResp.headers.get("content-range"), "bytes 0-15/64");
+  assert.equal((await rangeResp.arrayBuffer()).byteLength, 16);
+
+  const badRange = await worker.fetch(
+    new Request("https://meowacc.com/api/arena/v1/media/launch-demo.mp4", {
+      headers: { range: "bytes=999-1024" },
+    }),
+    env
+  );
+  assert.equal(badRange.status, 416);
+  assert.equal(badRange.headers.get("content-range"), "bytes */64");
 });
