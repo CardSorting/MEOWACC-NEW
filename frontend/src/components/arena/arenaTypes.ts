@@ -121,3 +121,12 @@ export function fmtUtcDate(iso: string | undefined | null): string {
     timeZone: 'UTC',
   });
 }
+
+export async function copyClipboardText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

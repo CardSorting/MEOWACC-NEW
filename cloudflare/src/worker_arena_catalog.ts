@@ -37,6 +37,7 @@ export interface ArenaEnvLike {
   MEOWACC_INTERNAL_SECRET?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  ARENA_STRIPE_WEBHOOK_SECRET?: string;
   ARENA_STRIPE_API_BASE?: string;
 }
 
@@ -396,7 +397,7 @@ export async function createStripeCheckoutSession(
     return {
       ok: true,
       sessionId: `cs_dryrun_${params.reservationId}`,
-      checkoutUrl: `${origin}/arena?dryrun_reservation=${encodeURIComponent(params.reservationId)}`,
+      checkoutUrl: `${origin}/arena/shuttles?dryrun_reservation=${encodeURIComponent(params.reservationId)}`,
       mode: "dry_run",
     };
   }
@@ -414,8 +415,8 @@ export async function createStripeCheckoutSession(
   form.set("payment_method_options[card][request_three_d_secure]", "automatic");
   form.set("customer_email", params.contactEmail);
   form.set("expires_at", String(Math.floor(params.holdExpiresAtMs / 1000)));
-  form.set("success_url", `${origin}/arena?booked=${encodeURIComponent(params.reservationId)}&shuttle=${encodeURIComponent(params.shuttle.shuttle_id)}`);
-  form.set("cancel_url", `${origin}/arena?cancelled=${encodeURIComponent(params.reservationId)}`);
+  form.set("success_url", `${origin}/arena/shuttles?booked=${encodeURIComponent(params.reservationId)}&shuttle=${encodeURIComponent(params.shuttle.shuttle_id)}`);
+  form.set("cancel_url", `${origin}/arena/shuttles?cancelled=${encodeURIComponent(params.reservationId)}`);
   form.set("client_reference_id", params.reservationId);
   form.set("line_items[0][quantity]", "1");
   form.set("line_items[0][price_data][currency]", "usd");

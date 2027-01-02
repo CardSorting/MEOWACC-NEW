@@ -514,10 +514,14 @@ export async function handleArenaStripeWebhook(request: Request, env: ArenaEnvLi
   const rawBody = await readBoundedText(request, MAX_BODY_BYTES);
   if (rawBody === null) return jsonNoStore({ error: "payload_too_large" }, 413);
 
+  const effectiveWebhookSecret =
+    (env.ARENA_STRIPE_WEBHOOK_SECRET && !isPlaceholderSecret(env.ARENA_STRIPE_WEBHOOK_SECRET)
+      ? env.ARENA_STRIPE_WEBHOOK_SECRET
+      : env.STRIPE_WEBHOOK_SECRET) ?? "";
   const valid = await verifyStripeWebhookSignature(
     rawBody,
     request.headers.get("stripe-signature"),
-    env.STRIPE_WEBHOOK_SECRET ?? ""
+    effectiveWebhookSecret
   );
   if (!valid) return jsonNoStore({ error: "invalid_stripe_signature" }, 401);
 
@@ -690,12 +694,17 @@ export async function handleArenaStripeWebhook(request: Request, env: ArenaEnvLi
         effect = `refund_recorded:${deltaRefund}c:full=${fullyRefunded}`;
       }
     }
-  } else if (eventType === "charge.dispute.created" || eventType === "charge.dispute.closed") {
+  } else if (
+    eventType === "charge.dispute.created" ||
+    eventType === "charge.dispute.closed" ||
+    eventType === "radar.early_fraud_warning.created"
+  ) {
     const disputeId = typeof obj.id === "string" ? obj.id : `dp_${randomHex(8)}`;
     const pi = typeof obj.payment_intent === "string" ? obj.payment_intent : "";
     const chgId = typeof obj.charge === "string" ? obj.charge : null;
+    const isRadar = eventType === "radar.early_fraud_warning.created";
     const amountCents = Math.max(0, Math.round(Number(obj.amount ?? 0)));
-    const disputeStatus = typeof obj.status === "string" ? obj.status.toLowerCase() : "needs_response";
+    const disputeStatus = typeof obj.status === "string" ? obj.status.toLowerCase() : isRadar ? "early_fraud_warning" : "needs_response";
     const evDetails = (obj.evidence_details as { due_by?: number } | undefined) ?? {};
     const deadlineMs = typeof evDetails.due_by === "number" ? evDetails.due_by * 1000 : null;
 
@@ -705,8 +714,10 @@ export async function handleArenaStripeWebhook(request: Request, env: ArenaEnvLi
         ? await db.prepare("SELECT * FROM arena_reservations WHERE stripe_charge_id = ?1 LIMIT 1").bind(chgId).first<ReservationRow>()
         : null;
 
+    const effectiveAmount = amountCents || Number(existing?.amount_cents ?? 0);
     const isWon = eventType === "charge.dispute.closed" && disputeStatus === "won";
-    const incidentKind = eventType === "charge.dispute.created" ? "dispute_opened" : isWon ? "dispute_won" : "dispute_lost";
+    const incidentKind =
+      eventType === "charge.dispute.created" || isRadar ? "dispute_opened" : isWon ? "dispute_won" : "dispute_lost";
     const caseId = await recordPaymentIncident(db, {
       reservationId: existing?.reservation_id ?? null,
       shuttleId: existing?.shuttle_id ?? null,
@@ -715,9 +726,9 @@ export async function handleArenaStripeWebhook(request: Request, env: ArenaEnvLi
       disputeId,
       incidentKind,
       severity: isWon ? "warning" : "critical",
-      amountCents,
+      amountCents: effectiveAmount,
       disputeDeadlineMs: deadlineMs,
-      notes: `Stripe ${eventType} (${disputeStatus}) reason=${String(obj.reason ?? "unspecified")}`,
+      notes: `Stripe ${eventType} (${disputeStatus}) reason=${String(obj.reason ?? obj.fraud_type ?? "unspecified")}`,
       nowMs,
     });
 
@@ -748,8 +759,8 @@ export async function handleArenaStripeWebhook(request: Request, env: ArenaEnvLi
       await appendArenaJournalEntry(db, {
         referenceId: existing.reservation_id,
         entryKind: incidentKind,
-        amountCents: -amountCents,
-        netCents: -amountCents,
+        amountCents: -effectiveAmount,
+        netCents: -effectiveAmount,
         memo: `1strike_freeze:${disputeId}:${caseId}`,
         nowMs,
       });
@@ -757,8 +768,8 @@ export async function handleArenaStripeWebhook(request: Request, env: ArenaEnvLi
       await appendArenaJournalEntry(db, {
         referenceId: existing.reservation_id,
         entryKind: "dispute_won",
-        amountCents,
-        netCents: amountCents,
+        amountCents: effectiveAmount,
+        netCents: effectiveAmount,
         memo: `dispute_won:${disputeId}:${caseId}`,
         nowMs,
       });

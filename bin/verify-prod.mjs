@@ -33,6 +33,10 @@ async function main() {
     '/providers',
     '/harnesses',
     '/arena',
+    '/arena/shuttles',
+    '/arena/leaderboard',
+    '/arena/cli',
+    '/arena/methodology',
     '/connect',
     '/harnesses/trends',
     '/harnesses/trends/frontier',
@@ -433,8 +437,21 @@ async function main() {
   if (!arenaCliText.includes('HEAV3NS AGENT ARENA') || !arenaCliText.includes('preflight_digest')) {
     throw new Error('/arena/meow-arena.mjs did not return valid self-serve CLI script');
   }
+  for (const art of [
+    '/arena/kuroha-boss.webp',
+    '/arena/haku-xray.webp',
+    '/arena/sora-replay.webp',
+    '/arena/mikan-shuttle.webp',
+    '/arena/yoru-ops.webp',
+  ]) {
+    const imgResp = await assertOk(art);
+    const imgCt = (imgResp.headers.get('content-type') || '').toLowerCase();
+    if (!imgCt.includes('image/webp')) {
+      throw new Error(`${art}: expected image/webp, got ${imgCt}`);
+    }
+  }
   console.log(
-    `✓ MA-003 Agent Arena (/arena, /api/arena/v1/overview, /api/arena/v1/slots [${arenaSlots.shuttles.length} shuttles], /arena/meow-arena.mjs) OK`,
+    `✓ MA-003 Agent Arena (/arena + 4 sub-routes, 5 mascot WebP plates, /api/arena/v1/overview, /api/arena/v1/slots [${arenaSlots.shuttles.length} shuttles], /arena/meow-arena.mjs) OK`,
   );
 
   console.log('ALL STRICT PRODUCTION SMOKE CHECKS PASSED.');

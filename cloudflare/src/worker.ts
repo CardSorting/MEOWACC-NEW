@@ -69,6 +69,7 @@ export interface Env {
   LOCAL_CONTAINER_URL?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  ARENA_STRIPE_WEBHOOK_SECRET?: string;
   ARENA_STRIPE_API_BASE?: string;
 }
 

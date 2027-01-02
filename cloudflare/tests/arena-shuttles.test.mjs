@@ -433,6 +433,94 @@ test("MEOW96 Breakwater Stripe lifecycle: webhook dedup, amount parity, payout s
   assert.equal(verifyTampered.broken_at_seq, 1);
 });
 
+test("Dedicated ARENA_STRIPE_WEBHOOK_SECRET isolates Arena webhooks from billing STRIPE_WEBHOOK_SECRET and handles radar.early_fraud_warning.created", async () => {
+  const db = createSqliteD1();
+  const arenaOnlySecret = "whsec_arena_dedicated_isolated_secret_1234567890";
+  const env = { ...makeEnv(db), ARENA_STRIPE_WEBHOOK_SECRET: arenaOnlySecret };
+
+  // Reserve & capture 1 ticket
+  const res = await (
+    await worker.fetch(
+      new Request("https://meowacc.com/api/arena/v1/reserve", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": "idem_radar_1" },
+        body: JSON.stringify({
+          shuttle_id: "SHUTTLE-01",
+          tier: "xray",
+          agent_name: "RadarTest",
+          agent_version: "1.0.0",
+          image_ref: VALID_IMAGE,
+          preflight_digest: VALID_PREFLIGHT,
+          contact_email: "radar@example.com",
+        }),
+      }),
+      env
+    )
+  ).json();
+
+  // Signed with OLD billing secret MUST fail closed (401) when ARENA_STRIPE_WEBHOOK_SECRET is configured!
+  const badBody = JSON.stringify({ id: "evt_cross_secret", type: "checkout.session.completed", data: { object: {} } });
+  const crossResp = await worker.fetch(
+    new Request("https://meowacc.com/api/arena/v1/webhooks/stripe", {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": signStripePayload(badBody, WEBHOOK_SECRET) },
+      body: badBody,
+    }),
+    env
+  );
+  assert.equal(crossResp.status, 401);
+
+  // Capture with dedicated ARENA_STRIPE_WEBHOOK_SECRET succeeds
+  const capBody = JSON.stringify({
+    id: "evt_radar_cap",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_rad_1",
+        payment_intent: "pi_rad_1",
+        amount_total: 9900,
+        currency: "usd",
+        payment_status: "paid",
+        metadata: { reservation_id: res.reservation_id },
+      },
+    },
+  });
+  const capResp = await worker.fetch(
+    new Request("https://meowacc.com/api/arena/v1/webhooks/stripe", {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": signStripePayload(capBody, arenaOnlySecret) },
+      body: capBody,
+    }),
+    env
+  );
+  assert.equal((await capResp.json()).state, "BOOKED_PENDING_SETTLEMENT");
+
+  // Stripe Radar early fraud warning freezes ticket + quarantines email BEFORE formal dispute!
+  const efwBody = JSON.stringify({
+    id: "evt_efw_1",
+    type: "radar.early_fraud_warning.created",
+    data: { object: { id: "issfr_001", payment_intent: "pi_rad_1", charge: "ch_rad_1", fraud_type: "made_with_stolen_card" } },
+  });
+  const efwResp = await worker.fetch(
+    new Request("https://meowacc.com/api/arena/v1/webhooks/stripe", {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": signStripePayload(efwBody, arenaOnlySecret) },
+      body: efwBody,
+    }),
+    env
+  );
+  assert.equal((await efwResp.json()).frozen, true);
+  const st = await (
+    await worker.fetch(
+      new Request(`https://meowacc.com/api/arena/v1/reservations/${res.reservation_id}`, {
+        headers: { authorization: `Bearer ${res.status_token}` },
+      }),
+      env
+    )
+  ).json();
+  assert.equal(st.state, "DISPUTED_FROZEN");
+});
+
 test("Self-serve CLI bin/meow-arena.mjs check generates deterministic 64-hex preflight_digest", () => {
   const res = spawnSync(
     process.execPath,

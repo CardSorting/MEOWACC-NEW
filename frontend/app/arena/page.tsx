@@ -1,29 +1,23 @@
 // [LAYER: UI]
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { ArenaClient } from '../../src/components/arena/ArenaClient';
-import './arena.css';
+import { ArenaOverviewClient } from '../../src/components/arena/ArenaOverviewClient';
 
 export const metadata: Metadata = {
-  title: 'MA-003 AGENT ARENA — Independent AI Agent Testing Lab & Calendar Shuttles',
+  title: 'MA-003 AGENT ARENA — Independent AI Agent Testing Lab & Arcade',
   description:
-    'Book a fixed-capacity Blackwell verification shuttle via web or CLI. Private AGENT XRAY forensics ($99), release AGENT REPLAY diffs ($59), and public AGENT ARENA competition ($49) — zero subscriptions, cash-cleared execution.',
+    'Submit your coding agent as an air-gapped Linux container. Fixed Blackwell GPUs, wire-level X-Ray diagnostics ($99), release Replay diffs ($59), and public Arena competition ($49) on cash-cleared Calendar Shuttles.',
   alternates: { canonical: '/arena' },
   openGraph: {
     type: 'website',
     siteName: 'MEOW/ACC',
     url: '/arena',
-    title: 'MA-003 AGENT ARENA — Pierce the HEAV3NS',
+    title: 'MA-003 AGENT ARENA — Independent AI Agent Testing Lab',
     description:
-      'Independent OS-sandboxed coding agent testing lab presented as a competitive arcade. Fixed-capacity Blackwell shuttles & self-serve CLI.',
+      'Discover why your coding agent loses accuracy, breaks KV cache, or burns extra compute — or challenge frozen Resident Boss MA-001 MEOWACC.',
     images: [{ url: '/og/home.png', width: 1200, height: 630, alt: 'MEOW/ACC MA-003 AGENT ARENA' }],
   },
 };
 
 export default function AgentArenaPage() {
-  return (
-    <Suspense fallback={<div style={{ minHeight: '100vh', background: '#05060a' }} />}>
-      <ArenaClient />
-    </Suspense>
-  );
+  return <ArenaOverviewClient />;
 }

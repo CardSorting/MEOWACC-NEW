@@ -25,6 +25,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/chess/codex', priority: 0.86, freq: 'monthly' },
     { path: '/harnesses', priority: 0.95, freq: 'daily' },
     { path: '/arena', priority: 0.95, freq: 'daily' },
+    { path: '/arena/shuttles', priority: 0.94, freq: 'daily' },
+    { path: '/arena/leaderboard', priority: 0.93, freq: 'daily' },
+    { path: '/arena/cli', priority: 0.91, freq: 'weekly' },
+    { path: '/arena/methodology', priority: 0.90, freq: 'monthly' },
     { path: '/connect', priority: 0.94, freq: 'weekly' },
     { path: '/harnesses/trends', priority: 0.94, freq: 'daily' },
     ...HARNESS_TREND_SLUGS.map((slug) => ({
